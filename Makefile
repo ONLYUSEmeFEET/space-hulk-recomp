@@ -39,7 +39,10 @@ HOST_SRCS := \
 	src/reimpl/reimpl_registry.c \
 	src/reimpl/math_rng_grid.c \
 	src/reimpl/math_grid_b2a.c \
-	src/reimpl/math_grid_b2b.c
+	src/reimpl/math_grid_b2b.c \
+	src/reimpl/doors.c \
+	src/reimpl/flames_fx.c \
+	src/reimpl/objects.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 

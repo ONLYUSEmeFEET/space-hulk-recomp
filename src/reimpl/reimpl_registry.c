@@ -6,9 +6,15 @@
 void reimpl_register_math_rng_grid(void);
 void reimpl_register_math_grid_b2a(void);
 void reimpl_register_math_grid_b2b(void);
+void reimpl_register_doors(void);
+void reimpl_register_flames_fx(void);
+void reimpl_register_objects(void);
 
 void reimpl_register_all(void) {
     reimpl_register_math_rng_grid();
     reimpl_register_math_grid_b2a();
     reimpl_register_math_grid_b2b();
+    reimpl_register_doors();
+    reimpl_register_flames_fx();
+    reimpl_register_objects();
 }
