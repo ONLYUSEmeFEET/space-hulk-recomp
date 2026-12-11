@@ -27,7 +27,8 @@ HOST_SRCS := \
 	src/host/shim_advapi32.c \
 	src/host/shim_ddraw.c \
 	src/host/shim_dsound.c \
-	src/host/shim_dplay.c
+	src/host/shim_dplay.c \
+	src/host/script.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 

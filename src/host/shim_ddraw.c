@@ -22,6 +22,7 @@
  * silently returning success.
  */
 #include "host/ddshim.h"
+#include "host/script.h"
 #include "host/shims.h"
 #include "host/hostlog.h"
 
@@ -412,6 +413,7 @@ static HRESULT WINAPI surf_Flip(DDSurf *self, DDSurf *target, DWORD flags) {
         hl_close();
         TerminateProcess(GetCurrentProcess(), 0);
     }
+    script_on_flip(s_flips);
     return DD_OK;
 }
 static HRESULT WINAPI surf_GetAttachedSurface(DDSurf *self, DDSCAPS *caps, DDSurf **out) {

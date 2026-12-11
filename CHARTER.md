@@ -1,0 +1,37 @@
+# Project Charter (re-baselined 2026-12-11)
+
+Supersedes `legacy/goals.md`. The rationale is in [docs/audit/2026-12-11_audit.md](docs/audit/2026-12-11_audit.md).
+
+## Mission
+
+Ship an **accurate** Windows 11 port of *Space Hulk: Vengeance of the Blood Angels* (1996 PC, `HULKW95.EXE` SHA-256 `0452557a…18f8`) and make it a **verifiable** base for future work.
+
+"Accurate" has one definition: for the same inputs, the port produces the same game state and the same 8-bit framebuffer as the original executable, frame for frame. It is proven by replay, not by eye.
+
+## Active scope: Phases 0–3
+
+| Phase | Deliverable | Exit gate |
+|---|---|---|
+| **P0 Foundation** | git, pinned toolchain (`tools/build.ps1`), retail manifest, corrected docs | Clean clone builds; manifest verifies |
+| **P1 Oracle host** | `hulkhost` runs the unmodified EXE on shims; deterministic record/replay (`.shrec`): virtual clock, seeded RNG, serialized worker threads, per-frame input + globals + framebuffer hashes | Same replay twice gives identical per-frame hashes; feel/pacing signed off against real hardware or an 86Box Win98SE VM |
+| **P2 Replace & verify** | C reimplementations installed as detours at original VAs, each A/B-checked per call (snapshot, run original, restore, run replacement, compare bytes) across the replay corpus, ordered so callees come before their callers | 0 mismatches over the full corpus per subsystem; frame 10,000 identical in long sessions |
+| **P3 Standalone native** | Drop the EXE: i686 standalone, then x64 (canonical state keeps 32-bit offsets) | Full corpus exact on x64; all 69 missions completable; human sign-off |
+
+## Backlog (not started until P3 exits)
+
+- **P4 – Opt-in modernization:** widescreen and high resolution, 60 fps presentation by interpolating between sim states (render side only), modern controls, audio sliders. The Authentic preset must keep matching the replay corpus permanently.
+- **P5 – Charter extras:** cut-content restoration from other ports, a mission editor, the "Squad Command Deck" multi-camera HUD, 1993 rules, and ENet multiplayer built on the original deterministic RNG path (`DAT_0045D4D4` / `0x00429C10`).
+
+## Non-negotiable engineering rules
+
+1. **No added behavior.** Any deviation from the original goes behind an `SH_ENH_*` flag that is off by default and excluded from the Authentic preset.
+2. **No hand-typed constants or tables.** Generate them from the binary with `tools/extract_*`; each generated file records the source hash.
+3. **Ground truth is the binary plus the oracle.** Ghidra output, RE notes and footage are evidence, not proof. Verify byte-level claims against `HULKW95.EXE`, and behavior claims against `hulkhost` replays.
+4. **Status comes from tooling.** Per-function tags (`@va`, `@status ORACLE_AB_PASS replays=N`) are written by CI. The words "exact" and "1:1" may not be used as unverified claims.
+5. **Every change is reviewed against the original.** The reviewer reads the decompilation next to the C. A green A/B run is required to merge, but it does not replace review.
+6. **Fallback oracle (approved):** if a behavior cannot be reproduced under the Win11 shims, record it in an 86Box Win98SE VM with the same trace format.
+
+## Current status
+
+- P0: done (git, tag `legacy-reimpl-2026-12-11`, manifest, build script, docs).
+- P1: `hulkhost` maps the original EXE, runs its CRT and `WinMain`, runs the original `HULKSET.EXE` for configuration, plays the intro TGVs with audio, and accepts scripted input. Next: virtual clock, RNG seeding, thread serialization, and the `.shrec` recorder.

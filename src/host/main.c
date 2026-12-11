@@ -13,6 +13,7 @@
  */
 #include "host/hostlog.h"
 #include "host/ddshim.h"
+#include "host/script.h"
 #include "host/shims.h"
 
 #include <windows.h>
@@ -168,7 +169,7 @@ int main(int argc, char **argv) {
     MEMORY_BASIC_INFORMATION mbi0;
     int reserved = VirtualQuery((void *)(uintptr_t)GUEST_RESERVE_BASE, &mbi0, sizeof(mbi0)) &&
                    mbi0.State == MEM_RESERVE && mbi0.AllocationBase == (void *)(uintptr_t)GUEST_RESERVE_BASE;
-    char exe_arg[MAX_PATH] = "", root_arg[MAX_PATH] = "", log_path[MAX_PATH] = "";
+    char exe_arg[MAX_PATH] = "", root_arg[MAX_PATH] = "", log_path[MAX_PATH] = "", script_arg[MAX_PATH] = "";
     char guest_args[512] = "";
     memset(&g_host, 0, sizeof(g_host));
     g_host.win_scale = 3;
@@ -182,6 +183,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--child")) {}
         else if (!strcmp(argv[i], "--shot-every") && i + 1 < argc) g_host.shot_every = strtoul(argv[++i], NULL, 10);
         else if (!strcmp(argv[i], "--exit-after") && i + 1 < argc) g_host.exit_after = strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--script") && i + 1 < argc) snprintf(script_arg, sizeof(script_arg), "%s", argv[++i]);
         else if (!strcmp(argv[i], "--windowed")) {
             g_host.windowed = 1;
             if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') g_host.win_scale = atoi(argv[++i]);
@@ -235,6 +237,11 @@ int main(int argc, char **argv) {
     char reg_path[MAX_PATH];
     snprintf(reg_path, sizeof(reg_path), "%s\\registry.ini", user_dir);
     vreg_load(reg_path);
+    if (script_arg[0]) {
+        char sp[MAX_PATH];
+        abs_path(script_arg, sp);
+        if (script_load(sp) != 0) hl_fatal("cannot load script %s", sp);
+    }
 
     if (!SetCurrentDirectoryA(g_host.root)) hl_fatal("cannot chdir to %s", g_host.root);
     SetProcessDPIAware();

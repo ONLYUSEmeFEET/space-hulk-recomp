@@ -1,0 +1,9 @@
+# Boot the hosted original game, skip the intro movies, and capture the front end.
+60  key ESCAPE
+100 shot boot_after_esc1
+130 key ESCAPE
+200 shot boot_200
+300 shot boot_300
+400 key RETURN
+480 shot boot_480
+600 shot boot_600
