@@ -1,0 +1,19 @@
+# Boot -> Chapel -> CMP01 "Incision"; leave the Tactical display and walk the corridor.
+60  key ESCAPE
+150 key RIGHT
+200 key RETURN
+320 key RETURN
+440 key RETURN
+560 shot cmp01_00_tactical
+580 key RETURN
+640 shot cmp01_01_live
+650 down UP
+700 shot cmp01_02_walking
+730 up UP
+760 shot cmp01_03_after_walk
+770 down RIGHT
+790 up RIGHT
+820 shot cmp01_04_turned
+830 key SPACE
+834 shot cmp01_05_fire
+900 shot cmp01_06

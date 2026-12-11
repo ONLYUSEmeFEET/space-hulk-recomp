@@ -1,0 +1,16 @@
+# Boot, skip intros, go through the antechamber to the Library (The Vigil) and start a mission.
+60  key ESCAPE
+140 shot nav_00_antechamber
+150 key RIGHT
+190 shot nav_01_right
+200 key RETURN
+300 shot nav_02_after_return
+320 key RETURN
+420 shot nav_03_after_return2
+440 key RETURN
+560 shot nav_04_after_return3
+580 key RETURN
+700 shot nav_05
+720 key RETURN
+860 shot nav_06
+1000 shot nav_07
