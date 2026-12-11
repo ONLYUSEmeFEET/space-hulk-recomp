@@ -1,0 +1,27 @@
+# Build artifacts
+build/
+dist/
+*.o
+*.obj
+*.exe
+*.dll
+*.pdb
+*.ilk
+
+# Extracted retail game assets and optional console packs (never commit copyrighted data)
+data/
+packs/
+saves/
+config.ini
+
+# Reference retail ISOs/manuals/tools and local gameplay reference frames kept strictly local
+resources/
+docs/reference_frames/
+
+# Python / IDE clutter
+__pycache__/
+*.pyc
+.vscode/
+.vs/
+CMakeFiles/
+CMakeCache.txt
