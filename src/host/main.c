@@ -1,0 +1,292 @@
+/*
+ * main.c - hulkhost: runs the original, unmodified HULKW95.EXE (or HULKSET.EXE) on modern
+ * Windows by mapping it at its preferred base 0x00400000 and binding its imports to host
+ * shims (DirectDraw/DirectSound/DirectPlay/registry) or to the real Windows exports.
+ *
+ * This is the Phase 1 ground-truth oracle: every instruction of game logic that executes
+ * is the original 1996 code. Later phases replace original functions one at a time and
+ * verify each replacement against this host.
+ *
+ * Usage:
+ *   hulkhost.exe [--root <dir containing HULKDATA>] [--exe <path>] [--setup]
+ *                [--windowed [scale]] [--log <file>] [-- <guest args>]
+ */
+#include "host/hostlog.h"
+#include "host/ddshim.h"
+#include "host/shims.h"
+
+#include <windows.h>
+#include <bcrypt.h>
+#include <direct.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+HostCtx g_host;
+
+typedef struct KnownExe {
+    const char *name;
+    const char *sha256;
+} KnownExe;
+
+/* Retail 1996 PC binaries (see manifests/retail_pc_hulkdata.sha256). */
+static const KnownExe k_known[] = {
+    { "HULKW95.EXE", "0452557a32831006feb616b2335df6bd2619b25e7ef42b8ad98ab7eb2cdd18f8" },
+    { "HULKSET.EXE", "188f06e5b4d05d59ac750ce58b06b39001573c9a9d4b9eaa8c62e7dea09fac9a" },
+};
+
+static int sha256_file(const char *path, char out_hex[65]) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+    BCRYPT_ALG_HANDLE alg = NULL;
+    BCRYPT_HASH_HANDLE h = NULL;
+    UCHAR digest[32];
+    int rc = -1;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) == 0 &&
+        BCryptCreateHash(alg, &h, NULL, 0, NULL, 0, 0) == 0) {
+        UCHAR buf[65536];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) BCryptHashData(h, buf, (ULONG)n, 0);
+        if (BCryptFinishHash(h, digest, sizeof(digest), 0) == 0) {
+            for (int i = 0; i < 32; ++i) sprintf(out_hex + i * 2, "%02x", digest[i]);
+            rc = 0;
+        }
+    }
+    if (h) BCryptDestroyHash(h);
+    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    fclose(fp);
+    return rc;
+}
+
+static int dir_has_hulkdata(const char *dir) {
+    char p[MAX_PATH];
+    snprintf(p, sizeof(p), "%s\\HULKDATA\\BIN", dir);
+    DWORD a = GetFileAttributesA(p);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static void abs_path(const char *in, char *out) {
+    if (!GetFullPathNameA(in, MAX_PATH, out, NULL)) snprintf(out, MAX_PATH, "%s", in);
+}
+
+static int find_root(char *out) {
+    char host_dir[MAX_PATH], cand[MAX_PATH];
+    snprintf(host_dir, sizeof(host_dir), "%s", g_host.host_exe);
+    char *slash = strrchr(host_dir, '\\');
+    if (slash) *slash = '\0';
+    const char *rel[] = { ".", "data", "..\\data", "..\\..\\data" };
+    for (size_t i = 0; i < sizeof(rel) / sizeof(rel[0]); ++i) {
+        snprintf(cand, sizeof(cand), "%s\\%s", host_dir, rel[i]);
+        if (dir_has_hulkdata(cand)) {
+            abs_path(cand, out);
+            return 0;
+        }
+    }
+    GetCurrentDirectoryA(MAX_PATH, cand);
+    if (dir_has_hulkdata(cand)) {
+        abs_path(cand, out);
+        return 0;
+    }
+    return -1;
+}
+
+static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep) {
+    const EXCEPTION_RECORD *er = ep->ExceptionRecord;
+    const CONTEXT *c = ep->ContextRecord;
+    hl_log("UNHANDLED EXCEPTION 0x%08lX at EIP=0x%08lX (access %s 0x%08lX)", (unsigned long)er->ExceptionCode,
+           (unsigned long)c->Eip, er->NumberParameters >= 2 ? (er->ExceptionInformation[0] ? "write" : "read") : "?",
+           er->NumberParameters >= 2 ? (unsigned long)er->ExceptionInformation[1] : 0ul);
+    hl_log("  EAX=%08lX EBX=%08lX ECX=%08lX EDX=%08lX ESI=%08lX EDI=%08lX EBP=%08lX ESP=%08lX",
+           (unsigned long)c->Eax, (unsigned long)c->Ebx, (unsigned long)c->Ecx, (unsigned long)c->Edx,
+           (unsigned long)c->Esi, (unsigned long)c->Edi, (unsigned long)c->Ebp, (unsigned long)c->Esp);
+    const uint32_t *sp = (const uint32_t *)(uintptr_t)c->Esp;
+    for (int i = 0; i < 16 && !IsBadReadPtr(sp + i, 4); ++i) {
+        uint32_t v = sp[i];
+        if (v >= 0x00401000u && v < 0x00459000u) hl_log("  stack[%2d] = 0x%08X (guest .text)", i, v);
+    }
+    hl_close();
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+#define GUEST_RESERVE_BASE 0x00400000u
+#define GUEST_RESERVE_SIZE 0x000C0000u /* covers HULKW95.EXE (0xB3000) and HULKSET.EXE */
+
+static DWORD WINAPI guest_thread(LPVOID entry) {
+    hl_log("hulkhost: entering guest CRT entry point 0x%08X", (unsigned)(uintptr_t)entry);
+    ((void (*)(void))entry)(); /* the guest CRT exits via ExitProcess */
+    hl_log("hulkhost: guest entry returned");
+    hl_close();
+    ExitProcess(0);
+    return 0;
+}
+
+/* Windows maps the default heap, NLS tables and activation contexts first-fit in low memory
+ * while initialising a process, which lands on 0x00400000 before main() runs. So the host
+ * re-launches itself suspended and claims the guest range in the child before it starts. */
+static int launch_child_with_reservation(void) {
+    char self[MAX_PATH];
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    const char *cmd = GetCommandLineA();
+    char line[4096];
+    snprintf(line, sizeof(line), "%s --child", cmd);
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    if (!CreateProcessA(self, line, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
+        fprintf(stderr, "hulkhost: CreateProcess(child) failed (%lu)\n", (unsigned long)GetLastError());
+        return 3;
+    }
+    void *r = VirtualAllocEx(pi.hProcess, (void *)(uintptr_t)GUEST_RESERVE_BASE, GUEST_RESERVE_SIZE, MEM_RESERVE,
+                             PAGE_NOACCESS);
+    if (!r) {
+        MEMORY_BASIC_INFORMATION mbi;
+        fprintf(stderr, "hulkhost: cannot reserve 0x%08X in child (%lu)\n", GUEST_RESERVE_BASE,
+                (unsigned long)GetLastError());
+        if (VirtualQueryEx(pi.hProcess, (void *)(uintptr_t)GUEST_RESERVE_BASE, &mbi, sizeof(mbi)))
+            fprintf(stderr, "  occupied by alloc=%p size=0x%lX type=0x%lX\n", mbi.AllocationBase,
+                    (unsigned long)mbi.RegionSize, (unsigned long)mbi.Type);
+        TerminateProcess(pi.hProcess, 3);
+        return 3;
+    }
+    ResumeThread(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 0;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return (int)code;
+}
+
+int main(int argc, char **argv) {
+    int is_child = 0;
+    for (int i = 1; i < argc; ++i)
+        if (!strcmp(argv[i], "--child")) is_child = 1;
+    if (!is_child) return launch_child_with_reservation();
+
+    /* In the child the range was reserved by the parent before the process started. */
+    MEMORY_BASIC_INFORMATION mbi0;
+    int reserved = VirtualQuery((void *)(uintptr_t)GUEST_RESERVE_BASE, &mbi0, sizeof(mbi0)) &&
+                   mbi0.State == MEM_RESERVE && mbi0.AllocationBase == (void *)(uintptr_t)GUEST_RESERVE_BASE;
+    char exe_arg[MAX_PATH] = "", root_arg[MAX_PATH] = "", log_path[MAX_PATH] = "";
+    char guest_args[512] = "";
+    memset(&g_host, 0, sizeof(g_host));
+    g_host.win_scale = 3;
+    GetModuleFileNameA(NULL, g_host.host_exe, MAX_PATH);
+
+    for (int i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "--exe") && i + 1 < argc) snprintf(exe_arg, sizeof(exe_arg), "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--root") && i + 1 < argc) snprintf(root_arg, sizeof(root_arg), "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--log") && i + 1 < argc) snprintf(log_path, sizeof(log_path), "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--setup")) g_host.is_setup = 1;
+        else if (!strcmp(argv[i], "--child")) {}
+        else if (!strcmp(argv[i], "--shot-every") && i + 1 < argc) g_host.shot_every = strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--exit-after") && i + 1 < argc) g_host.exit_after = strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--windowed")) {
+            g_host.windowed = 1;
+            if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') g_host.win_scale = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--")) {
+            for (++i; i < argc; ++i) {
+                strncat(guest_args, " ", sizeof(guest_args) - strlen(guest_args) - 1);
+                strncat(guest_args, argv[i], sizeof(guest_args) - strlen(guest_args) - 1);
+            }
+        } else {
+            fprintf(stderr, "unknown argument: %s\n", argv[i]);
+            return 2;
+        }
+    }
+
+    if (root_arg[0]) abs_path(root_arg, g_host.root);
+    else if (find_root(g_host.root) != 0) {
+        fprintf(stderr, "hulkhost: cannot find a directory containing HULKDATA\\BIN (use --root)\n");
+        return 2;
+    }
+
+    char host_dir[MAX_PATH];
+    snprintf(host_dir, sizeof(host_dir), "%s", g_host.host_exe);
+    char *slash = strrchr(host_dir, '\\');
+    if (slash) *slash = '\0';
+    char user_dir[MAX_PATH];
+    snprintf(user_dir, sizeof(user_dir), "%s\\user", host_dir);
+    _mkdir(user_dir);
+    snprintf(g_host.shot_dir, sizeof(g_host.shot_dir), "%s\\shots", user_dir);
+    if (g_host.shot_every) _mkdir(g_host.shot_dir);
+    if (!log_path[0]) snprintf(log_path, sizeof(log_path), "%s\\%s", user_dir,
+                               g_host.is_setup ? "hulkhost_setup.log" : "hulkhost.log");
+    hl_open(log_path);
+
+    const char *exe_name = g_host.is_setup ? "HULKSET.EXE" : "HULKW95.EXE";
+    if (exe_arg[0]) abs_path(exe_arg, g_host.exe_path);
+    else snprintf(g_host.exe_path, sizeof(g_host.exe_path), "%s\\HULKDATA\\BIN\\%s", g_host.root, exe_name);
+
+    char digest[65] = "";
+    if (sha256_file(g_host.exe_path, digest) != 0) hl_fatal("cannot read %s", g_host.exe_path);
+    int known = 0;
+    for (size_t i = 0; i < sizeof(k_known) / sizeof(k_known[0]); ++i)
+        if (!strcmp(k_known[i].sha256, digest)) known = 1;
+    if (!known) hl_fatal("%s has unknown SHA-256 %s; only the retail 1996 binaries are supported",
+                         g_host.exe_path, digest);
+
+    if (!reserved) hl_log("hulkhost: WARNING guest range 0x%08X was not pre-reserved by the launcher",
+                          GUEST_RESERVE_BASE);
+    hl_log("hulkhost: root=%s", g_host.root);
+    hl_log("hulkhost: exe=%s (sha256 %s)", g_host.exe_path, digest);
+
+    char reg_path[MAX_PATH];
+    snprintf(reg_path, sizeof(reg_path), "%s\\registry.ini", user_dir);
+    vreg_load(reg_path);
+
+    if (!SetCurrentDirectoryA(g_host.root)) hl_fatal("cannot chdir to %s", g_host.root);
+    SetProcessDPIAware();
+    SetUnhandledExceptionFilter(crash_filter);
+
+    char err[2048];
+    if (pe_load(g_host.exe_path, 0, shim_resolve, NULL, &g_host.img, err, sizeof(err)) != 0) {
+        hl_fatal("%s", err);
+    }
+    hl_log("hulkhost: mapped at 0x%08X (size 0x%X), entry 0x%08X", (unsigned)(uintptr_t)g_host.img.base,
+           g_host.img.size, (unsigned)((uintptr_t)g_host.img.base + g_host.img.entry_rva));
+
+    /* The guest believes it was started as <root>\HulkW95.exe from the game root. */
+    char guest_exe[MAX_PATH];
+    snprintf(guest_exe, sizeof(guest_exe), "%s\\%s", g_host.root, g_host.is_setup ? "HulkSet.exe" : "HulkW95.exe");
+    snprintf(g_host.cmdline, sizeof(g_host.cmdline), "\"%s\"%s", guest_exe, guest_args);
+    snprintf(g_host.exe_path, sizeof(g_host.exe_path), "%s", guest_exe);
+
+    /* Run the guest on its own thread with the stack size its PE header asks for (1 MB),
+     * because the host main thread stack is deliberately tiny (see Makefile). */
+    const IMAGE_NT_HEADERS32 *nt =
+        (const IMAGE_NT_HEADERS32 *)(g_host.img.base + ((const IMAGE_DOS_HEADER *)g_host.img.base)->e_lfanew);
+    SIZE_T stack = nt->OptionalHeader.SizeOfStackReserve ? nt->OptionalHeader.SizeOfStackReserve : 0x100000;
+    void *entry = g_host.img.base + g_host.img.entry_rva;
+    HANDLE th = CreateThread(NULL, stack, guest_thread, entry, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    if (!th) hl_fatal("CreateThread for guest failed (err %lu)", (unsigned long)GetLastError());
+    /* Watchdog: if the guest stops presenting frames, sample where its main thread is. */
+    unsigned long last_flips = (unsigned long)-1;
+    while (WaitForSingleObject(th, 3000) == WAIT_TIMEOUT) {
+        unsigned long f = ddshim_flip_count();
+        if (f == last_flips) {
+            CONTEXT c;
+            memset(&c, 0, sizeof(c));
+            c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+            if (SuspendThread(th) != (DWORD)-1) {
+                if (GetThreadContext(th, &c)) {
+                    hl_log("watchdog: no flip for 3 s (flips=%lu); guest EIP=0x%08lX ESP=0x%08lX", f,
+                           (unsigned long)c.Eip, (unsigned long)c.Esp);
+                    const uint32_t *sp = (const uint32_t *)(uintptr_t)c.Esp;
+                    int shown = 0;
+                    for (int i = 0; i < 256 && shown < 10 && !IsBadReadPtr(sp + i, 4); ++i) {
+                        if (sp[i] >= 0x00401000u && sp[i] < 0x00459000u) {
+                            hl_log("watchdog:   [esp+0x%03X] 0x%08X", i * 4, sp[i]);
+                            ++shown;
+                        }
+                    }
+                }
+                ResumeThread(th);
+            }
+        }
+        last_flips = f;
+    }
+    hl_close();
+    return 0;
+}

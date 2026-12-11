@@ -1,0 +1,77 @@
+/*
+ * shim_kernel32.c - process/module identity and diagnostic wrappers.
+ *
+ * The guest must believe it is HulkW95.exe loaded at 0x00400000, started from the
+ * game root. Everything else in KERNEL32 is passed through to Windows unchanged.
+ */
+#include "host/shims.h"
+#include "host/hostlog.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static HMODULE WINAPI sh_GetModuleHandleA(LPCSTR name) {
+    if (name == NULL) return (HMODULE)g_host.img.base;
+    const char *base = strrchr(g_host.exe_path, '\\');
+    base = base ? base + 1 : g_host.exe_path;
+    if (_stricmp(name, base) == 0) return (HMODULE)g_host.img.base;
+    return GetModuleHandleA(name);
+}
+
+static DWORD WINAPI sh_GetModuleFileNameA(HMODULE mod, LPSTR buf, DWORD size) {
+    if (mod == NULL || mod == (HMODULE)g_host.img.base) {
+        size_t len = strlen(g_host.exe_path);
+        if (size == 0) return 0;
+        if (len >= size) len = size - 1;
+        memcpy(buf, g_host.exe_path, len);
+        buf[len] = '\0';
+        hl_log("GetModuleFileNameA(self) -> %s", buf);
+        return (DWORD)len;
+    }
+    return GetModuleFileNameA(mod, buf, size);
+}
+
+static LPSTR WINAPI sh_GetCommandLineA(void) {
+    return g_host.cmdline;
+}
+
+static BOOL WINAPI sh_CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTES pa,
+                                     LPSECURITY_ATTRIBUTES ta, BOOL inherit, DWORD flags, LPVOID env,
+                                     LPCSTR cwd, LPSTARTUPINFOA si, LPPROCESS_INFORMATION pi) {
+    hl_log("CreateProcessA(app=%s, cmd=%s, cwd=%s)", app ? app : "(null)", cmd ? cmd : "(null)",
+           cwd ? cwd : "(null)");
+    const char *probe = app ? app : (cmd ? cmd : "");
+    if (strstr(probe, "HulkSet") || strstr(probe, "HULKSET") || strstr(probe, "hulkset")) {
+        /* Run the original HULKSET.EXE under this host so its registry writes land in
+         * the portable virtual registry instead of the Windows registry. */
+        char line[2 * MAX_PATH + 64];
+        snprintf(line, sizeof(line), "\"%s\" --setup --root \"%s\"", g_host.host_exe, g_host.root);
+        hl_log("  -> redirected to: %s", line);
+        return CreateProcessA(g_host.host_exe, line, pa, ta, inherit, flags, env, g_host.root, si, pi);
+    }
+    return CreateProcessA(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi);
+}
+
+static HANDLE WINAPI sh_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa,
+                                    DWORD disp, DWORD flags, HANDLE tmpl) {
+    HANDLE h = CreateFileA(name, access, share, sa, disp, flags, tmpl);
+    hl_log("CreateFileA(\"%s\", acc=0x%08lX, disp=%lu) -> %s", name ? name : "(null)",
+           (unsigned long)access, (unsigned long)disp, h == INVALID_HANDLE_VALUE ? "FAILED" : "ok");
+    return h;
+}
+
+static VOID WINAPI sh_ExitProcess(UINT code) {
+    hl_log("ExitProcess(%u)", code);
+    hl_close();
+    ExitProcess(code);
+}
+
+const ShimEntry g_shims_kernel32[] = {
+    { "KERNEL32.DLL", "GetModuleHandleA",   0, (void *)sh_GetModuleHandleA },
+    { "KERNEL32.DLL", "GetModuleFileNameA", 0, (void *)sh_GetModuleFileNameA },
+    { "KERNEL32.DLL", "GetCommandLineA",    0, (void *)sh_GetCommandLineA },
+    { "KERNEL32.DLL", "CreateProcessA",     0, (void *)sh_CreateProcessA },
+    { "KERNEL32.DLL", "CreateFileA",        0, (void *)sh_CreateFileA },
+    { "KERNEL32.DLL", "ExitProcess",        0, (void *)sh_ExitProcess },
+    { NULL, NULL, 0, NULL }
+};
