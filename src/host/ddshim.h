@@ -14,5 +14,7 @@ void ddshim_repaint(void);
 int ddshim_save_front_bmp(const char *path);
 /* Number of Flip() calls presented so far. */
 unsigned long ddshim_flip_count(void);
+/* Current emulated display mode; returns 0 if SetDisplayMode has been called, -1 otherwise. */
+int ddshim_mode_size(int *w, int *h);
 
 #endif

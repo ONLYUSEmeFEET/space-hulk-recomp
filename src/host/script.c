@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum { OP_DOWN, OP_UP, OP_CLICK, OP_RCLICK, OP_SHOT, OP_QUIT } OpKind;
+typedef enum { OP_DOWN, OP_UP, OP_CLICK, OP_RCLICK, OP_MOVE, OP_SHOT, OP_QUIT } OpKind;
 
 typedef struct ScriptOp {
     unsigned long flip;
@@ -78,8 +78,8 @@ int script_load(const char *path) {
                 op.flip = flip + 2;
                 push(op);
             }
-        } else if (!_stricmp(cmd, "click") || !_stricmp(cmd, "rclick")) {
-            op.op = !_stricmp(cmd, "click") ? OP_CLICK : OP_RCLICK;
+        } else if (!_stricmp(cmd, "click") || !_stricmp(cmd, "rclick") || !_stricmp(cmd, "move")) {
+            op.op = !_stricmp(cmd, "click") ? OP_CLICK : (!_stricmp(cmd, "rclick") ? OP_RCLICK : OP_MOVE);
             op.a = atoi(a1);
             op.b = atoi(a2);
             push(op);
@@ -127,6 +127,12 @@ void script_on_flip(unsigned long flip) {
             post_click(op->a, op->b, op->op == OP_RCLICK);
             hl_log("script[%lu]: %s %d,%d", flip, op->op == OP_RCLICK ? "rclick" : "click", op->a, op->b);
             break;
+        case OP_MOVE: {
+            int cx = 0, cy = 0;
+            ddshim_map_fb_to_client(op->a, op->b, &cx, &cy);
+            PostMessageA(g_host.game_hwnd, WM_MOUSEMOVE, 0, MAKELPARAM((WORD)cx, (WORD)cy));
+            break;
+        }
         case OP_SHOT: {
             char path[MAX_PATH];
             CreateDirectoryA(g_host.shot_dir, NULL);

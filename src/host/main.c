@@ -112,6 +112,41 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep) {
 #define GUEST_RESERVE_BASE 0x00400000u
 #define GUEST_RESERVE_SIZE 0x000C0000u /* covers HULKW95.EXE (0xB3000) and HULKSET.EXE */
 
+/* Verify that an SEH handler located in private executable memory (where the guest image
+ * lives) is dispatched. With DEP enabled for the process, ntdll rejects such handlers with
+ * STATUS_INVALID_EXCEPTION_HANDLER, which turns every guest __try/__except into a crash. */
+static volatile LONG s_seh_hit;
+
+typedef struct SehRecord {
+    struct SehRecord *prev;
+    void *handler;
+} SehRecord;
+
+static int seh_selftest(void) {
+    uint8_t *page = (uint8_t *)VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!page) return -1;
+    uint8_t *p = page;
+    uint32_t flag = (uint32_t)(uintptr_t)&s_seh_hit;
+    *p++ = 0xC7; *p++ = 0x05;                       /* mov dword [flag], 1 */
+    memcpy(p, &flag, 4); p += 4;
+    *p++ = 0x01; *p++ = 0x00; *p++ = 0x00; *p++ = 0x00;
+    *p++ = 0x31; *p++ = 0xC0;                       /* xor eax, eax  (ExceptionContinueExecution) */
+    *p++ = 0xC3;                                    /* ret */
+    FlushInstructionCache(GetCurrentProcess(), page, 4096);
+
+    SehRecord rec;
+    SehRecord *prev;
+    __asm__ volatile("movl %%fs:0, %0" : "=r"(prev));
+    rec.prev = prev;
+    rec.handler = page;
+    __asm__ volatile("movl %0, %%fs:0" : : "r"(&rec) : "memory");
+    s_seh_hit = 0;
+    RaiseException(0xE0484C4Bu /* 'HLK' */, 0, 0, NULL);
+    __asm__ volatile("movl %0, %%fs:0" : : "r"(prev) : "memory");
+    VirtualFree(page, 0, MEM_RELEASE);
+    return s_seh_hit ? 0 : -1;
+}
+
 static DWORD WINAPI guest_thread(LPVOID entry) {
     hl_log("hulkhost: entering guest CRT entry point 0x%08X", (unsigned)(uintptr_t)entry);
     ((void (*)(void))entry)(); /* the guest CRT exits via ExitProcess */
@@ -245,6 +280,17 @@ int main(int argc, char **argv) {
 
     if (!SetCurrentDirectoryA(g_host.root)) hl_fatal("cannot chdir to %s", g_host.root);
     SetProcessDPIAware();
+    {
+        /* Opt this process out of DEP if the system policy allows it (OptIn/OptOut). */
+        typedef BOOL(WINAPI * SetDepFn)(DWORD);
+        SetDepFn set_dep = (SetDepFn)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetProcessDEPPolicy");
+        if (set_dep) set_dep(0);
+        if (seh_selftest() != 0) {
+            hl_fatal("Guest SEH handlers are blocked: DEP is enforced for this process (system DEP policy "
+                     "AlwaysOn?). Original exception handling cannot work.");
+        }
+        hl_log("hulkhost: SEH selftest OK (handlers in guest memory are dispatched)");
+    }
     SetUnhandledExceptionFilter(crash_filter);
 
     char err[2048];

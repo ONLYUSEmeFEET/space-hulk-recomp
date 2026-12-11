@@ -152,6 +152,13 @@ void ddshim_repaint(void) { present(); }
 
 unsigned long ddshim_flip_count(void) { return s_flips; }
 
+int ddshim_mode_size(int *w, int *h) {
+    if (!s_dd || s_dd->mode_w == 0) return -1;
+    *w = s_dd->mode_w;
+    *h = s_dd->mode_h;
+    return 0;
+}
+
 void ddshim_map_client_to_fb(int cx, int cy, int *fx, int *fy) {
     int fbw = s_primary ? s_primary->w : 320, fbh = s_primary ? s_primary->h : 240;
     int dw = s_dst.right - s_dst.left, dh = s_dst.bottom - s_dst.top;

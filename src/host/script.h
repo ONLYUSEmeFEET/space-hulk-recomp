@@ -7,6 +7,7 @@
  *   <flip> up   <VK>          WM_KEYUP
  *   <flip> click <x> <y>      left click at framebuffer pixel (x, y)
  *   <flip> rclick <x> <y>     right click at framebuffer pixel (x, y)
+ *   <flip> move <x> <y>       move the mouse to framebuffer pixel (x, y)
  *   <flip> shot <name>        save the front buffer as user\shots\<name>.bmp
  *   <flip> quit               terminate the host
  * VK is a name (ESCAPE, RETURN, SPACE, UP, DOWN, LEFT, RIGHT, TAB, BACK, SHIFT, CONTROL,

@@ -1,0 +1,83 @@
+# Mouse stress in the CMP01 Tactical display (regression for the 2026-12-11 mouse crash).
+60  key ESCAPE
+150 key RIGHT
+200 key RETURN
+320 key RETURN
+440 key RETURN
+540 shot mouse_00_tactical
+545 move 0 0
+547 move 319 0
+549 move 319 239
+551 move 0 239
+553 move 160 120
+555 move 5 5
+557 move 314 234
+559 move 80 200
+561 move 250 40
+563 move 0 0
+565 move 319 0
+567 move 319 239
+569 move 0 239
+571 move 160 120
+573 move 5 5
+575 move 314 234
+577 move 80 200
+579 move 250 40
+581 move 0 0
+583 move 319 0
+585 move 319 239
+587 move 0 239
+589 move 160 120
+591 move 5 5
+593 move 314 234
+595 move 80 200
+597 move 250 40
+599 move 0 0
+601 move 319 0
+603 move 319 239
+605 move 0 239
+607 move 160 120
+609 move 5 5
+611 move 314 234
+613 move 80 200
+615 move 250 40
+617 move 0 0
+619 move 319 0
+621 move 319 239
+623 move 0 239
+625 move 160 120
+627 move 5 5
+629 move 314 234
+631 move 80 200
+633 move 250 40
+635 move 0 0
+637 move 319 0
+639 move 319 239
+641 move 0 239
+643 move 160 120
+645 move 5 5
+647 move 314 234
+649 move 80 200
+651 move 250 40
+653 shot mouse_01_after_moves
+657 click 0 0
+663 click 319 0
+669 click 319 239
+675 click 0 239
+681 click 160 120
+687 click 5 5
+693 click 314 234
+699 click 80 200
+705 click 250 40
+711 shot mouse_02_after_clicks
+715 rclick 0 0
+721 rclick 319 0
+727 rclick 319 239
+733 rclick 0 239
+739 rclick 160 120
+745 rclick 5 5
+751 rclick 314 234
+757 rclick 80 200
+763 rclick 250 40
+769 shot mouse_03_after_rclicks
+829 shot mouse_04_end

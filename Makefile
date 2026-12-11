@@ -12,8 +12,11 @@ CFLAGS   := -std=c11 -O2 -g -Wall -Wextra -Wno-format-truncation -Werror=implici
 # Windows places the main-thread stack and the default process heap first-fit in low memory,
 # where a 2 MB stack lands exactly on 0x00400000. Keep both reservations tiny so they fit
 # below the guest image; the guest itself runs on a dedicated thread with its own 1 MB stack.
+NXFLAG   ?= -Wl,--disable-nxcompat
 LDFLAGS  := -static-libgcc -Wl,--image-base,0x20000000 -Wl,--disable-dynamicbase -Wl,--large-address-aware \
-            -Wl,--stack=0x20000 -Wl,--heap=0x20000
+            -Wl,--stack=0x20000 -Wl,--heap=0x20000 $(NXFLAG)
+# --disable-nxcompat: the guest image lives in private (non-MEM_IMAGE) memory, and with DEP on
+# ntdll rejects its SEH handlers (STATUS_INVALID_EXCEPTION_HANDLER, 0xC00001A5). See seh_selftest().
 LIBS     := -LC:/msys64/mingw32/lib -lSDL2 -lbcrypt -lgdi32 -lwinmm -lole32
 SDL2_DLL := C:/msys64/mingw32/bin/SDL2.dll
 
