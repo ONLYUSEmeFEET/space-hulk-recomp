@@ -53,6 +53,7 @@ void     oracle_vclock_advance(uint32_t delta_ms);
 void     oracle_get_local_time(SYSTEMTIME *st);
 
 /* Deterministic WinMM timer virtualization (returns 0 if timer should pass through to real winmm). */
+void oracle_register_sim_timer_cb(void *cb_proc);
 UINT oracle_timer_set(UINT delay_ms, void *cb_proc, DWORD_PTR user, UINT fuEvent);
 int  oracle_timer_kill(UINT timer_id);
 

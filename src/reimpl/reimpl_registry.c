@@ -34,6 +34,7 @@ void reimpl_register_tgv_video(void);
 void reimpl_register_frontend_a(void);
 void reimpl_register_frontend_b(void);
 void reimpl_register_hal_system_crt(void);
+void reimpl_register_hal_ddraw_input(void);
 
 void reimpl_register_all(void) {
     reimpl_register_math_rng_grid();
@@ -67,4 +68,5 @@ void reimpl_register_all(void) {
     reimpl_register_frontend_a();
     reimpl_register_frontend_b();
     reimpl_register_hal_system_crt();
+    reimpl_register_hal_ddraw_input();
 }

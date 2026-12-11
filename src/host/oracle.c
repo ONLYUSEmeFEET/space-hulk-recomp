@@ -98,12 +98,29 @@ void oracle_get_local_time(SYSTEMTIME *st) {
     st->wHour = (WORD)(hr % 24);
 }
 
+static void *s_sim_timer_cbs[8];
+static int   s_sim_timer_cb_count;
+
+void oracle_register_sim_timer_cb(void *cb_proc) {
+    if (s_sim_timer_cb_count < 8) {
+        s_sim_timer_cbs[s_sim_timer_cb_count++] = cb_proc;
+    }
+}
+
+static int is_sim_timer_cb(void *cb_proc) {
+    uintptr_t va = (uintptr_t)cb_proc;
+    if (va == 0x00404810u || va == 0x0042B0D0u) return 1;
+    for (int i = 0; i < s_sim_timer_cb_count; ++i) {
+        if (s_sim_timer_cbs[i] == cb_proc) return 1;
+    }
+    return 0;
+}
+
 UINT oracle_timer_set(UINT delay_ms, void *cb_proc, DWORD_PTR user, UINT fuEvent) {
     if (!g_host.deterministic) return 0;
-    uintptr_t va = (uintptr_t)cb_proc;
     /* Virtualize the 20 ms mission clock timer (0x00404810) and motion tracker timer (0x0042B0D0)
      * so they fire synchronously on the guest thread with zero async races. */
-    if (va != 0x00404810u && va != 0x0042B0D0u) return 0;
+    if (!is_sim_timer_cb(cb_proc)) return 0;
     for (int i = 0; i < MAX_VTIMERS; ++i) {
         if (!s_timers[i].active) {
             UINT id = s_next_tid++;
