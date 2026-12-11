@@ -23,13 +23,13 @@ typedef void    (__cdecl *fn_cel_setpos_t)(int32_t *cel, int32_t x, int32_t y);
 typedef void    (__cdecl *fn_cel_setw_t)(uint32_t cel_va, int32_t w);
 typedef void    (__cdecl *fn_cel_setpix_t)(uint32_t cel_va, uint32_t pix_va, uint32_t flags);
 
-#define CALL_MEM_ALLOC      ((fn_mem_alloc_t)0x004299E0u)
-#define CALL_MEM_FREE       ((fn_mem_free_t)0x00429B00u)
-#define CALL_DRAW_CEL       ((fn_draw_cel_t)0x004338E0u)
-#define CALL_CEL_SHADE8     ((fn_cel_shade8_t)0x004339C0u)
-#define CALL_CEL_SETPOS     ((fn_cel_setpos_t)0x00433A60u)
-#define CALL_CEL_SETW       ((fn_cel_setw_t)0x00433AA0u)
-#define CALL_CEL_SETPIX     ((fn_cel_setpix_t)0x00433B30u)
+#define CALL_MEM_ALLOC      ((fn_mem_alloc_t)SH_FN(0x004299E0u))
+#define CALL_MEM_FREE       ((fn_mem_free_t)SH_FN(0x00429B00u))
+#define CALL_DRAW_CEL       ((fn_draw_cel_t)SH_FN(0x004338E0u))
+#define CALL_CEL_SHADE8     ((fn_cel_shade8_t)SH_FN(0x004339C0u))
+#define CALL_CEL_SETPOS     ((fn_cel_setpos_t)SH_FN(0x00433A60u))
+#define CALL_CEL_SETW       ((fn_cel_setw_t)SH_FN(0x00433AA0u))
+#define CALL_CEL_SETPIX     ((fn_cel_setpix_t)SH_FN(0x00433B30u))
 
 static void __cdecl reimpl_FontCel_SetPalette(uint32_t *fc, uint32_t pal);
 static void __cdecl reimpl_FontCel_SetPaletteAlt(uint32_t *fc, uint32_t pal);

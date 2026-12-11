@@ -294,7 +294,7 @@ static uint32_t __cdecl hk_HallMenu(void) {
         *(uint32_t *)0x004A2F68u = 0;
         if (idx < 50) {
             /* Vigil mission: populate default squad names/data via 0x00413310(0x004A2E50). */
-            ((void (__cdecl *)(uint32_t))0x00413310u)(0x004A2E50u);
+            ((void (__cdecl *)(uint32_t))SH_FN(0x00413310u))(0x004A2E50u);
         }
         s_mission_started_once = 1;
         hl_log("oracle: jumping directly to mission '%s' (idx=%d)", g_host.mission, idx);
@@ -312,7 +312,7 @@ static uint32_t __cdecl hk_StartMission(void) {
          * 9000 ms >= 0xD8, avoiding unsigned underflow in StartMission's frame-stamp ring. */
         memset(s_timers, 0, sizeof(s_timers));
         s_vclock_ms = 10000;
-        ((void (__cdecl *)(uint32_t))0x00447FD0u)(g_host.rng_seed); /* CRT _srand */
+        ((void (__cdecl *)(uint32_t))SH_FN(0x00447FD0u))(g_host.rng_seed); /* CRT _srand */
         *(uint32_t *)0x00477CD8u = g_host.rng_seed;                 /* custom RNG */
         hl_log("oracle: StartMission (deterministic seed=0x%08X, vclock=%llu)", g_host.rng_seed,
                (unsigned long long)s_vclock_ms);
@@ -429,7 +429,7 @@ void oracle_sample_input(void) {
     if (orig_SampleInput) {
         hk_SampleInput();
     } else {
-        ((void (__cdecl *)(void))0x00416390u)();
+        ((void (__cdecl *)(void))SH_FN(0x00416390u))();
     }
 }
 
@@ -437,7 +437,7 @@ void oracle_play_intro_tgv(const char *name, char flag) {
     if (orig_PlayIntroTgv) {
         hk_PlayIntroTgv(name, flag);
     } else {
-        ((void (__cdecl *)(const char *, char))0x00408B70u)(name, flag);
+        ((void (__cdecl *)(const char *, char))SH_FN(0x00408B70u))(name, flag);
     }
 }
 
@@ -445,21 +445,21 @@ uint32_t oracle_hall_menu(void) {
     if (orig_HallMenu) {
         return hk_HallMenu();
     }
-    return ((uint32_t (__cdecl *)(void))0x0040FC90u)();
+    return ((uint32_t (__cdecl *)(void))SH_FN(0x0040FC90u))();
 }
 
 uint32_t oracle_start_mission(void) {
     if (orig_StartMission) {
         return hk_StartMission();
     }
-    return ((uint32_t (__cdecl *)(void))0x00414930u)();
+    return ((uint32_t (__cdecl *)(void))SH_FN(0x00414930u))();
 }
 
 uint32_t oracle_mission_frame_loop(void) {
     if (orig_MissionFrameLoop) {
         return hk_MissionFrameLoop();
     }
-    return ((uint32_t (__cdecl *)(void))0x0042A830u)();
+    return ((uint32_t (__cdecl *)(void))SH_FN(0x0042A830u))();
 }
 
 void oracle_install_hooks(void) {
@@ -467,6 +467,14 @@ void oracle_install_hooks(void) {
     if (!g_host.deterministic && !g_host.mission[0] && !g_host.record_path[0] && !g_host.replay_path[0]) {
         return;
     }
+#ifdef SH_STANDALONE
+    orig_PlayIntroTgv     = (void (__cdecl *)(const char *, char))SH_FN(0x00408B70u);
+    orig_HallMenu         = (uint32_t (__cdecl *)(void))SH_FN(0x0040FC90u);
+    orig_StartMission     = (uint32_t (__cdecl *)(void))SH_FN(0x00414930u);
+    orig_SampleInput      = (void (__cdecl *)(void))SH_FN(0x00416390u);
+    orig_MissionFrameLoop = (uint32_t (__cdecl *)(void))SH_FN(0x0042A830u);
+    (void)hk_PollInputNoop;
+#else
     orig_PlayIntroTgv    = (void (__cdecl *)(const char *, char))hook_call(0x0040ED09u, (void *)hk_PlayIntroTgv);
     orig_HallMenu        = (uint32_t (__cdecl *)(void))hook_call(0x0040F0AFu, (void *)hk_HallMenu);
     orig_StartMission    = (uint32_t (__cdecl *)(void))hook_call(0x0040EE52u, (void *)hk_StartMission);
@@ -476,4 +484,5 @@ void oracle_install_hooks(void) {
         /* Prevent mid-frame live key/mouse polling from overwriting replayed DAT_004734BC. */
         (void)hook_call(0x0040487Du, (void *)hk_PollInputNoop);
     }
+#endif
 }

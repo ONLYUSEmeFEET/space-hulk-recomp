@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 static int32_t call_mul_sf16(int32_t a, int32_t b) {
-    return ((int32_t (__cdecl *)(int32_t, int32_t))0x00417150u)(a, b);
+    return ((int32_t (__cdecl *)(int32_t, int32_t))SH_FN(0x00417150u))(a, b);
 }
 
 /* @va 0x00417130 @name Math_MulUF16 @status REIMPL */
@@ -29,19 +29,19 @@ AB_WRAP_R2(0x004171D0u, Math_DivUF16, uint32_t, uint32_t, uint32_t)
 /* @va 0x0041C580 @name UpdateGridOccupancy @status REIMPL */
 static void __cdecl reimpl_UpdateGridOccupancy(void) {
     uint32_t mask = (*(const uint8_t *)0x004A284Cu == 0) ? 0x00287F3Cu : 0x0028003Cu;
-    ((void (__cdecl *)(uint32_t *, uint32_t))0x0041C770u)((uint32_t *)0x00460518u, mask);
-    ((void (__cdecl *)(void))0x004200B0u)();
-    ((void (__cdecl *)(void))0x00432790u)();
-    ((void (__cdecl *)(void))0x00432EE0u)(); /* Door_MarkTileFlags */
-    ((void (__cdecl *)(void))0x00409970u)();
-    ((void (__cdecl *)(void))0x0040C530u)();
+    ((void (__cdecl *)(uint32_t *, uint32_t))SH_FN(0x0041C770u))((uint32_t *)0x00460518u, mask);
+    ((void (__cdecl *)(void))SH_FN(0x004200B0u))();
+    ((void (__cdecl *)(void))SH_FN(0x00432790u))();
+    ((void (__cdecl *)(void))SH_FN(0x00432EE0u))(); /* Door_MarkTileFlags */
+    ((void (__cdecl *)(void))SH_FN(0x00409970u))();
+    ((void (__cdecl *)(void))SH_FN(0x0040C530u))();
     uint32_t *special = *(uint32_t **)0x0045D198u;
     if (special) *special |= 0xC0u;
     if (*(const uint8_t *)0x004A284Cu == 0) {
         uint32_t g2mask = (*(const uint8_t *)0x0045BBB8u == 0) ? 0xF0000000u : 0xD0000000u;
         *(uint8_t *)0x0045BBB8u = 0;
-        ((void (__cdecl *)(uint32_t *, uint32_t))0x0041C770u)((uint32_t *)0x00467A48u, g2mask);
-        ((void (__cdecl *)(void))0x0041CC50u)();
+        ((void (__cdecl *)(uint32_t *, uint32_t))SH_FN(0x0041C770u))((uint32_t *)0x00467A48u, g2mask);
+        ((void (__cdecl *)(void))SH_FN(0x0041CC50u))();
     }
 }
 AB_WRAP_V0(0x0041C580u, UpdateGridOccupancy)
@@ -183,7 +183,7 @@ static void __cdecl reimpl_Move_ProjectForwardStep(uint32_t *ent, int32_t dist) 
     const int32_t *sin_tbl = *(const int32_t *const *)0x0049D5A0u;
     *(int32_t *)0x0049D4E4u = call_mul_sf16(dist, sin_tbl[flags & 0xFFu]);
     *(int32_t *)0x0049D3D4u = -call_mul_sf16(dist, sin_tbl[(flags + 0x40u) & 0xFFu]);
-    ((void (__cdecl *)(uint32_t *))0x00420F50u)(ent);
+    ((void (__cdecl *)(uint32_t *))SH_FN(0x00420F50u))(ent);
 }
 static AbSlot *s_ab_Move_ProjectForwardStep;
 static void __cdecl ab_Move_ProjectForwardStep(uint32_t *ent, int32_t dist) {

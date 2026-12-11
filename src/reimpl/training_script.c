@@ -28,21 +28,21 @@ typedef int32_t   (__cdecl *fn_select_search_t)(void);
 typedef uint32_t *(__cdecl *fn_find_escort_t)(uint32_t *term, int32_t same_squad);
 typedef uint32_t *(__cdecl *fn_door_at_t)(int32_t tile);
 
-#define CALL_DEBUG_BREAK    ((fn_void_t)0x00419D80u)
-#define CALL_ORDERS_BEGIN   ((fn_orders_begin_t)0x00422FB0u)
-#define CALL_NET_REASSIGN   ((fn_net_reassign_t)0x00425650u)
-#define CALL_YIELD_PRIO     ((fn_yield_prio_t)0x004241A0u)
-#define CALL_VOICE_QUEUE    ((fn_voice_queue_t)0x0041ACE0u)
-#define CALL_SET_HULK_PTR   ((fn_set_hulk_ptr_t)0x0041C6E0u)
-#define CALL_TACT_REBUILD   ((fn_void_t)0x00402B20u)
-#define CALL_TACT_CLEAR     ((fn_tact_clear_t)0x00403530u)
-#define CALL_OBJ_FIRST      ((fn_obj_first_t)0x00409F00u)
-#define CALL_OBJ_NEAREST    ((fn_obj_nearest_t)0x0040A000u)
-#define CALL_STEP_HULK      ((fn_step_hulk_t)0x0041E200u)
-#define CALL_WEAPON_TARGET  ((fn_weapon_target_t)0x00422BA0u)
-#define CALL_SELECT_SEARCH  ((fn_select_search_t)0x00422DE0u)
-#define CALL_FIND_ESCORT    ((fn_find_escort_t)0x00422E70u)
-#define CALL_DOOR_AT        ((fn_door_at_t)0x00433720u)
+#define CALL_DEBUG_BREAK    ((fn_void_t)SH_FN(0x00419D80u))
+#define CALL_ORDERS_BEGIN   ((fn_orders_begin_t)SH_FN(0x00422FB0u))
+#define CALL_NET_REASSIGN   ((fn_net_reassign_t)SH_FN(0x00425650u))
+#define CALL_YIELD_PRIO     ((fn_yield_prio_t)SH_FN(0x004241A0u))
+#define CALL_VOICE_QUEUE    ((fn_voice_queue_t)SH_FN(0x0041ACE0u))
+#define CALL_SET_HULK_PTR   ((fn_set_hulk_ptr_t)SH_FN(0x0041C6E0u))
+#define CALL_TACT_REBUILD   ((fn_void_t)SH_FN(0x00402B20u))
+#define CALL_TACT_CLEAR     ((fn_tact_clear_t)SH_FN(0x00403530u))
+#define CALL_OBJ_FIRST      ((fn_obj_first_t)SH_FN(0x00409F00u))
+#define CALL_OBJ_NEAREST    ((fn_obj_nearest_t)SH_FN(0x0040A000u))
+#define CALL_STEP_HULK      ((fn_step_hulk_t)SH_FN(0x0041E200u))
+#define CALL_WEAPON_TARGET  ((fn_weapon_target_t)SH_FN(0x00422BA0u))
+#define CALL_SELECT_SEARCH  ((fn_select_search_t)SH_FN(0x00422DE0u))
+#define CALL_FIND_ESCORT    ((fn_find_escort_t)SH_FN(0x00422E70u))
+#define CALL_DOOR_AT        ((fn_door_at_t)SH_FN(0x00433720u))
 
 static void     __cdecl reimpl_Script_DeactivateTrack(int32_t track_idx);
 static void     __cdecl reimpl_Script_SetMissionEventFlags(uint32_t flags);

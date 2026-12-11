@@ -11,9 +11,17 @@
 #include <string.h>
 
 #define MAX_AB_SLOTS 1024
+#define FN_HT_SIZE   4096u
+#define FN_HT_MASK   (FN_HT_SIZE - 1u)
 #define AB_MAX_TRACK 4
 #define AB_MAX_TRACK_SIZE 0x8000u
 
+typedef struct FnHtEntry {
+    uint32_t va;
+    void    *fn;
+} FnHtEntry;
+
+static FnHtEntry s_fn_ht[FN_HT_SIZE];
 static AbSlot   s_slots[MAX_AB_SLOTS];
 static int      s_slot_count;
 static int      s_in_ab;
@@ -30,10 +38,27 @@ static size_t   s_mut_size[AB_MAX_TRACK];
 static uint8_t *s_mut_pre[AB_MAX_TRACK];
 static uint8_t *s_mut_orig[AB_MAX_TRACK];
 
+#ifdef SH_STANDALONE
+static uint32_t *guest_holdrand_ptr(void) {
+    return &g_reimpl_crt_holdrand;
+}
+#else
 /* Guest MSVC 4.x CRT _getptd() at 0x0044D2B0; holdrand is at ptd + 0x14. */
 static uint32_t *guest_holdrand_ptr(void) {
     uint8_t *ptd = ((uint8_t *(__cdecl *)(void))0x0044D2B0u)();
     return (uint32_t *)(ptd + 0x14);
+}
+#endif
+
+void *sh_fn_from_va(uint32_t va) {
+    uint32_t idx = (va * 2654435761u) >> 20;
+    for (uint32_t probe = 0; probe < FN_HT_SIZE; ++probe) {
+        FnHtEntry *e = &s_fn_ht[(idx + probe) & FN_HT_MASK];
+        if (e->va == va) return e->fn;
+        if (e->va == 0) break;
+    }
+    hl_fatal("sh_fn_from_va: unregistered guest code VA 0x%08X", va);
+    return NULL;
 }
 
 AbSlot *ab_register(uint32_t va, const char *name, void *reimpl_fn, void *ab_wrapper_fn, int pure_fn) {
@@ -45,6 +70,16 @@ AbSlot *ab_register(uint32_t va, const char *name, void *reimpl_fn, void *ab_wra
     s->reimpl_fn = reimpl_fn;
     s->ab_wrapper_fn = ab_wrapper_fn;
     s->pure_fn = pure_fn;
+
+    uint32_t idx = (va * 2654435761u) >> 20;
+    for (uint32_t probe = 0; probe < FN_HT_SIZE; ++probe) {
+        FnHtEntry *e = &s_fn_ht[(idx + probe) & FN_HT_MASK];
+        if (e->va == 0 || e->va == va) {
+            e->va = va;
+            e->fn = reimpl_fn;
+            break;
+        }
+    }
     return s;
 }
 
@@ -92,6 +127,10 @@ static void regions_restore(const uint8_t *src) {
 }
 
 void ab_install_all(void) {
+#ifdef SH_STANDALONE
+    hl_log("ab_verify: standalone dispatch table ready (%d functions, zero guest .text)", s_slot_count);
+    return;
+#else
     if (s_slot_count == 0) return;
     if (g_host.ab_verify) {
         size_t sz = regions_total_size();
@@ -120,9 +159,14 @@ void ab_install_all(void) {
     }
     hl_log("ab_verify: installed %d replacement detours (mode=%s)", s_slot_count,
            g_host.ab_verify ? "A/B-VERIFY" : "REPLACE-ONLY");
+#endif
 }
 
 int ab_enter(AbSlot *slot, int *out_full_mem) {
+#ifdef SH_STANDALONE
+    (void)slot; (void)out_full_mem;
+    return 0;
+#else
     if (!g_host.ab_verify || s_in_ab || GetCurrentThreadId() != g_host.guest_tid) {
         return 0; /* run replacement directly */
     }
@@ -137,6 +181,7 @@ int ab_enter(AbSlot *slot, int *out_full_mem) {
     if (full) slot->full_mem_checks++;
     *out_full_mem = full;
     return 1;
+#endif
 }
 
 void ab_track_ptr(void *ptr, size_t size) {

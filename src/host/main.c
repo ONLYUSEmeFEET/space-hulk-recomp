@@ -149,6 +149,20 @@ static int seh_selftest(void) {
     return s_seh_hit ? 0 : -1;
 }
 
+#ifdef SH_STANDALONE
+extern uint32_t reimpl_entry_winmain(HINSTANCE hinst);
+
+static DWORD WINAPI guest_thread(LPVOID entry) {
+    (void)entry;
+    g_host.guest_tid = GetCurrentThreadId();
+    hl_log("hulk_standalone: entering native C reimpl_entry_winmain (zero guest .text)");
+    reimpl_entry_winmain(GetModuleHandleA(NULL));
+    hl_log("hulk_standalone: WinMain returned");
+    hl_close();
+    ExitProcess(0);
+    return 0;
+}
+#else
 static DWORD WINAPI guest_thread(LPVOID entry) {
     g_host.guest_tid = GetCurrentThreadId();
     hl_log("hulkhost: entering guest CRT entry point 0x%08X", (unsigned)(uintptr_t)entry);
@@ -158,6 +172,7 @@ static DWORD WINAPI guest_thread(LPVOID entry) {
     ExitProcess(0);
     return 0;
 }
+#endif
 
 /* Windows maps the default heap, NLS tables and activation contexts first-fit in low memory
  * while initialising a process, which lands on 0x00400000 before main() runs. So the host
@@ -295,6 +310,7 @@ int main(int argc, char **argv) {
 
     if (!SetCurrentDirectoryA(g_host.root)) hl_fatal("cannot chdir to %s", g_host.root);
     SetProcessDPIAware();
+#ifndef SH_STANDALONE
     {
         /* Opt this process out of DEP if the system policy allows it (OptIn/OptOut). */
         typedef BOOL(WINAPI * SetDepFn)(DWORD);
@@ -306,9 +322,20 @@ int main(int argc, char **argv) {
         }
         hl_log("hulkhost: SEH selftest OK (handlers in guest memory are dispatched)");
     }
+#else
+    (void)seh_selftest;
+#endif
     SetUnhandledExceptionFilter(crash_filter);
 
     char err[2048];
+#ifdef SH_STANDALONE
+    if (pe_load_data_only(g_host.exe_path, &g_host.img, err, sizeof(err)) != 0) {
+        hl_fatal("%s", err);
+    }
+    reimpl_register_all();
+    ab_install_all();
+    oracle_install_hooks();
+#else
     if (pe_load(g_host.exe_path, 0, shim_resolve, NULL, &g_host.img, err, sizeof(err)) != 0) {
         hl_fatal("%s", err);
     }
@@ -319,6 +346,7 @@ int main(int argc, char **argv) {
         reimpl_register_all();
         ab_install_all();
     }
+#endif
 
     /* The guest believes it was started as <root>\HulkW95.exe from the game root. */
     char guest_exe[MAX_PATH];
@@ -328,10 +356,15 @@ int main(int argc, char **argv) {
 
     /* Run the guest on its own thread with the stack size its PE header asks for (1 MB),
      * because the host main thread stack is deliberately tiny (see Makefile). */
+#ifdef SH_STANDALONE
+    SIZE_T stack = 0x100000;
+    void *entry = NULL;
+#else
     const IMAGE_NT_HEADERS32 *nt =
         (const IMAGE_NT_HEADERS32 *)(g_host.img.base + ((const IMAGE_DOS_HEADER *)g_host.img.base)->e_lfanew);
     SIZE_T stack = nt->OptionalHeader.SizeOfStackReserve ? nt->OptionalHeader.SizeOfStackReserve : 0x100000;
     void *entry = g_host.img.base + g_host.img.entry_rva;
+#endif
     HANDLE th = CreateThread(NULL, stack, guest_thread, entry, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     if (!th) hl_fatal("CreateThread for guest failed (err %lu)", (unsigned long)GetLastError());
     /* Watchdog: if the guest stops presenting frames, sample where its main thread is. */

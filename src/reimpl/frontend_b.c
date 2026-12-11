@@ -49,41 +49,41 @@ typedef int32_t  (__cdecl *fn_nvram_read_t)(void *dst, const char *name);
 typedef int32_t  (__cdecl *fn_nvram_write_t)(const void *src, const char *name, uint32_t size);
 typedef uint8_t  (__cdecl *fn_voice_queue_t)(const uint32_t *clips, int32_t prio, uint32_t vol, uint32_t bank, uint32_t a5, uint32_t a6, int32_t vidx);
 
-#define CALL_DDRAW_BLIT       ((fn_ptr_ptr_t)0x00404500u)
-#define CALL_DDRAW_LOCK       ((fn_ptr_ptr_t)0x00404540u)
-#define CALL_DDRAW_UNLOCK     ((fn_ptr_ptr_t)0x004045C0u)
-#define CALL_NVRAM_DEL        ((fn_nvram_del_t)0x004053D0u)
-#define CALL_NVRAM_CREATE     ((fn_nvram_create_t)0x004053F0u)
-#define CALL_NVRAM_READ       ((fn_nvram_read_t)0x00405440u)
-#define CALL_NVRAM_WRITE      ((fn_nvram_write_t)0x00405470u)
-#define CALL_RUN_MENU         ((fn_run_menu_t)0x00408020u)
-#define CALL_SHOW_PROMPT      ((fn_prompt_t)0x004088A0u)
-#define CALL_TGV_PLAY_NAMED   ((fn_tgv_play_t)0x00408B70u)
-#define CALL_FADE_OUT         ((fn_ptr_t)0x00408CB0u)
-#define CALL_CEL_SETPAL       ((fn_cel_pal_t)0x00408D90u)
-#define CALL_MUSIC_PLAY       ((fn_str_t)0x00409360u)
-#define CALL_MUSIC_STOP       ((fn_void_t)0x004093A0u)
-#define CALL_FONT_ALLOC       ((fn_font_alloc_t)0x004093F0u)
-#define CALL_FONT_CLONE       ((fn_font_clone_t)0x004094A0u)
-#define CALL_FONT_RESET       ((fn_void_t)0x004094E0u)
-#define CALL_FONT_SETSTR      ((fn_font_setstr_t)0x004094F0u)
-#define CALL_FONT_SETBOXPAL   ((fn_font_u32_t)0x004096D0u)
-#define CALL_FONT_SETALIGN    ((fn_font_u32_t)0x004096F0u)
-#define CALL_FONT_SETSTYLE    ((fn_font_u32_t)0x00409700u)
-#define CALL_TGV_STEP         ((fn_u32_r_u32_t)0x00417450u)
-#define CALL_TGV_REWIND       ((fn_u32_t)0x00417490u)
-#define CALL_PAL_FADE         ((fn_i32_i32_t)0x004174B0u)
-#define CALL_NET_SYNC_RESET   ((fn_void_t)0x00419D80u)
-#define CALL_VOICE_STOP       ((fn_void_t)0x0041AB20u)
-#define CALL_VOICE_QUEUE      ((fn_voice_queue_t)0x0041AB30u)
-#define CALL_INPUT_CLEAR      ((fn_void_t)0x004270A0u)
-#define CALL_LBM_DECODE       ((fn_ptr_ptr_t)0x00432960u)
-#define CALL_DRAW_CEL         ((fn_draw_cel_t)0x004338E0u)
-#define CALL_CEL_SETPOS       ((fn_cel_setpos_t)0x00433A60u)
-#define CALL_CEL_SETSIZE      ((fn_cel_setsize_t)0x00433B00u)
-#define CALL_CEL_SETPIX       ((fn_cel_setpix_t)0x00433B30u)
-#define CALL_SET_SCREEN_DESC  ((fn_set_screen_t)0x00438540u)
-#define CALL_CRT_RAND         ((fn_r_i32_t)0x00447FF0u)
+#define CALL_DDRAW_BLIT       ((fn_ptr_ptr_t)SH_FN(0x00404500u))
+#define CALL_DDRAW_LOCK       ((fn_ptr_ptr_t)SH_FN(0x00404540u))
+#define CALL_DDRAW_UNLOCK     ((fn_ptr_ptr_t)SH_FN(0x004045C0u))
+#define CALL_NVRAM_DEL        ((fn_nvram_del_t)SH_FN(0x004053D0u))
+#define CALL_NVRAM_CREATE     ((fn_nvram_create_t)SH_FN(0x004053F0u))
+#define CALL_NVRAM_READ       ((fn_nvram_read_t)SH_FN(0x00405440u))
+#define CALL_NVRAM_WRITE      ((fn_nvram_write_t)SH_FN(0x00405470u))
+#define CALL_RUN_MENU         ((fn_run_menu_t)SH_FN(0x00408020u))
+#define CALL_SHOW_PROMPT      ((fn_prompt_t)SH_FN(0x004088A0u))
+#define CALL_TGV_PLAY_NAMED   ((fn_tgv_play_t)SH_FN(0x00408B70u))
+#define CALL_FADE_OUT         ((fn_ptr_t)SH_FN(0x00408CB0u))
+#define CALL_CEL_SETPAL       ((fn_cel_pal_t)SH_FN(0x00408D90u))
+#define CALL_MUSIC_PLAY       ((fn_str_t)SH_FN(0x00409360u))
+#define CALL_MUSIC_STOP       ((fn_void_t)SH_FN(0x004093A0u))
+#define CALL_FONT_ALLOC       ((fn_font_alloc_t)SH_FN(0x004093F0u))
+#define CALL_FONT_CLONE       ((fn_font_clone_t)SH_FN(0x004094A0u))
+#define CALL_FONT_RESET       ((fn_void_t)SH_FN(0x004094E0u))
+#define CALL_FONT_SETSTR      ((fn_font_setstr_t)SH_FN(0x004094F0u))
+#define CALL_FONT_SETBOXPAL   ((fn_font_u32_t)SH_FN(0x004096D0u))
+#define CALL_FONT_SETALIGN    ((fn_font_u32_t)SH_FN(0x004096F0u))
+#define CALL_FONT_SETSTYLE    ((fn_font_u32_t)SH_FN(0x00409700u))
+#define CALL_TGV_STEP         ((fn_u32_r_u32_t)SH_FN(0x00417450u))
+#define CALL_TGV_REWIND       ((fn_u32_t)SH_FN(0x00417490u))
+#define CALL_PAL_FADE         ((fn_i32_i32_t)SH_FN(0x004174B0u))
+#define CALL_NET_SYNC_RESET   ((fn_void_t)SH_FN(0x00419D80u))
+#define CALL_VOICE_STOP       ((fn_void_t)SH_FN(0x0041AB20u))
+#define CALL_VOICE_QUEUE      ((fn_voice_queue_t)SH_FN(0x0041AB30u))
+#define CALL_INPUT_CLEAR      ((fn_void_t)SH_FN(0x004270A0u))
+#define CALL_LBM_DECODE       ((fn_ptr_ptr_t)SH_FN(0x00432960u))
+#define CALL_DRAW_CEL         ((fn_draw_cel_t)SH_FN(0x004338E0u))
+#define CALL_CEL_SETPOS       ((fn_cel_setpos_t)SH_FN(0x00433A60u))
+#define CALL_CEL_SETSIZE      ((fn_cel_setsize_t)SH_FN(0x00433B00u))
+#define CALL_CEL_SETPIX       ((fn_cel_setpix_t)SH_FN(0x00433B30u))
+#define CALL_SET_SCREEN_DESC  ((fn_set_screen_t)SH_FN(0x00438540u))
+#define CALL_CRT_RAND         ((fn_r_i32_t)SH_FN(0x00447FF0u))
 
 static void     __cdecl reimpl_Debrief_ShowStandaloneStats(uint32_t roster_va);
 static void     __cdecl reimpl_Debrief_AppendAwardIconRow(uint32_t unit_va);
@@ -176,7 +176,7 @@ static int32_t __cdecl reimpl_Debrief_RunMissionEnd(uint32_t roster_va) {
         uint32_t menu_mask = (midx != 0x45u) ? 0x0Bu : 3u;
         uint8_t has_next = (roster[0x120] == 0) ? (mflags[0] & 4u) : (mflags[2] & 1u);
         if (has_next != 0) menu_mask |= 4u;
-        return reimpl_Debrief_RunActionMenu(menu_mask, NULL, (fn_void_t)0x0041A3E0u);
+        return reimpl_Debrief_RunActionMenu(menu_mask, NULL, (fn_void_t)SH_FN(0x0041A3E0u));
     }
 
     CALL_DDRAW_LOCK(G_PTR(0x0045F288u), ddsd);
@@ -878,7 +878,7 @@ static uint8_t __cdecl reimpl_Campaign_SelectSlotAndBrief(uint8_t *roster, uint3
                 if (G_U8(0x0045B32Cu) == 0) CALL_MUSIC_PLAY((const char *)(uintptr_t)0x0045FE74u);
                 sel = CALL_RUN_MENU((uint32_t *)(uintptr_t)0x0049EA50u, G_I32(0x0049EAD0u), 0, 0,
                                     0x40000u, 0x0045FDF0u, 0x0045FDB0u, 0, &out_in,
-                                    (fn_void_t)0x0041A3E0u, 2u, 0, 0);
+                                    (fn_void_t)SH_FN(0x0041A3E0u), 2u, 0, 0);
             }
             if (sel < 0) return 0;
             sname = reimpl_Campaign_FormatSlotName(((const uint8_t *)(uintptr_t)0x0049EA40u)[sel]);

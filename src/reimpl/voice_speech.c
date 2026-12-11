@@ -24,15 +24,15 @@ typedef void     *(__cdecl *fn_ff_open_t)(const char *path, int32_t max_entries)
 typedef int32_t   (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
 typedef int32_t   (__cdecl *fn_sfx_setvol_t)(int32_t handle, int32_t vol);
 
-#define CALL_RNG            ((fn_rng_t)0x00429C10u)
-#define CALL_VOICE_DRV_INIT ((fn_u32_r_u32_t)0x00407B30u)
-#define CALL_VOICE_DRV_SHUT ((fn_void_t)0x00407B70u)
-#define CALL_VOICE_DRV_STOP ((fn_void_t)0x00407FE0u)
-#define CALL_OBJ_LOOKUP     ((fn_obj_lookup_t)0x004169F0u)
-#define CALL_OBJ_TYPE       ((fn_obj_type_t)0x00416B70u)
-#define CALL_FF_OPEN        ((fn_ff_open_t)0x00401FE0u)
-#define CALL_SFX_PLAY       ((fn_sfx_play_t)0x0040AA50u)
-#define CALL_SFX_SETVOL     ((fn_sfx_setvol_t)0x0040AE40u)
+#define CALL_RNG            ((fn_rng_t)SH_FN(0x00429C10u))
+#define CALL_VOICE_DRV_INIT ((fn_u32_r_u32_t)SH_FN(0x00407B30u))
+#define CALL_VOICE_DRV_SHUT ((fn_void_t)SH_FN(0x00407B70u))
+#define CALL_VOICE_DRV_STOP ((fn_void_t)SH_FN(0x00407FE0u))
+#define CALL_OBJ_LOOKUP     ((fn_obj_lookup_t)SH_FN(0x004169F0u))
+#define CALL_OBJ_TYPE       ((fn_obj_type_t)SH_FN(0x00416B70u))
+#define CALL_FF_OPEN        ((fn_ff_open_t)SH_FN(0x00401FE0u))
+#define CALL_SFX_PLAY       ((fn_sfx_play_t)SH_FN(0x0040AA50u))
+#define CALL_SFX_SETVOL     ((fn_sfx_setvol_t)SH_FN(0x0040AE40u))
 
 static void     __cdecl reimpl_Voice_Stop(void);
 static void     __cdecl reimpl_Voice_CopyClipList(const uint32_t *src, char *dst_buf, uint32_t *dst_ptrs);

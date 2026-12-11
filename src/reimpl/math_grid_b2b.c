@@ -25,15 +25,15 @@ typedef int32_t *(__cdecl *fn_find_node_t)(int32_t hulk_ptr);
 typedef void     (__cdecl *fn_check_vent_t)(int32_t node, int32_t edge);
 typedef uint32_t *(__cdecl *fn_door_between_t)(int32_t p1, int32_t p2);
 
-#define CALL_MEM_ALLOC      ((fn_mem_alloc_t)0x004299E0u)
-#define CALL_DEBUG_BREAK    ((fn_debug_break_t)0x00419D80u)
-#define CALL_MUL16          ((fn_mul16_t)0x00417150u)
-#define CALL_ATAN2          ((fn_atan2_t)0x00429610u)
-#define CALL_GRID_READ      ((fn_grid_read_t)0x0041C640u)
-#define CALL_SET_HULK_PTR   ((fn_set_hulk_ptr_t)0x0041C6E0u)
-#define CALL_FIND_NODE      ((fn_find_node_t)0x0041CB50u)
-#define CALL_CHECK_VENT     ((fn_check_vent_t)0x0041DF70u)
-#define CALL_DOOR_BETWEEN   ((fn_door_between_t)0x004337B0u)
+#define CALL_MEM_ALLOC      ((fn_mem_alloc_t)SH_FN(0x004299E0u))
+#define CALL_DEBUG_BREAK    ((fn_debug_break_t)SH_FN(0x00419D80u))
+#define CALL_MUL16          ((fn_mul16_t)SH_FN(0x00417150u))
+#define CALL_ATAN2          ((fn_atan2_t)SH_FN(0x00429610u))
+#define CALL_GRID_READ      ((fn_grid_read_t)SH_FN(0x0041C640u))
+#define CALL_SET_HULK_PTR   ((fn_set_hulk_ptr_t)SH_FN(0x0041C6E0u))
+#define CALL_FIND_NODE      ((fn_find_node_t)SH_FN(0x0041CB50u))
+#define CALL_CHECK_VENT     ((fn_check_vent_t)SH_FN(0x0041DF70u))
+#define CALL_DOOR_BETWEEN   ((fn_door_between_t)SH_FN(0x004337B0u))
 
 /* Forward declarations for mutual calls within Batch 2B */
 static int32_t *__cdecl reimpl_Nav_BuildWaypointEdges(int32_t *waypoints, int32_t *edges_out, int8_t has_vents);

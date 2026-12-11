@@ -73,13 +73,22 @@ HOST_SRCS := \
 	src/reimpl/hal_netplay_entry.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
+STND_OBJS := $(patsubst src/%.c,$(BUILD)/standalone/%.o,$(HOST_SRCS))
+STND_LDFLAGS := -static-libgcc -Wl,--image-base,0x20000000 -Wl,--disable-dynamicbase -Wl,--large-address-aware \
+                -Wl,--stack=0x20000 -Wl,--heap=0x20000
 
-.PHONY: all clean
+.PHONY: all standalone clean
 
 all: $(BUILD)/hulkhost.exe
 
+standalone: $(BUILD)/hulk_standalone.exe
+
 $(BUILD)/hulkhost.exe: $(HOST_OBJS)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LIBS)
+	@copy /Y "$(subst /,\,$(SDL2_DLL))" "$(BUILD)\SDL2.dll" >nul
+
+$(BUILD)/hulk_standalone.exe: $(STND_OBJS)
+	$(CC) -o $@ $^ $(STND_LDFLAGS) $(LIBS)
 	@copy /Y "$(subst /,\,$(SDL2_DLL))" "$(BUILD)\SDL2.dll" >nul
 
 $(BUILD)/host/%.o: src/host/%.c
@@ -89,6 +98,14 @@ $(BUILD)/host/%.o: src/host/%.c
 $(BUILD)/reimpl/%.o: src/reimpl/%.c
 	@if not exist "$(BUILD)\reimpl" mkdir "$(BUILD)\reimpl"
 	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/standalone/host/%.o: src/host/%.c
+	@if not exist "$(BUILD)\standalone\host" mkdir "$(BUILD)\standalone\host"
+	$(CC) $(CFLAGS) -DSH_STANDALONE -c -o $@ $<
+
+$(BUILD)/standalone/reimpl/%.o: src/reimpl/%.c
+	@if not exist "$(BUILD)\standalone\reimpl" mkdir "$(BUILD)\standalone\reimpl"
+	$(CC) $(CFLAGS) -DSH_STANDALONE -c -o $@ $<
 
 clean:
 	@if exist "$(BUILD)" rmdir /s /q "$(BUILD)"

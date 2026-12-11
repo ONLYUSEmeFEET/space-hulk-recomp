@@ -45,44 +45,44 @@ typedef void      (__cdecl *fn_scr2wld_t)(int32_t sx, int32_t sy);
 typedef void      (__cdecl *fn_place_mk_t)(uint32_t *mk, void *pred);
 typedef void      (__cdecl *fn_widget_cb_t)(int32_t *widget);
 
-#define CALL_HAL_LOCK_SURF      ((fn_v2_u32_t)0x00404540u)
-#define CALL_HAL_UNLOCK_SURF    ((fn_v2_u32_t)0x004045C0u)
-#define CALL_CURSOR_SHOW        ((fn_void_t)0x00404B50u)
-#define CALL_CURSOR_HIDE        ((fn_void_t)0x00404BA0u)
-#define CALL_OBJ_ANY_WO_FLAGS   ((fn_obj_any_t)0x00409FD0u)
-#define CALL_SFX_CLICK          ((fn_v1_i32_t)0x0040B1E0u)
-#define CALL_HELP_OPEN          ((fn_v1_i32_t)0x00416830u)
-#define CALL_HELP_IS_OPEN       ((fn_u32_v_t)0x00416850u)
-#define CALL_HELP_CLOSE         ((fn_void_t)0x00416AC0u)
-#define CALL_VOICE_QUEUE8       ((fn_voice8_t)0x0041ACE0u)
-#define CALL_VOICE_QUEUE9       ((fn_voice9_t)0x0041ADE0u)
-#define CALL_TERM_VOICE_BANK    ((fn_term_voice_t)0x0041B3F0u)
-#define CALL_GRID_READ          ((fn_grid_read_t)0x0041C640u)
-#define CALL_FONT_INIT_DEF      ((fn_void_t)0x0041F390u)
-#define CALL_FONT_FMT           ((fn_font_fmt_t)0x0041F440u)
-#define CALL_FONT_SHADE         ((fn_font_shade_t)0x0041F7A0u)
-#define CALL_TERM_AT_TILE       ((fn_term_at_t)0x0041FCD0u)
-#define CALL_TERM_NEXT_TILE     ((fn_term_next_t)0x0041FD10u)
-#define CALL_ORDERS_BEGIN       ((fn_begin_ord_t)0x00422FB0u)
-#define CALL_ORDERS_INIT_ALL    ((fn_void_t)0x00423170u)
-#define CALL_SCRIPT_ANNOUNCE    ((fn_announce_t)0x00425890u)
-#define CALL_TERM_SWITCH_VIEW   ((fn_v1_ptr_t)0x00426CD0u)
-#define CALL_INPUT_CLEAR        ((fn_void_t)0x00427090u)
-#define CALL_MAP_QUAD_INT       ((fn_map_quad_t)0x00428CB0u)
-#define CALL_DRAW_CEL           ((fn_draw_cel_t)0x004338E0u)
-#define CALL_CEL_SHADE8         ((fn_cel_shade8_t)0x004339C0u)
-#define CALL_CEL_COPYSHADE      ((fn_cel_shade8_t)0x00433A20u)
-#define CALL_CEL_SETPOS         ((fn_cel_setpos_t)0x00433A60u)
-#define CALL_CEL_SETW           ((fn_cel_setw_t)0x00433AA0u)
-#define CALL_CEL_SETPIX         ((fn_v3_u32_t)0x00433B30u)
-#define CALL_CEL_PLUT           ((fn_cel_plut_t)0x00433BE0u)
-#define CALL_CEL_BLEND_TRANS    ((fn_v1_u32_t)0x00433C60u)
-#define CALL_SCANNER_FOCUS      ((fn_v1_ptr_t)0x00437AD0u)
-#define CALL_PLACE_MARKER       ((fn_place_mk_t)0x00437B30u)
-#define CALL_HIT_TERM           ((fn_hit_term_t)0x00437BA0u)
-#define CALL_HIT_OBJ            ((fn_hit_obj_t)0x00437C60u)
-#define CALL_SCR_TO_WORLD       ((fn_scr2wld_t)0x00437D20u)
-#define CALL_RASTER_DESC        ((fn_v1_ptr_t)0x00438540u)
+#define CALL_HAL_LOCK_SURF      ((fn_v2_u32_t)SH_FN(0x00404540u))
+#define CALL_HAL_UNLOCK_SURF    ((fn_v2_u32_t)SH_FN(0x004045C0u))
+#define CALL_CURSOR_SHOW        ((fn_void_t)SH_FN(0x00404B50u))
+#define CALL_CURSOR_HIDE        ((fn_void_t)SH_FN(0x00404BA0u))
+#define CALL_OBJ_ANY_WO_FLAGS   ((fn_obj_any_t)SH_FN(0x00409FD0u))
+#define CALL_SFX_CLICK          ((fn_v1_i32_t)SH_FN(0x0040B1E0u))
+#define CALL_HELP_OPEN          ((fn_v1_i32_t)SH_FN(0x00416830u))
+#define CALL_HELP_IS_OPEN       ((fn_u32_v_t)SH_FN(0x00416850u))
+#define CALL_HELP_CLOSE         ((fn_void_t)SH_FN(0x00416AC0u))
+#define CALL_VOICE_QUEUE8       ((fn_voice8_t)SH_FN(0x0041ACE0u))
+#define CALL_VOICE_QUEUE9       ((fn_voice9_t)SH_FN(0x0041ADE0u))
+#define CALL_TERM_VOICE_BANK    ((fn_term_voice_t)SH_FN(0x0041B3F0u))
+#define CALL_GRID_READ          ((fn_grid_read_t)SH_FN(0x0041C640u))
+#define CALL_FONT_INIT_DEF      ((fn_void_t)SH_FN(0x0041F390u))
+#define CALL_FONT_FMT           ((fn_font_fmt_t)SH_FN(0x0041F440u))
+#define CALL_FONT_SHADE         ((fn_font_shade_t)SH_FN(0x0041F7A0u))
+#define CALL_TERM_AT_TILE       ((fn_term_at_t)SH_FN(0x0041FCD0u))
+#define CALL_TERM_NEXT_TILE     ((fn_term_next_t)SH_FN(0x0041FD10u))
+#define CALL_ORDERS_BEGIN       ((fn_begin_ord_t)SH_FN(0x00422FB0u))
+#define CALL_ORDERS_INIT_ALL    ((fn_void_t)SH_FN(0x00423170u))
+#define CALL_SCRIPT_ANNOUNCE    ((fn_announce_t)SH_FN(0x00425890u))
+#define CALL_TERM_SWITCH_VIEW   ((fn_v1_ptr_t)SH_FN(0x00426CD0u))
+#define CALL_INPUT_CLEAR        ((fn_void_t)SH_FN(0x00427090u))
+#define CALL_MAP_QUAD_INT       ((fn_map_quad_t)SH_FN(0x00428CB0u))
+#define CALL_DRAW_CEL           ((fn_draw_cel_t)SH_FN(0x004338E0u))
+#define CALL_CEL_SHADE8         ((fn_cel_shade8_t)SH_FN(0x004339C0u))
+#define CALL_CEL_COPYSHADE      ((fn_cel_shade8_t)SH_FN(0x00433A20u))
+#define CALL_CEL_SETPOS         ((fn_cel_setpos_t)SH_FN(0x00433A60u))
+#define CALL_CEL_SETW           ((fn_cel_setw_t)SH_FN(0x00433AA0u))
+#define CALL_CEL_SETPIX         ((fn_v3_u32_t)SH_FN(0x00433B30u))
+#define CALL_CEL_PLUT           ((fn_cel_plut_t)SH_FN(0x00433BE0u))
+#define CALL_CEL_BLEND_TRANS    ((fn_v1_u32_t)SH_FN(0x00433C60u))
+#define CALL_SCANNER_FOCUS      ((fn_v1_ptr_t)SH_FN(0x00437AD0u))
+#define CALL_PLACE_MARKER       ((fn_place_mk_t)SH_FN(0x00437B30u))
+#define CALL_HIT_TERM           ((fn_hit_term_t)SH_FN(0x00437BA0u))
+#define CALL_HIT_OBJ            ((fn_hit_obj_t)SH_FN(0x00437C60u))
+#define CALL_SCR_TO_WORLD       ((fn_scr2wld_t)SH_FN(0x00437D20u))
+#define CALL_RASTER_DESC        ((fn_v1_ptr_t)SH_FN(0x00438540u))
 
 static void     __cdecl reimpl_Tact_InitIconCels(void);
 static void     __cdecl reimpl_Tact_InitIconSheet(uint32_t *sheet);
@@ -522,9 +522,9 @@ static void __cdecl reimpl_Tact_Update(void) {
     if (G_U8(0x004A5055u) != 0) {
         uint32_t *mk = (uint32_t *)0x0045A328u + G_I32(0x004A5060u) * 4;
         switch (G_U8(0x0047AE48u + (uint32_t)G_I32(0x004A5044u))) {
-        case 1: case 4: CALL_PLACE_MARKER(mk, (void *)0x00403C80u); break;
-        case 2:         CALL_PLACE_MARKER(mk, (void *)0x00403D20u); break;
-        case 3:         CALL_PLACE_MARKER(mk, (void *)0x00403D10u); break;
+        case 1: case 4: CALL_PLACE_MARKER(mk, (void *)SH_FN(0x00403C80u)); break;
+        case 2:         CALL_PLACE_MARKER(mk, (void *)SH_FN(0x00403D20u)); break;
+        case 3:         CALL_PLACE_MARKER(mk, (void *)SH_FN(0x00403D10u)); break;
         case 5: {
             reimpl_Tact_ClearTerminatorHighlights();
             uint32_t *tu = CALL_HIT_TERM((uint32_t *)G_PTR(0x0045C9DCu));

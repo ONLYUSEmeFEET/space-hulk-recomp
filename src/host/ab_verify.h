@@ -47,9 +47,39 @@ void ab_before_orig(AbSlot *slot, int full_mem);
 void ab_after_orig(AbSlot *slot, int full_mem);
 void ab_after_reimpl(AbSlot *slot, int full_mem, uint32_t ret_orig, uint32_t ret_reimpl);
 
-/* Register all Phase 2 replacement modules (defined in src/reimpl/). */
+/* Register all Phase 2/3 replacement modules (defined in src/reimpl/). */
 void reimpl_register_all(void);
 
+/* Function-VA dispatch: in hosted mode, calls go through the guest VA detour;
+ * in standalone mode (SH_STANDALONE), calls resolve directly to the native C function. */
+void *sh_fn_from_va(uint32_t va);
+#ifdef SH_STANDALONE
+#define SH_FN(va) sh_fn_from_va((uint32_t)(va))
+#else
+#define SH_FN(va) ((uintptr_t)(va))
+#endif
+
+#ifdef SH_STANDALONE
+#define AB_WRAP_R0(va, sym, rty)                                         static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_R1(va, sym, rty, t1)                                     static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_R2(va, sym, rty, t1, t2)                                 static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_R3(va, sym, rty, t1, t2, t3)                             static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_R4(va, sym, rty, t1, t2, t3, t4)                         static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_R5(va, sym, rty, t1, t2, t3, t4, t5)                     static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_R6(va, sym, rty, t1, t2, t3, t4, t5, t6)                 static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_R7(va, sym, rty, t1, t2, t3, t4, t5, t6, t7)             static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_R8(va, sym, rty, t1, t2, t3, t4, t5, t6, t7, t8)         static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_R9(va, sym, rty, t1, t2, t3, t4, t5, t6, t7, t8, t9)     static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_V0(va, sym)                                              static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_V1(va, sym, t1)                                          static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_V2(va, sym, t1, t2)                                      static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_V3(va, sym, t1, t2, t3)                                  static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_V4(va, sym, t1, t2, t3, t4)                              static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_V5(va, sym, t1, t2, t3, t4, t5)                          static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_WRAP_V6(va, sym, t1, t2, t3, t4, t5, t6)                      static AbSlot *s_ab_##sym; static void ab_##sym(void) {}
+#define AB_REG(va, sym, pure) \
+    s_ab_##sym = ab_register((va), #sym, (void *)reimpl_##sym, (void *)ab_##sym, (pure))
+#else
 /* Concise typed A/B wrapper generators for __cdecl functions returning uint32_t or void. */
 #define AB_WRAP_R0(va, sym, rty) \
     static AbSlot *s_ab_##sym; \
@@ -267,5 +297,6 @@ void reimpl_register_all(void);
 
 #define AB_REG(va, sym, pure) \
     s_ab_##sym = ab_register((va), #sym, (void *)reimpl_##sym, (void *)ab_##sym, (pure))
+#endif
 
 #endif

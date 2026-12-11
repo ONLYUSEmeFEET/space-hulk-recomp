@@ -23,15 +23,15 @@ typedef void      (__cdecl *fn_scanner_pan_t)(int32_t x, int32_t y, int32_t tick
 typedef uint8_t   (__cdecl *fn_brief_speak_t)(uint32_t *obj);
 typedef void      (__cdecl *fn_debug_break_t)(void);
 
-#define CALL_TERM_BY_ID         ((fn_term_by_id_t)0x0041FD60u)
-#define CALL_VOICE_QUEUE        ((fn_voice_queue_t)0x0041ACE0u)
-#define CALL_OBJ_COUNT_ALIVE    ((fn_obj_count_alive_t)0x0040A310u)
-#define CALL_VOICE_STOP         ((fn_voice_stop_t)0x0041AB20u)
-#define CALL_VOICE_BUSY         ((fn_voice_busy_t)0x0041AAF0u)
-#define CALL_SCANNER_PAN_DONE   ((fn_scanner_pan_done_t)0x004374A0u)
-#define CALL_SCANNER_PAN        ((fn_scanner_pan_t)0x00437E60u)
-#define CALL_BRIEF_SPEAK        ((fn_brief_speak_t)0x00416AF0u)
-#define CALL_DEBUG_BREAK        ((fn_debug_break_t)0x00419D80u)
+#define CALL_TERM_BY_ID         ((fn_term_by_id_t)SH_FN(0x0041FD60u))
+#define CALL_VOICE_QUEUE        ((fn_voice_queue_t)SH_FN(0x0041ACE0u))
+#define CALL_OBJ_COUNT_ALIVE    ((fn_obj_count_alive_t)SH_FN(0x0040A310u))
+#define CALL_VOICE_STOP         ((fn_voice_stop_t)SH_FN(0x0041AB20u))
+#define CALL_VOICE_BUSY         ((fn_voice_busy_t)SH_FN(0x0041AAF0u))
+#define CALL_SCANNER_PAN_DONE   ((fn_scanner_pan_done_t)SH_FN(0x004374A0u))
+#define CALL_SCANNER_PAN        ((fn_scanner_pan_t)SH_FN(0x00437E60u))
+#define CALL_BRIEF_SPEAK        ((fn_brief_speak_t)SH_FN(0x00416AF0u))
+#define CALL_DEBUG_BREAK        ((fn_debug_break_t)SH_FN(0x00419D80u))
 
 static uint8_t   __cdecl reimpl_Obj_IsEntityInRect(uint32_t ent, int32_t *rect);
 static uint8_t   __cdecl reimpl_Obj_IsEntityInRectInset(uint32_t ent, int32_t *rect);

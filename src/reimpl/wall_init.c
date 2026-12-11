@@ -23,16 +23,16 @@ typedef void     (__cdecl *fn_set_pal_t)(void *surf, void *pal);
 typedef void     (__cdecl *fn_build_16lut_t)(void *lut, void *pal);
 typedef uint32_t (__cdecl *fn_load_into_t)(const char *path, uint32_t *out_sz, void *dst, uint32_t max_sz);
 
-#define CALL_CORPSE_CLEAR       ((fn_void_t)0x00404EB0u)
-#define CALL_STEALER_INIT_MS    ((fn_void_t)0x004103E0u)
-#define CALL_FF_FREE            ((fn_free_buf_t)0x00416D60u)
-#define CALL_FF_LOAD_CCB        ((fn_load_ccb_t)0x00416D70u)
-#define CALL_RENDER_INIT_BUF    ((fn_void_t)0x0042B8D0u)
-#define CALL_DEBUG_NOP_WALL     ((fn_void_t)0x00432AA0u)
-#define CALL_DD_LOAD_CMAP       ((fn_load_cmap_t)0x004043C0u)
-#define CALL_DD_SET_PAL         ((fn_set_pal_t)0x004044E0u)
-#define CALL_BUILD_16LUT        ((fn_build_16lut_t)0x00417690u)
-#define CALL_FF_LOAD_INTO       ((fn_load_into_t)0x00429820u)
+#define CALL_CORPSE_CLEAR       ((fn_void_t)SH_FN(0x00404EB0u))
+#define CALL_STEALER_INIT_MS    ((fn_void_t)SH_FN(0x004103E0u))
+#define CALL_FF_FREE            ((fn_free_buf_t)SH_FN(0x00416D60u))
+#define CALL_FF_LOAD_CCB        ((fn_load_ccb_t)SH_FN(0x00416D70u))
+#define CALL_RENDER_INIT_BUF    ((fn_void_t)SH_FN(0x0042B8D0u))
+#define CALL_DEBUG_NOP_WALL     ((fn_void_t)SH_FN(0x00432AA0u))
+#define CALL_DD_LOAD_CMAP       ((fn_load_cmap_t)SH_FN(0x004043C0u))
+#define CALL_DD_SET_PAL         ((fn_set_pal_t)SH_FN(0x004044E0u))
+#define CALL_BUILD_16LUT        ((fn_build_16lut_t)SH_FN(0x00417690u))
+#define CALL_FF_LOAD_INTO       ((fn_load_into_t)SH_FN(0x00429820u))
 
 static uint32_t __cdecl reimpl_Wall_LoadTilesetPaletteAndTables(const char *pal_base);
 static void     __cdecl reimpl_Wall_PrepareCelNopStub(void);

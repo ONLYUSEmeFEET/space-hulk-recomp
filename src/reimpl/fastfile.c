@@ -30,16 +30,16 @@ typedef int32_t (__cdecl *fn_crt_close_t)(int32_t fd);
 typedef int32_t (__cdecl *fn_crt_lseek_t)(int32_t fd, int32_t offset, int32_t origin);
 typedef int32_t (__cdecl *fn_crt_read_t)(int32_t fd, void *buf, uint32_t count);
 
-#define CALL_BSEARCH        ((fn_bsearch_t)0x004474F0u)
-#define CALL_NET_SYNC_RESET ((fn_void_t)0x00419D80u)
-#define CALL_MEM_ALLOC      ((fn_mem_alloc_t)0x004299E0u)
-#define CALL_MEM_FREE       ((fn_mem_free_t)0x00429B00u)
-#define CALL_BSWAP32        ((fn_bswap32_t)0x00429950u)
-#define CALL_GET_SCRATCH    ((fn_get_scratch_t)0x004045E0u)
-#define CALL_CRT_OPEN       ((fn_crt_open_t)0x00457080u)
-#define CALL_CRT_CLOSE      ((fn_crt_close_t)0x00455F30u)
-#define CALL_CRT_LSEEK      ((fn_crt_lseek_t)0x00451E40u)
-#define CALL_CRT_READ       ((fn_crt_read_t)0x00457710u)
+#define CALL_BSEARCH        ((fn_bsearch_t)SH_FN(0x004474F0u))
+#define CALL_NET_SYNC_RESET ((fn_void_t)SH_FN(0x00419D80u))
+#define CALL_MEM_ALLOC      ((fn_mem_alloc_t)SH_FN(0x004299E0u))
+#define CALL_MEM_FREE       ((fn_mem_free_t)SH_FN(0x00429B00u))
+#define CALL_BSWAP32        ((fn_bswap32_t)SH_FN(0x00429950u))
+#define CALL_GET_SCRATCH    ((fn_get_scratch_t)SH_FN(0x004045E0u))
+#define CALL_CRT_OPEN       ((fn_crt_open_t)SH_FN(0x00457080u))
+#define CALL_CRT_CLOSE      ((fn_crt_close_t)SH_FN(0x00455F30u))
+#define CALL_CRT_LSEEK      ((fn_crt_lseek_t)SH_FN(0x00451E40u))
+#define CALL_CRT_READ       ((fn_crt_read_t)SH_FN(0x00457710u))
 
 static void     __cdecl reimpl_FastFile_Fini(uint32_t *ff);
 static uint32_t __cdecl reimpl_Codex_HuffDecode(const uint8_t *src, uint8_t *dst, int32_t do_decode);
@@ -147,7 +147,7 @@ static uint32_t __cdecl reimpl_FastFile_Open(const uint32_t *ff, const char *nam
     strcpy(key.name, name);
 
     const uint8_t *entry = (const uint8_t *)CALL_BSEARCH(
-        &key, (const void *)(uintptr_t)ff[1], (size_t)ff[2], 0x11u, (const void *)(uintptr_t)0x00401FC0u);
+        &key, (const void *)(uintptr_t)ff[1], (size_t)ff[2], 0x11u, (const void *)SH_FN(0x00401FC0u));
     if (entry != NULL) {
         uint32_t max_h = ff[4];
         int32_t *slots = (int32_t *)(uintptr_t)ff[3];

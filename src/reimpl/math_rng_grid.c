@@ -11,10 +11,10 @@
 
 /* Guest CRT helpers used by RNG functions. */
 static uint32_t guest_crt_rand(void) {
-    return ((uint32_t (__cdecl *)(void))0x00447FF0u)();
+    return ((uint32_t (__cdecl *)(void))SH_FN(0x00447FF0u))();
 }
 static void guest_crt_exit(int code) {
-    ((void (__cdecl *)(int))0x00447260u)(code);
+    ((void (__cdecl *)(int))SH_FN(0x00447260u))(code);
 }
 
 /* ========================================================================= */

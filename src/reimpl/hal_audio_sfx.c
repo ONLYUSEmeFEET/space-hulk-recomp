@@ -24,14 +24,14 @@ typedef void     (__cdecl *fn_mem_free_t)(void *p);
 typedef void     (__stdcall *fn_timer_cb_t)(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e);
 
 typedef void     (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
-#define CALL_INPUT_POLL     ((fn_input_poll_t)0x00427010u)
-#define CALL_NET_SYNC_RESET ((fn_void_t)0x00419D80u)
-#define CALL_APPLY_ORDER    ((fn_apply_order_t)0x00403570u)
-#define CALL_NET_TICK       ((fn_u32_t)0x00430980u)
-#define CALL_MEM_FREE       ((fn_mem_free_t)0x00429B00u)
-#define CALL_SFX_PLAY       ((fn_sfx_play_t)0x0040AA50u)
-#define CALL_AUDIO_INIT_A   ((fn_timer_cb_t)0x0042B0D0u)
-#define CALL_AUDIO_INIT_B   ((fn_timer_cb_t)0x0042B1D0u)
+#define CALL_INPUT_POLL     ((fn_input_poll_t)SH_FN(0x00427010u))
+#define CALL_NET_SYNC_RESET ((fn_void_t)SH_FN(0x00419D80u))
+#define CALL_APPLY_ORDER    ((fn_apply_order_t)SH_FN(0x00403570u))
+#define CALL_NET_TICK       ((fn_u32_t)SH_FN(0x00430980u))
+#define CALL_MEM_FREE       ((fn_mem_free_t)SH_FN(0x00429B00u))
+#define CALL_SFX_PLAY       ((fn_sfx_play_t)SH_FN(0x0040AA50u))
+#define CALL_AUDIO_INIT_A   ((fn_timer_cb_t)SH_FN(0x0042B0D0u))
+#define CALL_AUDIO_INIT_B   ((fn_timer_cb_t)SH_FN(0x0042B1D0u))
 
 /* =========================================================================
  * HalInput (3/3)

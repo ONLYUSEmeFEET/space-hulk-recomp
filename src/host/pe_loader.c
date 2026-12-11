@@ -190,3 +190,64 @@ int pe_load(const char *path, int allow_relocate, PeImportResolver resolver, voi
     FlushInstructionCache(GetCurrentProcess(), base, size);
     return 0;
 }
+
+int pe_load_data_only(const char *path, PeImage *out, char *err, size_t errlen) {
+    size_t flen = 0;
+    uint8_t *file = read_whole_file(path, &flen);
+    memset(out, 0, sizeof(*out));
+    if (!file) {
+        snprintf(err, errlen, "cannot read %s", path);
+        return -1;
+    }
+    const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)file;
+    if (flen < sizeof(*dos) || dos->e_magic != IMAGE_DOS_SIGNATURE ||
+        (size_t)dos->e_lfanew + sizeof(IMAGE_NT_HEADERS32) > flen) {
+        snprintf(err, errlen, "%s: not an MZ executable", path);
+        free(file);
+        return -1;
+    }
+    const IMAGE_NT_HEADERS32 *nt = (const IMAGE_NT_HEADERS32 *)(file + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_I386 ||
+        nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC) {
+        snprintf(err, errlen, "%s: not a PE32 i386 image", path);
+        free(file);
+        return -1;
+    }
+
+    uint32_t pref = nt->OptionalHeader.ImageBase;
+    uint32_t size = nt->OptionalHeader.SizeOfImage;
+    const IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+        if ((sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0 || sec[i].VirtualAddress < 0x59000u) {
+            hl_log("pe(data-only): SKIP executable section %-8.8s va=0x%08X (PAGE_NOACCESS)",
+                   (const char *)sec[i].Name, (unsigned)(pref + sec[i].VirtualAddress));
+            continue;
+        }
+        uint32_t vsize = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+        uint32_t va = pref + sec[i].VirtualAddress;
+        void *p = VirtualAlloc((void *)(uintptr_t)va, vsize, MEM_COMMIT, PAGE_READWRITE);
+        if (!p) {
+            p = VirtualAlloc((void *)(uintptr_t)va, vsize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        }
+        if (!p) {
+            snprintf(err, errlen, "%s: VirtualAlloc(0x%08X, 0x%X) failed (err %lu)", path, va, vsize,
+                     (unsigned long)GetLastError());
+            free(file);
+            return -1;
+        }
+        uint32_t raw = sec[i].SizeOfRawData;
+        if (sec[i].VirtualAddress + raw > size) raw = size - sec[i].VirtualAddress;
+        if (sec[i].PointerToRawData + raw > flen) raw = (uint32_t)(flen - sec[i].PointerToRawData);
+        if (raw) memcpy(p, file + sec[i].PointerToRawData, raw);
+        hl_log("pe(data-only): section %-8.8s va=0x%08X vsize=0x%05X raw=0x%05X (RW, non-exec)",
+               (const char *)sec[i].Name, (unsigned)va, (unsigned)vsize, (unsigned)raw);
+    }
+    free(file);
+
+    out->base = (uint8_t *)(uintptr_t)pref;
+    out->preferred = pref;
+    out->size = size;
+    out->entry_rva = 0;
+    out->relocated = 0;
+    return 0;
+}

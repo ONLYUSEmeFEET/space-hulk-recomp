@@ -26,4 +26,9 @@ typedef void *(*PeImportResolver)(const char *dll, const char *name, uint16_t or
 int pe_load(const char *path, int allow_relocate, PeImportResolver resolver, void *user,
             PeImage *out, char *err, size_t errlen);
 
+/* Standalone data-only loader: maps ONLY non-executable data sections (.rdata, .data, .bss)
+ * at their preferred VAs with PAGE_READWRITE, leaving .text (0x00400000..0x00458FFF)
+ * completely unmapped (PAGE_NOACCESS). */
+int pe_load_data_only(const char *path, PeImage *out, char *err, size_t errlen);
+
 #endif

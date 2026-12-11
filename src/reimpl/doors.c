@@ -26,19 +26,19 @@ typedef uint32_t  (__cdecl *fn_voice_queue_t)(void *msg, void *unit, uint32_t a3
 typedef uint32_t  (__cdecl *fn_weapon_ai_fire_t)(int32_t mode, uint32_t *target, uint32_t *unit);
 typedef void      (__cdecl *fn_term_breach_anim_t)(void *unit);
 
-#define CALL_SET_HULK_PTR       ((fn_set_hulk_ptr_t)0x0041C6E0u)
-#define CALL_STEP_HULK_PTR      ((fn_step_hulk_ptr_t)0x0041E200u)
-#define CALL_RAND_TRACKED       ((fn_rand_tracked_t)0x00429BD0u)
-#define CALL_FIND_TERM_BETWEEN  ((fn_find_term_between_t)0x0041FD80u)
-#define CALL_FIND_STEALER_BTW   ((fn_find_stealer_between_t)0x00432680u)
-#define CALL_FIND_STEALER_BTW2  ((fn_find_stealer_between2_t)0x00432730u)
-#define CALL_STEALER_KILL       ((fn_stealer_kill_t)0x00410BE0u)
-#define CALL_OBJ_DOOR_CHANGED   ((fn_obj_door_changed_t)0x0040B210u)
-#define CALL_AUDIO_PLAY3D       ((fn_audio_play3d_t)0x0040AA50u)
-#define CALL_TERM_BY_ID         ((fn_term_by_id_t)0x0041FD60u)
-#define CALL_VOICE_QUEUE        ((fn_voice_queue_t)0x0041ACE0u)
-#define CALL_WEAPON_AI_FIRE     ((fn_weapon_ai_fire_t)0x0040E610u)
-#define CALL_TERM_BREACH_ANIM   ((fn_term_breach_anim_t)0x00424720u)
+#define CALL_SET_HULK_PTR       ((fn_set_hulk_ptr_t)SH_FN(0x0041C6E0u))
+#define CALL_STEP_HULK_PTR      ((fn_step_hulk_ptr_t)SH_FN(0x0041E200u))
+#define CALL_RAND_TRACKED       ((fn_rand_tracked_t)SH_FN(0x00429BD0u))
+#define CALL_FIND_TERM_BETWEEN  ((fn_find_term_between_t)SH_FN(0x0041FD80u))
+#define CALL_FIND_STEALER_BTW   ((fn_find_stealer_between_t)SH_FN(0x00432680u))
+#define CALL_FIND_STEALER_BTW2  ((fn_find_stealer_between2_t)SH_FN(0x00432730u))
+#define CALL_STEALER_KILL       ((fn_stealer_kill_t)SH_FN(0x00410BE0u))
+#define CALL_OBJ_DOOR_CHANGED   ((fn_obj_door_changed_t)SH_FN(0x0040B210u))
+#define CALL_AUDIO_PLAY3D       ((fn_audio_play3d_t)SH_FN(0x0040AA50u))
+#define CALL_TERM_BY_ID         ((fn_term_by_id_t)SH_FN(0x0041FD60u))
+#define CALL_VOICE_QUEUE        ((fn_voice_queue_t)SH_FN(0x0041ACE0u))
+#define CALL_WEAPON_AI_FIRE     ((fn_weapon_ai_fire_t)SH_FN(0x0040E610u))
+#define CALL_TERM_BREACH_ANIM   ((fn_term_breach_anim_t)SH_FN(0x00424720u))
 
 static void    __cdecl reimpl_Door_MarkTileFlags(void);
 static void    __cdecl reimpl_Door_Close(uint32_t *door, uint32_t unit_id);

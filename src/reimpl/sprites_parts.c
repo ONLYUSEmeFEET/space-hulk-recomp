@@ -23,17 +23,17 @@ typedef void    *(__cdecl *fn_ff_load_t)(const char *path, uint32_t *out_sz, uin
 typedef uint32_t (__cdecl *fn_bswap32_t)(uint32_t v);
 typedef int32_t  (__cdecl *fn_raster_cel_t)(uint32_t *cel);
 
-#define CALL_RAND_TRACKED       ((fn_rand_tracked_t)0x00429BD0u)
-#define CALL_DEBUG_PRINTF       ((fn_void_t)0x00419D80u)
-#define CALL_MEM_ALLOC          ((fn_mem_alloc_t)0x004299E0u)
-#define CALL_FF_LOAD_CCB        ((fn_load_ccb_t)0x00416D70u)
-#define CALL_APPLY_LIGHT        ((fn_apply_light_t)0x00430260u)
-#define CALL_FF_LOAD            ((fn_ff_load_t)0x00429780u)
-#define CALL_BSWAP32            ((fn_bswap32_t)0x00429950u)
-#define CALL_RASTER_AFFINE      ((fn_raster_cel_t)0x00438592u)
-#define CALL_RASTER_WALL_FLOOR  ((fn_raster_cel_t)0x0043971Bu)
-#define CALL_RASTER_BLIT_UNSC   ((fn_raster_cel_t)0x004460ACu)
-#define CALL_RASTER_BLIT_SC     ((fn_raster_cel_t)0x0044672Fu)
+#define CALL_RAND_TRACKED       ((fn_rand_tracked_t)SH_FN(0x00429BD0u))
+#define CALL_DEBUG_PRINTF       ((fn_void_t)SH_FN(0x00419D80u))
+#define CALL_MEM_ALLOC          ((fn_mem_alloc_t)SH_FN(0x004299E0u))
+#define CALL_FF_LOAD_CCB        ((fn_load_ccb_t)SH_FN(0x00416D70u))
+#define CALL_APPLY_LIGHT        ((fn_apply_light_t)SH_FN(0x00430260u))
+#define CALL_FF_LOAD            ((fn_ff_load_t)SH_FN(0x00429780u))
+#define CALL_BSWAP32            ((fn_bswap32_t)SH_FN(0x00429950u))
+#define CALL_RASTER_AFFINE      ((fn_raster_cel_t)SH_FN(0x00438592u))
+#define CALL_RASTER_WALL_FLOOR  ((fn_raster_cel_t)SH_FN(0x0043971Bu))
+#define CALL_RASTER_BLIT_UNSC   ((fn_raster_cel_t)SH_FN(0x004460ACu))
+#define CALL_RASTER_BLIT_SC     ((fn_raster_cel_t)SH_FN(0x0044672Fu))
 
 static uint32_t  __cdecl reimpl_CorpsePart_TileHash(int32_t a, int32_t b);
 static void      __cdecl reimpl_Sprites_BuildBlendRow(uint8_t *dst, const uint8_t *pal, uint32_t col_idx, int32_t w1, int32_t w2, int8_t inc0, int8_t is16);

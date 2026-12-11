@@ -23,17 +23,17 @@ typedef void      (__cdecl *fn_obj_check_t)(int32_t arg);
 typedef int32_t   (__cdecl *fn_hulk_to_xy_t)(int32_t hulk_ptr);
 typedef void      (__cdecl *fn_proj_step_t)(uint32_t *proj);
 
-#define CALL_AUDIO_STOP     ((fn_audio_stop_t)0x0040ADE0u)
-#define CALL_AUDIO_SETVOL   ((fn_audio_setvol_t)0x0040AE40u)
-#define CALL_AUDIO_PLAY3D   ((fn_audio_play3d_t)0x0040AA50u)
-#define CALL_VOICE_QUEUE    ((fn_voice_queue_t)0x0041ACE0u)
-#define CALL_RAND_TRACKED   ((fn_rand_tracked_t)0x00429BD0u)
-#define CALL_DOOR_BETWEEN   ((fn_door_between_t)0x004337B0u)
-#define CALL_IGNITE_TILE    ((fn_ignite_tile_t)0x0040E560u)
-#define CALL_OBJ_CHECK      ((fn_obj_check_t)0x0040B600u)
-#define CALL_HULK_TO_X      ((fn_hulk_to_xy_t)0x0041C730u)
-#define CALL_HULK_TO_Y      ((fn_hulk_to_xy_t)0x0041C750u)
-#define CALL_PROJ_STEP      ((fn_proj_step_t)0x0040C5A0u)
+#define CALL_AUDIO_STOP     ((fn_audio_stop_t)SH_FN(0x0040ADE0u))
+#define CALL_AUDIO_SETVOL   ((fn_audio_setvol_t)SH_FN(0x0040AE40u))
+#define CALL_AUDIO_PLAY3D   ((fn_audio_play3d_t)SH_FN(0x0040AA50u))
+#define CALL_VOICE_QUEUE    ((fn_voice_queue_t)SH_FN(0x0041ACE0u))
+#define CALL_RAND_TRACKED   ((fn_rand_tracked_t)SH_FN(0x00429BD0u))
+#define CALL_DOOR_BETWEEN   ((fn_door_between_t)SH_FN(0x004337B0u))
+#define CALL_IGNITE_TILE    ((fn_ignite_tile_t)SH_FN(0x0040E560u))
+#define CALL_OBJ_CHECK      ((fn_obj_check_t)SH_FN(0x0040B600u))
+#define CALL_HULK_TO_X      ((fn_hulk_to_xy_t)SH_FN(0x0041C730u))
+#define CALL_HULK_TO_Y      ((fn_hulk_to_xy_t)SH_FN(0x0041C750u))
+#define CALL_PROJ_STEP      ((fn_proj_step_t)SH_FN(0x0040C5A0u))
 
 static uint8_t  __cdecl reimpl_Flame_TrySpreadFromTile(int32_t tile_ptr);
 static void     __cdecl reimpl_Flame_IgniteTileAndCheckObj(uint32_t *tile_ptr);
