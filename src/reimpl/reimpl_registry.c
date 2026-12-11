@@ -16,6 +16,8 @@ void reimpl_register_training_script(void);
 void reimpl_register_mission(void);
 void reimpl_register_stealer_ai_a(void);
 void reimpl_register_stealer_ai_b(void);
+void reimpl_register_combat_weapons(void);
+void reimpl_register_close_assault(void);
 
 void reimpl_register_all(void) {
     reimpl_register_math_rng_grid();
@@ -31,4 +33,6 @@ void reimpl_register_all(void) {
     reimpl_register_mission();
     reimpl_register_stealer_ai_a();
     reimpl_register_stealer_ai_b();
+    reimpl_register_combat_weapons();
+    reimpl_register_close_assault();
 }
