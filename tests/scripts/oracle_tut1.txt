@@ -1,0 +1,13 @@
+# Input script for recording a deterministic TUT1 oracle trace (direct mission jump).
+# Frame numbers are DD Flip counts starting after mission load.
+10  key RETURN
+25  down UP
+75  up UP
+85  down RIGHT
+105 up RIGHT
+115 key SPACE
+130 down UP
+170 up UP
+185 key RETURN
+220 key RETURN
+230 key SPACE

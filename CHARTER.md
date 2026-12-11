@@ -33,5 +33,10 @@ Ship an **accurate** Windows 11 port of *Space Hulk: Vengeance of the Blood Ange
 
 ## Current status
 
-- P0: done (git, tag `legacy-reimpl-2026-12-11`, manifest, build script, docs).
-- P1: `hulkhost` maps the original EXE, runs its CRT and `WinMain`, runs the original `HULKSET.EXE` for configuration, plays the intro TGVs with audio, and accepts scripted input. Next: virtual clock, RNG seeding, thread serialization, and the `.shrec` recorder.
+- **P0 (Foundation):** complete (git, tag `legacy-reimpl-2026-12-11`, retail SHA-256 manifest, pinned build script, docs).
+- **P1 (Oracle host & determinism gate):** complete.
+  - `hulkhost` maps the unmodified `HULKW95.EXE` at `0x00400000`, runs `HULKSET.EXE` for portable config (`user\registry.ini`), virtualizes 320×240 mouse/cursor coordinates, and passes the startup SEH self-test.
+  - Deterministic mode virtualizes `GetTickCount`, `QueryPerformanceCounter/Frequency`, `GetLocalTime` (`_clock`), `Sleep`, and the async WinMM mission/motion-tracker timers (`0x00404810`, `0x0042B0D0`), and seeds both CRT `_srand` and custom RNG `0x00477CD8` at `StartMission`.
+  - `.shrec` recorder/replayer captures per-frame inputs plus 64-bit FNV-1a hashes of the mission simulation state (`sim_hash`) and 320×240 front buffer + palette (`fb_hash`).
+  - Determinism gate (`tools/test_p1_determinism.ps1`) verified **0 mismatches** across 2 independent replays each of `TUT1`, `TUT3` (including Close Assault slow-motion), and `CMP01` (500 frames each; 3,000/3,000 frames bit-exact).
+- **Next (P2):** install A/B per-call detour verification harness and begin replacing leaf functions (math, RNG `0x00429C10`, grid/HulkPtr helpers) verified against the `.shrec` corpus.

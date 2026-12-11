@@ -13,6 +13,7 @@
  */
 #include "host/hostlog.h"
 #include "host/ddshim.h"
+#include "host/oracle.h"
 #include "host/script.h"
 #include "host/shims.h"
 
@@ -148,6 +149,7 @@ static int seh_selftest(void) {
 }
 
 static DWORD WINAPI guest_thread(LPVOID entry) {
+    g_host.guest_tid = GetCurrentThreadId();
     hl_log("hulkhost: entering guest CRT entry point 0x%08X", (unsigned)(uintptr_t)entry);
     ((void (*)(void))entry)(); /* the guest CRT exits via ExitProcess */
     hl_log("hulkhost: guest entry returned");
@@ -208,6 +210,7 @@ int main(int argc, char **argv) {
     char guest_args[512] = "";
     memset(&g_host, 0, sizeof(g_host));
     g_host.win_scale = 3;
+    g_host.rng_seed = 0x00125295u; /* original Hal_GetFixedRngSeed (0x00432880) */
     GetModuleFileNameA(NULL, g_host.host_exe, MAX_PATH);
 
     for (int i = 1; i < argc; ++i) {
@@ -219,6 +222,13 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--shot-every") && i + 1 < argc) g_host.shot_every = strtoul(argv[++i], NULL, 10);
         else if (!strcmp(argv[i], "--exit-after") && i + 1 < argc) g_host.exit_after = strtoul(argv[++i], NULL, 10);
         else if (!strcmp(argv[i], "--script") && i + 1 < argc) snprintf(script_arg, sizeof(script_arg), "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--deterministic")) g_host.deterministic = 1;
+        else if (!strcmp(argv[i], "--fast")) g_host.fast_mode = 1;
+        else if (!strcmp(argv[i], "--seed") && i + 1 < argc) g_host.rng_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--max-frames") && i + 1 < argc) g_host.max_frames = strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--mission") && i + 1 < argc) snprintf(g_host.mission, sizeof(g_host.mission), "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--record") && i + 1 < argc) abs_path(argv[++i], g_host.record_path);
+        else if (!strcmp(argv[i], "--replay") && i + 1 < argc) abs_path(argv[++i], g_host.replay_path);
         else if (!strcmp(argv[i], "--windowed")) {
             g_host.windowed = 1;
             if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') g_host.win_scale = atoi(argv[++i]);
@@ -263,6 +273,8 @@ int main(int argc, char **argv) {
         if (!strcmp(k_known[i].sha256, digest)) known = 1;
     if (!known) hl_fatal("%s has unknown SHA-256 %s; only the retail 1996 binaries are supported",
                          g_host.exe_path, digest);
+    snprintf(g_host.exe_sha256, sizeof(g_host.exe_sha256), "%s", digest);
+    oracle_init();
 
     if (!reserved) hl_log("hulkhost: WARNING guest range 0x%08X was not pre-reserved by the launcher",
                           GUEST_RESERVE_BASE);
@@ -299,6 +311,7 @@ int main(int argc, char **argv) {
     }
     hl_log("hulkhost: mapped at 0x%08X (size 0x%X), entry 0x%08X", (unsigned)(uintptr_t)g_host.img.base,
            g_host.img.size, (unsigned)((uintptr_t)g_host.img.base + g_host.img.entry_rva));
+    oracle_install_hooks();
 
     /* The guest believes it was started as <root>\HulkW95.exe from the game root. */
     char guest_exe[MAX_PATH];

@@ -8,7 +8,7 @@
 
 static const ShimEntry *const k_tables[] = {
     g_shims_kernel32, g_shims_user32, g_shims_advapi32,
-    g_shims_ddraw,    g_shims_dsound, g_shims_dplay,
+    g_shims_ddraw,    g_shims_dsound, g_shims_dplay, g_shims_winmm,
 };
 
 /* DLLs whose remaining exports are bound to the real Windows implementation. */

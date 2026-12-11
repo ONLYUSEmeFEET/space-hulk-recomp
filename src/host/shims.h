@@ -35,6 +35,15 @@ typedef struct HostCtx {
     unsigned long shot_every;    /* save the front buffer every N flips (0 = off) */
     unsigned long exit_after;    /* terminate after N flips (0 = never) */
     char    shot_dir[MAX_PATH];  /* where --shot-every writes BMPs */
+    char    exe_sha256[65];      /* verified SHA-256 of the mapped guest EXE */
+    DWORD   guest_tid;           /* thread ID running the guest main loop */
+    int     deterministic;       /* virtual clock + seeded RNG + serialized timers */
+    int     fast_mode;           /* skip wall-clock waits in deterministic mode */
+    uint32_t rng_seed;           /* deterministic RNG seed (default 0x00125295) */
+    unsigned long max_frames;    /* stop recording after N mission frames (0 = unlimited) */
+    char    mission[32];         /* jump straight to mission name (e.g. TUT1, CMP01) */
+    char    record_path[MAX_PATH];
+    char    replay_path[MAX_PATH];
 } HostCtx;
 
 extern HostCtx g_host;
@@ -46,6 +55,7 @@ extern const ShimEntry g_shims_advapi32[];
 extern const ShimEntry g_shims_ddraw[];
 extern const ShimEntry g_shims_dsound[];
 extern const ShimEntry g_shims_dplay[];
+extern const ShimEntry g_shims_winmm[];
 
 void *shim_resolve(const char *dll, const char *name, uint16_t ordinal, void *user);
 

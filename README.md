@@ -55,7 +55,22 @@ The first time you run it, the original `HULKSET.EXE` configuration dialog opens
 | `--shot-every N` | Save the front buffer every N presented frames to `user\shots\` |
 | `--exit-after N` | Terminate after N presented frames |
 | `--setup` | Run the original `HULKSET.EXE` configuration program |
+| `--mission <NAME>` | Skip intro movies and menus; jump straight to a mission (e.g. `TUT1`, `TUT3`, `CMP01`) |
+| `--deterministic` | Virtual clock, fixed RNG seed, and serialized mission timers |
+| `--fast` | Skip wall-clock waits in deterministic mode (for fast headless recording/replay) |
+| `--seed <N>` | Override deterministic RNG seed (default `0x00125295`, original `0x00432880`) |
+| `--record <file.shrec>` | Record per-frame inputs plus `sim_hash` and `fb_hash` (implies `--deterministic`) |
+| `--replay <file.shrec>` | Replay a `.shrec` and verify every frame's `sim_hash` and `fb_hash` bit-for-bit |
+| `--max-frames <N>` | Stop recording after `N` mission frames |
 | `--log <file>` | Log path (default `user\hulkhost.log`) |
+
+### Phase 1 Determinism Gate
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build.ps1 -VerifyOracle
+# Or record fresh 500-frame traces and replay each twice:
+powershell -ExecutionPolicy Bypass -File tools\test_p1_determinism.ps1 -Frames 500
+```
 
 The host only accepts the retail binaries listed in [manifests/retail_pc_hulkdata.sha256](manifests/retail_pc_hulkdata.sha256), and refuses any other version.
 

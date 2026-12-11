@@ -34,6 +34,11 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     case WM_SIZE:
         ddshim_repaint();
         break;
+    case WM_ACTIVATEAPP:
+        /* Keep the guest active in deterministic/headless record & replay runs so focus loss
+         * on the desktop never pauses the simulation loop. */
+        if (g_host.deterministic && wp == 0) wp = 1;
+        break;
     default:
         break;
     }

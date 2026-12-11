@@ -1,6 +1,6 @@
 # Build + verify entry point (also used by CI).
-#   powershell -ExecutionPolicy Bypass -File tools\build.ps1 [-Clean] [-SkipManifest]
-param([switch]$Clean, [switch]$SkipManifest)
+#   powershell -ExecutionPolicy Bypass -File tools\build.ps1 [-Clean] [-SkipManifest] [-VerifyOracle]
+param([switch]$Clean, [switch]$SkipManifest, [switch]$VerifyOracle)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
@@ -22,6 +22,14 @@ if (-not $SkipManifest) {
         if ($LASTEXITCODE -ne 0) { throw "retail manifest verification failed" }
     } else {
         Write-Host "[build] data\HULKDATA not present - skipping retail manifest verification"
+    }
+}
+if ($VerifyOracle) {
+    if (Test-Path 'data\HULKDATA') {
+        powershell -ExecutionPolicy Bypass -File tools\test_p1_determinism.ps1 -ReuseExisting
+        if ($LASTEXITCODE -ne 0) { throw "P1 determinism gate failed" }
+    } else {
+        Write-Host "[build] data\HULKDATA not present - skipping P1 determinism gate"
     }
 }
 Write-Host "[build] OK"

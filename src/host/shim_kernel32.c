@@ -6,6 +6,7 @@
  */
 #include "host/shims.h"
 #include "host/hostlog.h"
+#include "host/oracle.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -60,6 +61,47 @@ static HANDLE WINAPI sh_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSE
     return h;
 }
 
+static DWORD WINAPI sh_GetTickCount(void) {
+    if (g_host.deterministic) return (DWORD)oracle_vclock_ms();
+    return GetTickCount();
+}
+
+static BOOL WINAPI sh_QueryPerformanceFrequency(LARGE_INTEGER *freq) {
+    if (g_host.deterministic) {
+        freq->QuadPart = 1000000LL; /* 1 MHz -> 1000 ticks per ms */
+        return TRUE;
+    }
+    return QueryPerformanceFrequency(freq);
+}
+
+static BOOL WINAPI sh_QueryPerformanceCounter(LARGE_INTEGER *cnt) {
+    if (g_host.deterministic) {
+        cnt->QuadPart = (LONGLONG)(oracle_vclock_ms() * 1000ULL);
+        return TRUE;
+    }
+    return QueryPerformanceCounter(cnt);
+}
+
+static VOID WINAPI sh_GetLocalTime(LPSYSTEMTIME st) {
+    if (g_host.deterministic) {
+        oracle_get_local_time(st);
+        return;
+    }
+    GetLocalTime(st);
+}
+
+static VOID WINAPI sh_Sleep(DWORD ms) {
+    if (g_host.deterministic && GetCurrentThreadId() == g_host.guest_tid) {
+        uint32_t adv = (ms == 0) ? 1u : (uint32_t)ms;
+        oracle_vclock_advance(adv);
+        if (!g_host.fast_mode) {
+            Sleep(ms ? ms : 1);
+        }
+        return;
+    }
+    Sleep(ms);
+}
+
 static VOID WINAPI sh_ExitProcess(UINT code) {
     hl_log("ExitProcess(%u)", code);
     hl_close();
@@ -67,11 +109,16 @@ static VOID WINAPI sh_ExitProcess(UINT code) {
 }
 
 const ShimEntry g_shims_kernel32[] = {
-    { "KERNEL32.DLL", "GetModuleHandleA",   0, (void *)sh_GetModuleHandleA },
-    { "KERNEL32.DLL", "GetModuleFileNameA", 0, (void *)sh_GetModuleFileNameA },
-    { "KERNEL32.DLL", "GetCommandLineA",    0, (void *)sh_GetCommandLineA },
-    { "KERNEL32.DLL", "CreateProcessA",     0, (void *)sh_CreateProcessA },
-    { "KERNEL32.DLL", "CreateFileA",        0, (void *)sh_CreateFileA },
-    { "KERNEL32.DLL", "ExitProcess",        0, (void *)sh_ExitProcess },
+    { "KERNEL32.DLL", "GetModuleHandleA",          0, (void *)sh_GetModuleHandleA },
+    { "KERNEL32.DLL", "GetModuleFileNameA",        0, (void *)sh_GetModuleFileNameA },
+    { "KERNEL32.DLL", "GetCommandLineA",           0, (void *)sh_GetCommandLineA },
+    { "KERNEL32.DLL", "CreateProcessA",            0, (void *)sh_CreateProcessA },
+    { "KERNEL32.DLL", "CreateFileA",               0, (void *)sh_CreateFileA },
+    { "KERNEL32.DLL", "GetTickCount",              0, (void *)sh_GetTickCount },
+    { "KERNEL32.DLL", "QueryPerformanceFrequency", 0, (void *)sh_QueryPerformanceFrequency },
+    { "KERNEL32.DLL", "QueryPerformanceCounter",   0, (void *)sh_QueryPerformanceCounter },
+    { "KERNEL32.DLL", "GetLocalTime",              0, (void *)sh_GetLocalTime },
+    { "KERNEL32.DLL", "Sleep",                     0, (void *)sh_Sleep },
+    { "KERNEL32.DLL", "ExitProcess",               0, (void *)sh_ExitProcess },
     { NULL, NULL, 0, NULL }
 };

@@ -4,6 +4,8 @@
 #ifndef DDSHIM_H
 #define DDSHIM_H
 
+#include <stdint.h>
+
 /* Map a client-area point of the game window into framebuffer pixels of the current mode. */
 void ddshim_map_client_to_fb(int cx, int cy, int *fx, int *fy);
 /* Map framebuffer pixels back to a client-area point. */
@@ -16,5 +18,7 @@ int ddshim_save_front_bmp(const char *path);
 unsigned long ddshim_flip_count(void);
 /* Current emulated display mode; returns 0 if SetDisplayMode has been called, -1 otherwise. */
 int ddshim_mode_size(int *w, int *h);
+/* 64-bit FNV-1a hash of the current front buffer pixels and 256-entry RGB palette. */
+uint64_t ddshim_hash_front(void);
 
 #endif

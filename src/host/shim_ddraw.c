@@ -22,6 +22,7 @@
  * silently returning success.
  */
 #include "host/ddshim.h"
+#include "host/oracle.h"
 #include "host/script.h"
 #include "host/shims.h"
 #include "host/hostlog.h"
@@ -157,6 +158,28 @@ int ddshim_mode_size(int *w, int *h) {
     *w = s_dd->mode_w;
     *h = s_dd->mode_h;
     return 0;
+}
+
+uint64_t ddshim_hash_front(void) {
+    DDSurf *p = s_primary;
+    if (!p || !p->mem) return 0;
+    uint64_t h = FNV1A_OFFSET;
+    if (s_cs_init) EnterCriticalSection(&s_present_cs);
+    size_t row_bytes = (size_t)p->w * (size_t)(p->bpp / 8);
+    for (int y = 0; y < p->h; ++y) {
+        h = fnv1a_update(h, p->mem + (size_t)y * (size_t)p->pitch, row_bytes);
+    }
+    if (p->bpp == 8 && p->pal) {
+        uint8_t pal_rgb[256 * 3];
+        for (int i = 0; i < 256; ++i) {
+            pal_rgb[i * 3 + 0] = p->pal->e[i].peRed;
+            pal_rgb[i * 3 + 1] = p->pal->e[i].peGreen;
+            pal_rgb[i * 3 + 2] = p->pal->e[i].peBlue;
+        }
+        h = fnv1a_update(h, pal_rgb, sizeof(pal_rgb));
+    }
+    if (s_cs_init) LeaveCriticalSection(&s_present_cs);
+    return h;
 }
 
 void ddshim_map_client_to_fb(int cx, int cy, int *fx, int *fy) {
@@ -630,6 +653,7 @@ static HRESULT WINAPI dd_SetDisplayMode(DDraw *self, DWORD w, DWORD h, DWORD bpp
 }
 static HRESULT WINAPI dd_WaitForVerticalBlank(DDraw *self, DWORD flags, HANDLE ev) {
     (void)self; (void)ev;
+    if (g_host.fast_mode) return DD_OK;
     /* Emulate a 60 Hz retrace: block until the next 1/60 s boundary. */
     if (flags == DDWAITVB_BLOCKBEGIN || flags == DDWAITVB_BLOCKEND) {
         LARGE_INTEGER now;

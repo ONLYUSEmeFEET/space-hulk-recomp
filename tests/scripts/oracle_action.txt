@@ -1,0 +1,23 @@
+# Input script for recording deterministic 500-frame action traces across missions.
+# Exercises: leaving Tactical, walking forward, turning, firing, Tactical freeze/unfreeze,
+# backing up, and cycling Terminators.
+8   key RETURN
+20  down UP
+90  up UP
+100 down RIGHT
+125 up RIGHT
+135 key SPACE
+145 key SPACE
+160 down UP
+220 up UP
+235 key RETURN
+280 key RETURN
+295 down LEFT
+320 up LEFT
+330 key SPACE
+345 down DOWN
+390 up DOWN
+405 key BACK
+420 down UP
+470 up UP
+480 key SPACE
