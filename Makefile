@@ -66,7 +66,8 @@ HOST_SRCS := \
 	src/reimpl/fastfile.c \
 	src/reimpl/tgv_video.c \
 	src/reimpl/frontend_a.c \
-	src/reimpl/frontend_b.c
+	src/reimpl/frontend_b.c \
+	src/reimpl/hal_system_crt.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 

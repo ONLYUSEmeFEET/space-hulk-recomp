@@ -21,6 +21,9 @@ static uint8_t *s_snap_pre;
 static uint8_t *s_snap_orig;
 static uint32_t s_holdrand_pre;
 static uint32_t s_holdrand_orig;
+static uint32_t s_reimpl_holdrand_pre;
+static uint32_t s_reimpl_holdrand_orig;
+extern uint32_t g_reimpl_crt_holdrand;
 static int      s_mut_count;
 static void    *s_mut_ptr[AB_MAX_TRACK];
 static size_t   s_mut_size[AB_MAX_TRACK];
@@ -145,6 +148,7 @@ void ab_track_ptr(void *ptr, size_t size) {
 
 void ab_before_orig(AbSlot *slot, int full_mem) {
     s_holdrand_pre = *guest_holdrand_ptr();
+    s_reimpl_holdrand_pre = g_reimpl_crt_holdrand;
     for (int t = 0; t < s_mut_count; ++t) {
         memcpy(s_mut_pre[t], s_mut_ptr[t], s_mut_size[t]);
     }
@@ -156,6 +160,7 @@ void ab_before_orig(AbSlot *slot, int full_mem) {
 
 void ab_after_orig(AbSlot *slot, int full_mem) {
     s_holdrand_orig = *guest_holdrand_ptr();
+    s_reimpl_holdrand_orig = g_reimpl_crt_holdrand;
     for (int t = 0; t < s_mut_count; ++t) {
         memcpy(s_mut_orig[t], s_mut_ptr[t], s_mut_size[t]);
     }
@@ -167,18 +172,21 @@ void ab_after_orig(AbSlot *slot, int full_mem) {
         memcpy(s_mut_ptr[t], s_mut_pre[t], s_mut_size[t]);
     }
     *guest_holdrand_ptr() = s_holdrand_pre;
+    g_reimpl_crt_holdrand = s_reimpl_holdrand_pre;
     write_patch5(slot->va, slot->jmp5);
 }
 
 void ab_after_reimpl(AbSlot *slot, int full_mem, uint32_t ret_orig, uint32_t ret_reimpl) {
     uint32_t holdrand_reimpl = *guest_holdrand_ptr();
+    uint32_t reimpl_holdrand_cur = g_reimpl_crt_holdrand;
     if (ret_orig != ret_reimpl) {
         hl_fatal("ab_verify: MISMATCH in %s (0x%08X) call #%llu: ret orig=0x%08X reimpl=0x%08X",
                  slot->name, slot->va, (unsigned long long)slot->calls, ret_orig, ret_reimpl);
     }
-    if (s_holdrand_orig != holdrand_reimpl) {
-        hl_fatal("ab_verify: MISMATCH in %s (0x%08X) call #%llu: CRT holdrand orig=0x%08X reimpl=0x%08X",
-                 slot->name, slot->va, (unsigned long long)slot->calls, s_holdrand_orig, holdrand_reimpl);
+    if (s_holdrand_orig != holdrand_reimpl || s_reimpl_holdrand_orig != reimpl_holdrand_cur) {
+        hl_fatal("ab_verify: MISMATCH in %s (0x%08X) call #%llu: CRT holdrand orig=0x%08X/0x%08X reimpl=0x%08X/0x%08X",
+                 slot->name, slot->va, (unsigned long long)slot->calls,
+                 s_holdrand_orig, s_reimpl_holdrand_orig, holdrand_reimpl, reimpl_holdrand_cur);
     }
     for (int t = 0; t < s_mut_count; ++t) {
         if (memcmp(s_mut_orig[t], s_mut_ptr[t], s_mut_size[t]) != 0) {
