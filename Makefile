@@ -44,7 +44,10 @@ HOST_SRCS := \
 	src/reimpl/flames_fx.c \
 	src/reimpl/objects.c \
 	src/reimpl/objectives.c \
-	src/reimpl/terminator.c
+	src/reimpl/terminator.c \
+	src/reimpl/orders_ai.c \
+	src/reimpl/training_script.c \
+	src/reimpl/mission.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 

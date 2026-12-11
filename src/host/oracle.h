@@ -60,4 +60,7 @@ int  oracle_timer_kill(UINT timer_id);
 uint64_t fnv1a_update(uint64_t h, const void *data, size_t len);
 #define FNV1A_OFFSET 0xCBF29CE484222325ull
 
+/* Entry point used by reimpl_MissionFrameLoop so oracle input recording/replay stays active. */
+void oracle_sample_input(void);
+
 #endif

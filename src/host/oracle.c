@@ -408,6 +408,14 @@ static uint32_t __cdecl hk_MissionFrameLoop(void) {
     return r;
 }
 
+void oracle_sample_input(void) {
+    if (orig_SampleInput) {
+        hk_SampleInput();
+    } else {
+        ((void (__cdecl *)(void))0x00416390u)();
+    }
+}
+
 void oracle_install_hooks(void) {
     if (g_host.is_setup) return;
     if (!g_host.deterministic && !g_host.mission[0] && !g_host.record_path[0] && !g_host.replay_path[0]) {

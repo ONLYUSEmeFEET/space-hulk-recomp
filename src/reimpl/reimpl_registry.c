@@ -11,6 +11,9 @@ void reimpl_register_flames_fx(void);
 void reimpl_register_objects(void);
 void reimpl_register_objectives(void);
 void reimpl_register_terminator(void);
+void reimpl_register_orders_ai(void);
+void reimpl_register_training_script(void);
+void reimpl_register_mission(void);
 
 void reimpl_register_all(void) {
     reimpl_register_math_rng_grid();
@@ -21,4 +24,7 @@ void reimpl_register_all(void) {
     reimpl_register_objects();
     reimpl_register_objectives();
     reimpl_register_terminator();
+    reimpl_register_orders_ai();
+    reimpl_register_training_script();
+    reimpl_register_mission();
 }
