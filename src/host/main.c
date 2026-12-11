@@ -12,6 +12,7 @@
  *                [--windowed [scale]] [--log <file>] [-- <guest args>]
  */
 #include "host/hostlog.h"
+#include "host/ab_verify.h"
 #include "host/ddshim.h"
 #include "host/oracle.h"
 #include "host/script.h"
@@ -224,6 +225,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--script") && i + 1 < argc) snprintf(script_arg, sizeof(script_arg), "%s", argv[++i]);
         else if (!strcmp(argv[i], "--deterministic")) g_host.deterministic = 1;
         else if (!strcmp(argv[i], "--fast")) g_host.fast_mode = 1;
+        else if (!strcmp(argv[i], "--ab-verify")) g_host.ab_verify = 1;
+        else if (!strcmp(argv[i], "--no-reimpl")) g_host.no_reimpl = 1;
         else if (!strcmp(argv[i], "--seed") && i + 1 < argc) g_host.rng_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--max-frames") && i + 1 < argc) g_host.max_frames = strtoul(argv[++i], NULL, 10);
         else if (!strcmp(argv[i], "--mission") && i + 1 < argc) snprintf(g_host.mission, sizeof(g_host.mission), "%s", argv[++i]);
@@ -312,6 +315,10 @@ int main(int argc, char **argv) {
     hl_log("hulkhost: mapped at 0x%08X (size 0x%X), entry 0x%08X", (unsigned)(uintptr_t)g_host.img.base,
            g_host.img.size, (unsigned)((uintptr_t)g_host.img.base + g_host.img.entry_rva));
     oracle_install_hooks();
+    if (!g_host.is_setup && !g_host.no_reimpl) {
+        reimpl_register_all();
+        ab_install_all();
+    }
 
     /* The guest believes it was started as <root>\HulkW95.exe from the game root. */
     char guest_exe[MAX_PATH];

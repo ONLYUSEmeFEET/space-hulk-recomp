@@ -39,6 +39,8 @@ typedef struct HostCtx {
     DWORD   guest_tid;           /* thread ID running the guest main loop */
     int     deterministic;       /* virtual clock + seeded RNG + serialized timers */
     int     fast_mode;           /* skip wall-clock waits in deterministic mode */
+    int     ab_verify;           /* Phase 2 per-call A/B comparison against original */
+    int     no_reimpl;           /* disable Phase 2 replacements (run pure original EXE) */
     uint32_t rng_seed;           /* deterministic RNG seed (default 0x00125295) */
     unsigned long max_frames;    /* stop recording after N mission frames (0 = unlimited) */
     char    mission[32];         /* jump straight to mission name (e.g. TUT1, CMP01) */

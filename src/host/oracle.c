@@ -3,6 +3,7 @@
  * and .shrec recorder/replayer for the hosted HULKW95.EXE.
  */
 #include "host/oracle.h"
+#include "host/ab_verify.h"
 #include "host/ddshim.h"
 #include "host/hook.h"
 #include "host/hostlog.h"
@@ -393,6 +394,7 @@ static uint32_t __cdecl hk_MissionFrameLoop(void) {
             ++s_replay_idx;
         }
         if (s_replay_idx >= s_frame_count) {
+            ab_report();
             if (s_mismatches == 0) {
                 hl_log("oracle: REPLAY VERIFY PASS (%u/%u frames bit-exact, last sim=%016llX fb=%016llX)",
                        s_frame_count, s_frame_count, (unsigned long long)sh, (unsigned long long)fh);

@@ -1,6 +1,6 @@
 # Build + verify entry point (also used by CI).
-#   powershell -ExecutionPolicy Bypass -File tools\build.ps1 [-Clean] [-SkipManifest] [-VerifyOracle]
-param([switch]$Clean, [switch]$SkipManifest, [switch]$VerifyOracle)
+#   powershell -ExecutionPolicy Bypass -File tools\build.ps1 [-Clean] [-SkipManifest] [-VerifyOracle] [-VerifyAB]
+param([switch]$Clean, [switch]$SkipManifest, [switch]$VerifyOracle, [switch]$VerifyAB)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
@@ -30,6 +30,14 @@ if ($VerifyOracle) {
         if ($LASTEXITCODE -ne 0) { throw "P1 determinism gate failed" }
     } else {
         Write-Host "[build] data\HULKDATA not present - skipping P1 determinism gate"
+    }
+}
+if ($VerifyAB) {
+    if (Test-Path 'data\HULKDATA') {
+        powershell -ExecutionPolicy Bypass -File tools\test_p2_ab.ps1
+        if ($LASTEXITCODE -ne 0) { throw "P2 A/B verification gate failed" }
+    } else {
+        Write-Host "[build] data\HULKDATA not present - skipping P2 A/B gate"
     }
 }
 Write-Host "[build] OK"

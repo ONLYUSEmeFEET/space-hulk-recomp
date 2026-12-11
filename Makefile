@@ -17,7 +17,7 @@ LDFLAGS  := -static-libgcc -Wl,--image-base,0x20000000 -Wl,--disable-dynamicbase
             -Wl,--stack=0x20000 -Wl,--heap=0x20000 $(NXFLAG)
 # --disable-nxcompat: the guest image lives in private (non-MEM_IMAGE) memory, and with DEP on
 # ntdll rejects its SEH handlers (STATUS_INVALID_EXCEPTION_HANDLER, 0xC00001A5). See seh_selftest().
-LIBS     := -LC:/msys64/mingw32/lib -lSDL2 -lbcrypt -lgdi32 -lwinmm -lole32
+LIBS     := -LC:/msys64/mingw32/lib -lSDL2 -lbcrypt -lgdi32 -lwinmm -lole32 -lm
 SDL2_DLL := C:/msys64/mingw32/bin/SDL2.dll
 
 HOST_SRCS := \
@@ -34,7 +34,10 @@ HOST_SRCS := \
 	src/host/shim_winmm.c \
 	src/host/hook.c \
 	src/host/oracle.c \
-	src/host/script.c
+	src/host/ab_verify.c \
+	src/host/script.c \
+	src/reimpl/reimpl_registry.c \
+	src/reimpl/math_rng_grid.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 
@@ -48,6 +51,10 @@ $(BUILD)/hulkhost.exe: $(HOST_OBJS)
 
 $(BUILD)/host/%.o: src/host/%.c
 	@if not exist "$(BUILD)\host" mkdir "$(BUILD)\host"
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/reimpl/%.o: src/reimpl/%.c
+	@if not exist "$(BUILD)\reimpl" mkdir "$(BUILD)\reimpl"
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 clean:
