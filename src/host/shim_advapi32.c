@@ -11,6 +11,7 @@
  */
 #include "host/shims.h"
 #include "host/hostlog.h"
+#include "host/low_alloc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -175,7 +176,7 @@ static int resolve_path(HKEY h, const char *sub, char *out, size_t outlen) {
 }
 
 static VKeyHandle *new_handle(const char *path) {
-    VKeyHandle *vk = (VKeyHandle *)calloc(1, sizeof(*vk));
+    VKeyHandle *vk = (VKeyHandle *)sh_low_calloc(1, sizeof(*vk));
     vk->magic = VKEY_MAGIC;
     snprintf(vk->path, sizeof(vk->path), "%s", path);
     return vk;
@@ -221,7 +222,7 @@ static LONG WINAPI sh_RegCloseKey(HKEY h) {
     VKeyHandle *vk = (VKeyHandle *)h;
     if (vk && vk->magic == VKEY_MAGIC) {
         vk->magic = 0;
-        free(vk);
+        sh_low_free(vk);
         return ERROR_SUCCESS;
     }
     return ERROR_INVALID_HANDLE;
