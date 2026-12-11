@@ -14,7 +14,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 /* =========================================================================
  * Fixed-point 16.16 helpers (0x00447020 .. 0x004470AA)
@@ -223,7 +224,7 @@ AB_WRAP_V6(0x004386FFu, Raster_ScanConvertQuadEdge, const int32_t *, const int32
 
 /* @va 0x0043899D @name Raster_DrawAffineSpan @status VERIFIED_AB */
 static void __cdecl reimpl_Raster_DrawAffineSpan(const uint32_t *row) {
-    G_PTR(0x0047EDC8u) = (void *)row;
+    G_SET_PTR(0x0047EDC8u, (void *)row);
     uint32_t fb_row = row[8];
     const uint32_t *left, *right;
     int32_t x0, x1;
@@ -333,8 +334,8 @@ AB_WRAP_V1(0x0043899Du, Raster_DrawAffineSpan, const uint32_t *)
 
 /* @va 0x00438592 @name Raster_DrawAffineQuadCel @status VERIFIED_AB */
 static void __cdecl reimpl_Raster_DrawAffineQuadCel(const uint32_t *cel) {
-    G_PTR(0x0047C788u) = (void *)(cel + 8);
-    G_PTR(0x0047C78Cu) = (void *)cel;
+    G_SET_PTR(0x0047C788u, (void *)(cel + 8));
+    G_SET_PTR(0x0047C78Cu, (void *)cel);
     int32_t pitch = (int32_t)cel[0x10];
     G_I32(0x0047C7F4u) = pitch;
     G_U32(0x0047C7E4u) = cel[0x0D];
@@ -855,8 +856,8 @@ static void __cdecl reimpl_Raster_DrawWallAndFloorQuadCel(const uint32_t *cel) {
     reimpl_Raster_ComputeWallEdgeGridDeltas((int32_t *)0x0047F118u, v + 0, v + 6);
 
     advance_edge_pair(&e_left, &e_right, e_left[5], e_right[5]);
-    G_PTR(0x0047F014u) = e_left;
-    G_PTR(0x0047F018u) = e_right;
+    G_SET_PTR(0x0047F014u, e_left);
+    G_SET_PTR(0x0047F018u, e_right);
 
     const uint8_t *plut = (const uint8_t *)(uintptr_t)cel[8];
     int trans = (cel[0x0D] & 8u) != 0;
@@ -963,8 +964,8 @@ static void __cdecl reimpl_Raster_DrawWallAndFloorQuadCel(const uint32_t *cel) {
         for (;        pb < end_b; pb += 4) pb[0] += pb[1];
 
         int keep_inc = advance_edge_pair(&e_left, &e_right, 0x10000, 0x10000);
-        G_PTR(0x0047F014u) = e_left;
-        G_PTR(0x0047F018u) = e_right;
+        G_SET_PTR(0x0047F014u, e_left);
+        G_SET_PTR(0x0047F018u, e_right);
         if (keep_inc) fb_row += (uint32_t)fb_str;
         else          reload_fb = 1;
     }

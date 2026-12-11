@@ -13,7 +13,8 @@
 #define G_I8(va)   (*(volatile int8_t   *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void      (__cdecl *fn_obj_dmg_tile_t)(uint32_t tile_va, uint32_t dmg_idx);
 typedef void      (__cdecl *fn_flame_ignite_t)(uint32_t *tile);
@@ -102,7 +103,7 @@ static inline int32_t fsqrt_sf16(int32_t sq) {
  * @va 0x0040C5A0 @name Proj_StepSingle @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Proj_StepSingle(uint32_t *proj) {
-    G_PTR(0x004A3D88u) = NULL;
+    G_SET_PTR(0x004A3D88u, NULL);
     G_U32(0x004A3DD8u) = proj[1];
     G_U32(0x004A3DDCu) = proj[2];
     G_U32(0x004A3DE0u) = proj[7];
@@ -309,7 +310,7 @@ static void __cdecl reimpl_Proj_TestCylinderHit(
     int32_t z_hit = (CALL_MULSF16(G_I32(0x004A3DB8u), hit_d) - z_off) + G_I32(0x004A3DE0u);
     if (z_hit >= 0 && z_hit < height) {
         G_U32(0x004A3DF0u) = hit_type;
-        G_PTR(0x004A3D88u) = ent;
+        G_SET_PTR(0x004A3D88u, ent);
         G_I32(0x004A3DC8u) = hit_d;
     }
 }
@@ -403,7 +404,7 @@ static int32_t __cdecl reimpl_Proj_RaycastGrid(void) {
             uint32_t *door = CALL_DOOR_BETWEEN((uint32_t)(uintptr_t)cur_tile, (uint32_t)(uintptr_t)nt);
             if (door != NULL &&
                 (reimpl_Proj_TestDoorBlocks(door, G_U32(0x004A3D90u), G_U32(0x004A3D94u), G_I32(0x004A3D98u)) & 0xFFu) != 0) {
-                G_PTR(0x004A3D88u) = door;
+                G_SET_PTR(0x004A3D88u, door);
                 return 3;
             }
             G_U32(0x004A3DF4u) |= tv;
@@ -1125,7 +1126,7 @@ static uint32_t __cdecl reimpl_Combat_FindClosestTarget(
                         if (d < best) {
                             G_U32(0x0049DB98u) = th;
                             best = d;
-                            G_PTR(0x0049DB54u) = st;
+                            G_SET_PTR(0x0049DB54u, st);
                             G_I32(0x0049E3A8u) = da;
                         }
                     }
@@ -1164,7 +1165,7 @@ static uint32_t __cdecl reimpl_Combat_FindClosestTarget(
                         if (d < best) {
                             G_U32(0x0049DB98u) = th;
                             best = d;
-                            G_PTR(0x0049DB54u) = o;
+                            G_SET_PTR(0x0049DB54u, o);
                             G_I32(0x0049E3A8u) = da;
                         }
                     }
@@ -1214,7 +1215,7 @@ static uint32_t __cdecl reimpl_Combat_FindClosestTarget(
                                     if (da > 0x80) da = 0x100 - da;
                                 }
                                 G_U32(0x0049DB98u) = th;
-                                G_PTR(0x0049DB54u) = dr;
+                                G_SET_PTR(0x0049DB54u, dr);
                                 G_I32(0x0049E3A8u) = da;
                                 best = d;
                             }

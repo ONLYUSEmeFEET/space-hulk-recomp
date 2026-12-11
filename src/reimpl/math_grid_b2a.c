@@ -35,7 +35,7 @@ static void __cdecl reimpl_UpdateGridOccupancy(void) {
     ((void (__cdecl *)(void))SH_FN(0x00432EE0u))(); /* Door_MarkTileFlags */
     ((void (__cdecl *)(void))SH_FN(0x00409970u))();
     ((void (__cdecl *)(void))SH_FN(0x0040C530u))();
-    uint32_t *special = *(uint32_t **)0x0045D198u;
+    uint32_t *special = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)0x0045D198u);
     if (special) *special |= 0xC0u;
     if (*(const uint8_t *)0x004A284Cu == 0) {
         uint32_t g2mask = (*(const uint8_t *)0x0045BBB8u == 0) ? 0xF0000000u : 0xD0000000u;
@@ -102,7 +102,7 @@ AB_WRAP_V2(0x0041C7C0u, Grid_SetBitsActiveTiles, uint32_t *, uint32_t)
 
 /* @va 0x0041CB50 @name Nav_FindNodeByHulkPtr @status REIMPL */
 static uint32_t *__cdecl reimpl_Nav_FindNodeByHulkPtr(uint32_t hulk_ptr) {
-    uint32_t *node = *(uint32_t **)0x0049DBA0u;
+    uint32_t *node = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)0x0049DBA0u);
     while (*node != 0) {
         if (*node == hulk_ptr) return node;
         node += 11;
@@ -142,7 +142,7 @@ AB_WRAP_V2(0x0041D3D0u, Nav_AddDoorGridCosts, uint32_t, int32_t)
 
 /* @va 0x0041DF70 @name Nav_CheckFirstEdgeIsVent @status REIMPL */
 static void __cdecl reimpl_Nav_CheckFirstEdgeIsVent(const uint8_t *start_node, const uint8_t *edge) {
-    int32_t idx = (int32_t)(edge - *(const uint8_t *const *)(start_node + 0x24)) / 0x1C;
+    int32_t idx = (int32_t)(edge - (const uint8_t *)(uintptr_t)(*(const uint32_t *)(start_node + 0x24))) / 0x1C;
     *(uint8_t *)0x0049E390u = (idx >= (int32_t)start_node[0x14]) ? 1 : 0;
 }
 AB_WRAP_V2(0x0041DF70u, Nav_CheckFirstEdgeIsVent, const uint8_t *, const uint8_t *)
@@ -180,7 +180,7 @@ AB_WRAP_R4(0x0041E930u, Math_BoundedDistToEntity, int32_t, int32_t, int32_t, con
 static void __cdecl reimpl_Move_ProjectForwardStep(uint32_t *ent, int32_t dist) {
     uint32_t flags = ent[0];
     if (flags & 0x08000000u) dist = -dist;
-    const int32_t *sin_tbl = *(const int32_t *const *)0x0049D5A0u;
+    const int32_t *sin_tbl = (const int32_t *)(uintptr_t)(*(const uint32_t *)(uintptr_t)0x0049D5A0u);
     *(int32_t *)0x0049D4E4u = call_mul_sf16(dist, sin_tbl[flags & 0xFFu]);
     *(int32_t *)0x0049D3D4u = -call_mul_sf16(dist, sin_tbl[(flags + 0x40u) & 0xFFu]);
     ((void (__cdecl *)(uint32_t *))SH_FN(0x00420F50u))(ent);

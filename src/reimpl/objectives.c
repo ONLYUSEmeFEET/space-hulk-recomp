@@ -11,7 +11,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef uint32_t *(__cdecl *fn_term_by_id_t)(uint32_t unit_id);
 typedef uint32_t  (__cdecl *fn_voice_queue_t)(void *msg, void *unit, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6, void *a7, uint32_t a8);
@@ -648,7 +649,7 @@ static uint8_t __cdecl reimpl_Briefing_TickObjectiveWalkthrough(void) {
             uint32_t *next = reimpl_Briefing_FindNextActiveObjective(cur + 7);
             if (next != NULL && reimpl_Briefing_EncodeObjectiveSpeechId(next) == G_U32(0x004A2738u)) {
                 *cur &= 0xFFBFFFFFu;
-                G_PTR(0x0045D8A0u) = next;
+                G_SET_PTR(0x0045D8A0u, next);
                 reimpl_Briefing_FocusMapOnObjective(next);
             } else if (G_U8(0x004A2734u) == 0) {
                 *cur &= 0xFFBFFFFFu;
@@ -666,7 +667,7 @@ static uint8_t __cdecl reimpl_Briefing_TickObjectiveWalkthrough(void) {
 
     if (G_U8(0x004A2734u) == 0 && G_U8(0x004A274Cu) == 0) {
         if (G_PTR(0x0045D8A0u) != NULL) {
-            G_PTR(0x0045D8A0u) = (uint32_t *)G_PTR(0x0045D8A0u) + 7;
+            G_SET_PTR(0x0045D8A0u, (uint32_t *)G_PTR(0x0045D8A0u) + 7);
         }
         return reimpl_Briefing_AdvanceNextObjective();
     }
@@ -682,7 +683,7 @@ static uint8_t __cdecl reimpl_Briefing_AdvanceNextObjective(void) {
         if ((uint8_t)CALL_VOICE_QUEUE((void *)0x0045DA30u, G_PTR(0x004A2748u), 0, 0, 0, 0, NULL, 0) != 0) {
             G_U8(0x004A2734u) = 1;
             G_U8(0x004A274Cu) = 0;
-            G_PTR(0x0045D8A0u) = (uint32_t *)G_PTR(0x0045D8A0u) - 7;
+            G_SET_PTR(0x0045D8A0u, (uint32_t *)G_PTR(0x0045D8A0u) - 7);
             return 1;
         }
         CALL_VOICE_STOP();
@@ -693,7 +694,7 @@ static uint8_t __cdecl reimpl_Briefing_AdvanceNextObjective(void) {
                     ? (uint32_t *)(uintptr_t)0x0046F6E8u
                     : (uint32_t *)G_PTR(0x0045D8A0u);
     uint32_t *found = reimpl_Briefing_FindNextActiveObjective(start);
-    G_PTR(0x0045D8A0u) = found;
+    G_SET_PTR(0x0045D8A0u, found);
     if (!found) {
         reimpl_Briefing_StopObjectiveWalkthrough();
         return 0;
@@ -748,7 +749,7 @@ static void __cdecl reimpl_Briefing_StopObjectiveWalkthrough(void) {
     CALL_VOICE_STOP();
     G_U8(0x004A2734u) = 0;
     G_U8(0x004A274Cu) = 0;
-    G_PTR(0x0045D8A0u) = NULL;
+    G_SET_PTR(0x0045D8A0u, NULL);
 }
 AB_WRAP_V0(0x00416AC0u, Briefing_StopObjectiveWalkthrough)
 

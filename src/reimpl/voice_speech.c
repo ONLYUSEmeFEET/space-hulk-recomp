@@ -4,6 +4,7 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#include "host/low_alloc.h"
 
 #include <windows.h>
 #include <stdint.h>
@@ -13,7 +14,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef uint32_t  (__cdecl *fn_rng_t)(void);
 typedef uint32_t  (__cdecl *fn_u32_r_u32_t)(uint32_t a);
@@ -293,7 +295,8 @@ static uint8_t __cdecl reimpl_Voice_BuildAndPlayPhrase(
     s_spch[4] = vch;
 
     uint32_t clip_ptrs[5];
-    char clip_buf[48];
+    char *clip_buf = (char *)sh_low_malloc(64);
+    if (!clip_buf) return 0;
     uint8_t *term_iter = NULL;
     uint32_t term_mask = 0;
     int32_t nclips = 0;
@@ -490,6 +493,7 @@ static uint8_t __cdecl reimpl_Voice_BuildAndPlayPhrase(
     uint8_t ok = reimpl_Voice_QueueClips(
         clip_ptrs, (int32_t)ev[6], (uint32_t)ev[4] << shift,
         bank_path, a8, a9, G_I32(0x0049E448u));
+    sh_low_free(clip_buf);
 
     if (ok != 0) {
         G_I32(0x0049E508u) = ((ev[7] & 0x20u) != 0) ? 100 : 0x32;
@@ -516,7 +520,7 @@ static uint32_t __cdecl reimpl_Voice_ResolveSpeakerBank(uint32_t spk) {
             if ((uintptr_t)cur > 0x00472680u) cur = (uint8_t *)(uintptr_t)0x00472008u;
             tries--;
         } while (tries != 0 && ((*(const uint32_t *)cur & 0x80800000u) != 0x80000000u));
-        G_PTR(0x004600FCu) = cur;
+        G_SET_PTR(0x004600FCu, cur);
         if (tries == 0) return 0;
         ent = cur;
         break;
@@ -535,7 +539,7 @@ static uint32_t __cdecl reimpl_Voice_ResolveSpeakerBank(uint32_t spk) {
             if ((uintptr_t)cur > 0x00472680u) cur = (uint8_t *)(uintptr_t)0x00472008u;
             tries--;
         } while (tries != 0 && ((*(const uint32_t *)cur & 0x80800000u) != 0x80000000u) && (cur == active));
-        G_PTR(0x004600FCu) = cur;
+        G_SET_PTR(0x004600FCu, cur);
         if (tries == 0) return 0;
         ent = cur;
         break;
@@ -653,7 +657,7 @@ static void __cdecl reimpl_Voice_InitFastFiles(int32_t lang_idx) {
 
     memcpy(path_buf, (const void *)(uintptr_t)0x0045FE88u, 24);
     strcat(path_buf, (const char *)(uintptr_t)0x00460100u);
-    G_PTR(0x0045FEFCu) = CALL_FF_OPEN(path_buf, 2);
+    G_SET_PTR(0x0045FEFCu, CALL_FF_OPEN(path_buf, 2));
 }
 AB_WRAP_V1(0x0041B5E0u, Voice_InitFastFiles, int32_t)
 

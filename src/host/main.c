@@ -14,6 +14,7 @@
 #include "host/hostlog.h"
 #include "host/ab_verify.h"
 #include "host/ddshim.h"
+#include "host/low_alloc.h"
 #include "host/oracle.h"
 #include "host/script.h"
 #include "host/shims.h"
@@ -96,6 +97,15 @@ static int find_root(char *out) {
 static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep) {
     const EXCEPTION_RECORD *er = ep->ExceptionRecord;
     const CONTEXT *c = ep->ContextRecord;
+#ifdef _WIN64
+    hl_log("UNHANDLED EXCEPTION 0x%08lX at RIP=0x%016llX (access %s 0x%016llX)", (unsigned long)er->ExceptionCode,
+           (unsigned long long)c->Rip, er->NumberParameters >= 2 ? (er->ExceptionInformation[0] ? "write" : "read") : "?",
+           er->NumberParameters >= 2 ? (unsigned long long)er->ExceptionInformation[1] : 0ull);
+    hl_log("  RAX=%016llX RBX=%016llX RCX=%016llX RDX=%016llX RSI=%016llX RDI=%016llX RBP=%016llX RSP=%016llX",
+           (unsigned long long)c->Rax, (unsigned long long)c->Rbx, (unsigned long long)c->Rcx,
+           (unsigned long long)c->Rdx, (unsigned long long)c->Rsi, (unsigned long long)c->Rdi,
+           (unsigned long long)c->Rbp, (unsigned long long)c->Rsp);
+#else
     hl_log("UNHANDLED EXCEPTION 0x%08lX at EIP=0x%08lX (access %s 0x%08lX)", (unsigned long)er->ExceptionCode,
            (unsigned long)c->Eip, er->NumberParameters >= 2 ? (er->ExceptionInformation[0] ? "write" : "read") : "?",
            er->NumberParameters >= 2 ? (unsigned long)er->ExceptionInformation[1] : 0ul);
@@ -107,6 +117,7 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep) {
         uint32_t v = sp[i];
         if (v >= 0x00401000u && v < 0x00459000u) hl_log("  stack[%2d] = 0x%08X (guest .text)", i, v);
     }
+#endif
     hl_close();
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -117,6 +128,7 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep) {
 /* Verify that an SEH handler located in private executable memory (where the guest image
  * lives) is dispatched. With DEP enabled for the process, ntdll rejects such handlers with
  * STATUS_INVALID_EXCEPTION_HANDLER, which turns every guest __try/__except into a crash. */
+#ifndef SH_STANDALONE
 static volatile LONG s_seh_hit;
 
 typedef struct SehRecord {
@@ -148,6 +160,7 @@ static int seh_selftest(void) {
     VirtualFree(page, 0, MEM_RELEASE);
     return s_seh_hit ? 0 : -1;
 }
+#endif
 
 #ifdef SH_STANDALONE
 extern uint32_t reimpl_entry_winmain(HINSTANCE hinst);
@@ -323,7 +336,7 @@ int main(int argc, char **argv) {
         hl_log("hulkhost: SEH selftest OK (handlers in guest memory are dispatched)");
     }
 #else
-    (void)seh_selftest;
+    sh_low_alloc_init();
 #endif
     SetUnhandledExceptionFilter(crash_filter);
 
@@ -377,6 +390,10 @@ int main(int argc, char **argv) {
             c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
             if (SuspendThread(th) != (DWORD)-1) {
                 if (GetThreadContext(th, &c)) {
+#ifdef _WIN64
+                    hl_log("watchdog: no flip for 3 s (flips=%lu); guest RIP=0x%016llX RSP=0x%016llX", f,
+                           (unsigned long long)c.Rip, (unsigned long long)c.Rsp);
+#else
                     hl_log("watchdog: no flip for 3 s (flips=%lu); guest EIP=0x%08lX ESP=0x%08lX", f,
                            (unsigned long)c.Eip, (unsigned long)c.Esp);
                     const uint32_t *sp = (const uint32_t *)(uintptr_t)c.Esp;
@@ -387,6 +404,7 @@ int main(int argc, char **argv) {
                             ++shown;
                         }
                     }
+#endif
                 }
                 ResumeThread(th);
             }

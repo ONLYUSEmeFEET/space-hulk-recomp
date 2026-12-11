@@ -3,6 +3,7 @@
  * and WinMain / WndProc / Startup Init (19) = 50 functions.
  */
 #include "host/ab_verify.h"
+#include "host/low_alloc.h"
 #include "host/shims.h"
 
 #include <windows.h>
@@ -15,7 +16,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 #define COM_VTBL(obj) (*(void ** const *)(obj))
 typedef HRESULT (WINAPI *fn_ds_create_buf_t)(void *, const void *, void **, void *);
@@ -86,10 +88,10 @@ typedef LSTATUS (WINAPI *fn_reg_close_t)(HKEY);
 /* Forward declarations */
 static uint32_t __cdecl reimpl_AudioStream_QueueFile(uint8_t *st, const char *name, void *ff);
 static uint32_t __cdecl reimpl_AudioStream_CloseAll(uint8_t *st);
-static uint32_t __cdecl reimpl_AudioStream_OpenWav(void *ff, const char *name, void **out_h, void **out_wfx);
-static uint32_t __cdecl reimpl_AudioStream_FindDataChunk(void *ff, void **ph, uint32_t *out_sz);
+static uint32_t __cdecl reimpl_AudioStream_OpenWav(void *ff, const char *name, uint32_t *out_h, uint32_t *out_wfx);
+static uint32_t __cdecl reimpl_AudioStream_FindDataChunk(void *ff, uint32_t *ph, uint32_t *out_sz);
 static uint32_t __cdecl reimpl_AudioStream_ReadPcm(void *ff, void *h, DWORD nbytes, void *dst, DWORD *rem, DWORD *out_read);
-static uint32_t __cdecl reimpl_AudioStream_CloseWav(void **ph, void **pwfx);
+static uint32_t __cdecl reimpl_AudioStream_CloseWav(uint32_t *ph, uint32_t *pwfx);
 static uint32_t __cdecl reimpl_Netplay_SyncTurn(uint32_t mask, int32_t retries);
 static uint32_t __cdecl reimpl_Netplay_DestroyPlayer(void);
 static uint32_t __cdecl reimpl_Netplay_CloseSession(void);
@@ -137,9 +139,9 @@ static uint32_t __cdecl reimpl_AudioStream_Init(
     void *dsb = NULL;
     fn_ds_create_buf_t create_buf = (fn_ds_create_buf_t)COM_VTBL(ds)[0x0C / 4];
     if (create_buf(ds, dsbd, &dsb, NULL) != 0) return 0u;
-    *(void **)(st + 0x1C0) = dsb;
+    sh_set_ptr32((uintptr_t)(st + 0x1C0), dsb);
 
-    const uint8_t *wfx = *(const uint8_t **)(st + 0x00);
+    const uint8_t *wfx = (const uint8_t *)sh_get_ptr32((uintptr_t)(st + 0x00));
     st[0x1E0] = (*(const uint16_t *)(wfx + 14) == 8) ? 0x80u : 0x00u;
     if ((uint8_t)reimpl_AudioStream_CloseAll(st) == 0) return 0u;
     *(uint32_t *)(st + 0x1EC) = 0;
@@ -151,10 +153,10 @@ AB_WRAP_R5(0x00429C40u, AudioStream_Init, uint32_t, uint8_t *, int32_t, int32_t,
 /* @phase P3 @va 0x00429D20 AudioStream_QueueFile */
 static uint32_t __cdecl reimpl_AudioStream_QueueFile(uint8_t *st, const char *name, void *ff) {
     int32_t idx = *(int32_t *)(st + 0x1D8);
-    void **ph   = (void **)(st + 0x20 + idx * 4);
-    void **pwfx = (void **)(st + 0x00 + idx * 4);
+    uint32_t *ph   = (uint32_t *)(st + 0x20 + idx * 4);
+    uint32_t *pwfx = (uint32_t *)(st + 0x00 + idx * 4);
     if (reimpl_AudioStream_OpenWav(ff, name, ph, pwfx) != 0) return 0u;
-    if (*(const uint16_t *)(*pwfx) != 1) {
+    if (*(const uint16_t *)(uintptr_t)(*pwfx) != 1) {
         reimpl_AudioStream_CloseWav(ph, pwfx);
         return 0u;
     }
@@ -162,7 +164,7 @@ static uint32_t __cdecl reimpl_AudioStream_QueueFile(uint8_t *st, const char *na
         reimpl_AudioStream_CloseWav(ph, pwfx);
         return 0u;
     }
-    *(void **)(st + 0x180 + idx * 4) = ff;
+    sh_set_ptr32((uintptr_t)(st + 0x180 + idx * 4), ff);
     *(int32_t *)(st + 0x1D8) = idx + 1;
     return 1u;
 }
@@ -174,7 +176,7 @@ static uint32_t __cdecl reimpl_AudioStream_CloseAll(uint8_t *st) {
     while (n > 0) {
         n--;
         *(int32_t *)(st + 0x1D8) = n;
-        reimpl_AudioStream_CloseWav((void **)(st + 0x20 + n * 4), (void **)(st + 0x00 + n * 4));
+        reimpl_AudioStream_CloseWav((uint32_t *)(st + 0x20 + n * 4), (uint32_t *)(st + 0x00 + n * 4));
     }
     return 1u;
 }
@@ -186,7 +188,7 @@ static uint32_t __cdecl reimpl_AudioStream_Prefill(uint8_t *st) {
     *(uint32_t *)(st + 0x1EC) = 0;
     *(uint32_t *)(st + 0x1DC) = 0;
 
-    void *dsb = *(void **)(st + 0x1C0);
+    void *dsb = sh_get_ptr32((uintptr_t)(st + 0x1C0));
     DWORD buf_sz = *(DWORD *)(st + 0x1C4);
     void *p1 = NULL, *p2 = NULL;
     DWORD l1 = 0, l2 = 0;
@@ -196,7 +198,8 @@ static uint32_t __cdecl reimpl_AudioStream_Prefill(uint8_t *st) {
     if (p1 && l1) {
         int32_t cur = *(int32_t *)(st + 0x1DC);
         DWORD total = 0;
-        reimpl_AudioStream_ReadPcm(*(void **)(st + 0x180 + cur * 4), *(void **)(st + 0x20 + cur * 4),
+        reimpl_AudioStream_ReadPcm(sh_get_ptr32((uintptr_t)(st + 0x180 + cur * 4)),
+                                   sh_get_ptr32((uintptr_t)(st + 0x20 + cur * 4)),
                                    l1, p1, (DWORD *)(st + 0x1A0 + cur * 4), &total);
         while (total < l1 && *(int32_t *)(st + 0x1EC) == 0) {
             cur = *(int32_t *)(st + 0x1DC) + 1;
@@ -209,7 +212,8 @@ static uint32_t __cdecl reimpl_AudioStream_Prefill(uint8_t *st) {
                 break;
             }
             DWORD got = 0;
-            reimpl_AudioStream_ReadPcm(*(void **)(st + 0x180 + cur * 4), *(void **)(st + 0x20 + cur * 4),
+            reimpl_AudioStream_ReadPcm(sh_get_ptr32((uintptr_t)(st + 0x180 + cur * 4)),
+                                       sh_get_ptr32((uintptr_t)(st + 0x20 + cur * 4)),
                                        l1 - total, (uint8_t *)p1 + total,
                                        (DWORD *)(st + 0x1A0 + cur * 4), &got);
             total += got;
@@ -227,7 +231,7 @@ AB_WRAP_R1(0x00429E00u, AudioStream_Prefill, uint32_t, uint8_t *)
 
 /* @phase P3 @va 0x00429FB0 AudioStream_Play */
 static uint32_t __cdecl reimpl_AudioStream_Play(uint8_t *st) {
-    void *dsb = *(void **)(st + 0x1C0);
+    void *dsb = sh_get_ptr32((uintptr_t)(st + 0x1C0));
     fn_dsb_set_pos_t set_pos = (fn_dsb_set_pos_t)COM_VTBL(dsb)[0x34 / 4];
     if (set_pos(dsb, 0) != 0) return 0u;
     fn_dsb_play_t play = (fn_dsb_play_t)COM_VTBL(dsb)[0x30 / 4];
@@ -237,7 +241,7 @@ AB_WRAP_R1(0x00429FB0u, AudioStream_Play, uint32_t, uint8_t *)
 
 /* @phase P3 @va 0x00429FF0 AudioStream_Stop */
 static uint32_t __cdecl reimpl_AudioStream_Stop(uint8_t *st) {
-    void *dsb = *(void **)(st + 0x1C0);
+    void *dsb = sh_get_ptr32((uintptr_t)(st + 0x1C0));
     fn_dsb_set_vol_t set_vol = (fn_dsb_set_vol_t)COM_VTBL(dsb)[0x3C / 4];
     if (set_vol(dsb, -10000) != 0) return 0u;
     fn_dsb_stop_t stop = (fn_dsb_stop_t)COM_VTBL(dsb)[0x48 / 4];
@@ -247,7 +251,7 @@ AB_WRAP_R1(0x00429FF0u, AudioStream_Stop, uint32_t, uint8_t *)
 
 /* @phase P3 @va 0x0042A030 AudioStream_Poll */
 static uint32_t __cdecl reimpl_AudioStream_Poll(uint8_t *st) {
-    void *dsb = *(void **)(st + 0x1C0);
+    void *dsb = sh_get_ptr32((uintptr_t)(st + 0x1C0));
     DWORD play_pos = 0, write_pos = 0;
     fn_dsb_get_pos_t get_pos = (fn_dsb_get_pos_t)COM_VTBL(dsb)[0x10 / 4];
     get_pos(dsb, &play_pos, &write_pos);
@@ -300,7 +304,8 @@ static uint32_t __cdecl reimpl_AudioStream_Poll(uint8_t *st) {
         }
         int32_t cur = *(int32_t *)(st + 0x1DC);
         DWORD total = 0;
-        reimpl_AudioStream_ReadPcm(*(void **)(st + 0x180 + cur * 4), *(void **)(st + 0x20 + cur * 4),
+        reimpl_AudioStream_ReadPcm(sh_get_ptr32((uintptr_t)(st + 0x180 + cur * 4)),
+                                   sh_get_ptr32((uintptr_t)(st + 0x20 + cur * 4)),
                                    lens[s], ptrs[s], (DWORD *)(st + 0x1A0 + cur * 4), &total);
         while (total < lens[s] && *(int32_t *)(st + 0x1EC) == 0) {
             cur = *(int32_t *)(st + 0x1DC) + 1;
@@ -313,7 +318,8 @@ static uint32_t __cdecl reimpl_AudioStream_Poll(uint8_t *st) {
                 break;
             }
             DWORD got = 0;
-            reimpl_AudioStream_ReadPcm(*(void **)(st + 0x180 + cur * 4), *(void **)(st + 0x20 + cur * 4),
+            reimpl_AudioStream_ReadPcm(sh_get_ptr32((uintptr_t)(st + 0x180 + cur * 4)),
+                                       sh_get_ptr32((uintptr_t)(st + 0x20 + cur * 4)),
                                        lens[s] - total, (uint8_t *)ptrs[s] + total,
                                        (DWORD *)(st + 0x1A0 + cur * 4), &got);
             total += got;
@@ -330,13 +336,13 @@ static uint32_t __cdecl reimpl_AudioStream_Poll(uint8_t *st) {
 AB_WRAP_R1(0x0042A030u, AudioStream_Poll, uint32_t, uint8_t *)
 
 /* @phase P3 @va 0x0042A530 AudioStream_OpenWav */
-static uint32_t __cdecl reimpl_AudioStream_OpenWav(void *ff, const char *name, void **out_h, void **out_wfx) {
+static uint32_t __cdecl reimpl_AudioStream_OpenWav(void *ff, const char *name, uint32_t *out_h, uint32_t *out_wfx) {
     uint32_t err = 0;
     void *h = CALL_FF_OPEN(ff, name);
     if (!h) {
         err = 0xE100u;
     } else {
-        *out_h = h;
+        *out_h = (uint32_t)(uintptr_t)h;
         uint32_t tag = 0, sz = 0;
         uint8_t fmt16[16];
         if (!CALL_FF_READ(ff, h, &tag, 4) || tag != 0x46464952u ||
@@ -353,15 +359,15 @@ static uint32_t __cdecl reimpl_AudioStream_OpenWav(void *ff, const char *name, v
                 if (!CALL_FF_READ(ff, h, &extra, 4)) err = 0xE102u;
             }
             if (err == 0) {
-                uint8_t *wfx = (uint8_t *)GlobalAlloc(0, extra + 0x12u);
-                *out_wfx = wfx;
+                uint8_t *wfx = (uint8_t *)sh_low_malloc(extra + 0x12u);
+                *out_wfx = (uint32_t)(uintptr_t)wfx;
                 if (!wfx) {
                     err = 0xE000u;
                 } else {
                     memcpy(wfx, fmt16, 16);
                     *(uint16_t *)(wfx + 16) = (uint16_t)extra;
                     if (extra == 0 || !CALL_FF_READ(ff, h, wfx + 20, extra)) {
-                        *out_h = h;
+                        *out_h = (uint32_t)(uintptr_t)h;
                         return 0u;
                     }
                     err = 0xE101u;
@@ -370,29 +376,29 @@ static uint32_t __cdecl reimpl_AudioStream_OpenWav(void *ff, const char *name, v
         }
     }
     if (*out_wfx) {
-        GlobalFree((HGLOBAL)*out_wfx);
-        *out_wfx = NULL;
+        sh_low_free((void *)(uintptr_t)(*out_wfx));
+        *out_wfx = 0;
     }
     if (h) {
         CALL_FF_CLOSE(h);
         h = NULL;
     }
-    *out_h = h;
+    *out_h = (uint32_t)(uintptr_t)h;
     return err;
 }
-AB_WRAP_R4(0x0042A530u, AudioStream_OpenWav, uint32_t, void *, const char *, void **, void **)
+AB_WRAP_R4(0x0042A530u, AudioStream_OpenWav, uint32_t, void *, const char *, uint32_t *, uint32_t *)
 
 /* @phase P3 @va 0x0042A710 AudioStream_FindDataChunk */
-static uint32_t __cdecl reimpl_AudioStream_FindDataChunk(void *ff, void **ph, uint32_t *out_sz) {
+static uint32_t __cdecl reimpl_AudioStream_FindDataChunk(void *ff, uint32_t *ph, uint32_t *out_sz) {
     uint32_t tag = 0, sz = 0;
-    if (CALL_FF_READ(ff, *ph, &tag, 4) && tag == 0x61746164u) {
-        if (!CALL_FF_READ(ff, *ph, &sz, 4)) return 0xE101u;
+    if (CALL_FF_READ(ff, (void *)(uintptr_t)(*ph), &tag, 4) && tag == 0x61746164u) {
+        if (!CALL_FF_READ(ff, (void *)(uintptr_t)(*ph), &sz, 4)) return 0xE101u;
         *out_sz = sz;
         return 0u;
     }
     return 0xE101u;
 }
-AB_WRAP_R3(0x0042A710u, AudioStream_FindDataChunk, uint32_t, void *, void **, uint32_t *)
+AB_WRAP_R3(0x0042A710u, AudioStream_FindDataChunk, uint32_t, void *, uint32_t *, uint32_t *)
 
 /* @phase P3 @va 0x0042A790 AudioStream_ReadPcm */
 static uint32_t __cdecl reimpl_AudioStream_ReadPcm(
@@ -410,18 +416,18 @@ static uint32_t __cdecl reimpl_AudioStream_ReadPcm(
 AB_WRAP_R6(0x0042A790u, AudioStream_ReadPcm, uint32_t, void *, void *, DWORD, void *, DWORD *, DWORD *)
 
 /* @phase P3 @va 0x0042A7F0 AudioStream_CloseWav */
-static uint32_t __cdecl reimpl_AudioStream_CloseWav(void **ph, void **pwfx) {
+static uint32_t __cdecl reimpl_AudioStream_CloseWav(uint32_t *ph, uint32_t *pwfx) {
     if (*pwfx) {
-        GlobalFree((HGLOBAL)*pwfx);
-        *pwfx = NULL;
+        sh_low_free((void *)(uintptr_t)(*pwfx));
+        *pwfx = 0;
     }
     if (*ph) {
-        CALL_FF_CLOSE(*ph);
-        *ph = NULL;
+        CALL_FF_CLOSE((void *)(uintptr_t)(*ph));
+        *ph = 0;
     }
     return 0u;
 }
-AB_WRAP_R2(0x0042A7F0u, AudioStream_CloseWav, uint32_t, void **, void **)
+AB_WRAP_R2(0x0042A7F0u, AudioStream_CloseWav, uint32_t, uint32_t *, uint32_t *)
 
 /* =========================================================================
  * NetplayDPlay & Netplay UI / Pause (20) - single-player safe
@@ -439,7 +445,7 @@ static void __cdecl reimpl_Netplay_InitLobbyUI(void) {
     int32_t *wait_cel = (int32_t *)G_PTR(0x004A367Cu);
     CALL_SCRDESC_CLIP(wait_cel, (int32_t)((0x140u - (uint32_t)wait_cel[14]) >> 1), 0x78 - (int32_t)((uint32_t)wait_cel[17] >> 1));
     CALL_CEL_SETPAL(wait_cel, (const void *)(uintptr_t)0x0045FDA0u);
-    G_PTR(0x004A49B8u) = wait_cel;
+    G_SET_PTR(0x004A49B8u, wait_cel);
 
     int32_t *row_cel = (int32_t *)G_PTR(0x00483E90u);
     row_cel[21] = 0;
@@ -478,7 +484,7 @@ AB_WRAP_R0(0x00407510u, Netplay_StartEnumThread, uint32_t)
 /* @phase P3 @va 0x00407560 Netplay_StopEnumThread */
 static void __cdecl reimpl_Netplay_StopEnumThread(void) {
     G_U8(0x0045B0CCu) = 0;
-    G_PTR(0x0045B0C8u) = NULL;
+    G_SET_PTR(0x0045B0C8u, NULL);
 }
 AB_WRAP_V0(0x00407560u, Netplay_StopEnumThread)
 
@@ -568,8 +574,8 @@ static void __cdecl reimpl_Netplay_TransferLeaderOnDeath(uint8_t *dead_term) {
         *(uint32_t *)(dead_term + 0x28) &= ~0x02000000u;
         *(uint32_t *)(cand + 0x28) |= 0x02000000u;
         if (cand == (uint8_t *)G_PTR(0x0047A9A4u)) G_I32(0x0045D4DCu) = 0;
-        G_PTR(0x00477EF8u) = cand;
-        G_PTR(0x0047A9A8u) = cand;
+        G_SET_PTR(0x00477EF8u, cand);
+        G_SET_PTR(0x0047A9A8u, cand);
         if (dead_term == (uint8_t *)G_PTR(0x0047A9A4u)) G_I32(0x0045D4DCu) = 1;
     }
 }
@@ -665,10 +671,10 @@ AB_WRAP_R0(0x004325C0u, Netplay_GetMasterSlot, int32_t)
 
 /* @phase P3 @va 0x00429980 Hal_MemTrackerInit */
 static uint32_t __cdecl reimpl_Hal_MemTrackerInit(void) {
-    void *tbl = malloc(0x960u);
-    G_PTR(0x0049C0B0u) = tbl;
+    void *tbl = sh_low_malloc(0x960u);
+    G_SET_PTR(0x0049C0B0u, tbl);
     if (!tbl) return 0u;
-    G_PTR(0x0049C4ECu) = tbl;
+    G_SET_PTR(0x0049C4ECu, tbl);
     G_U32(0x0049C60Cu) = 0;
     G_U32(0x0049C4E4u) = 0x1000u;
     G_U32(0x0049CA1Cu) = (uint32_t)(uintptr_t)tbl + 0x960u;
@@ -727,7 +733,7 @@ static uint32_t __cdecl reimpl_HalDDraw_CreatePrimaryAndBack(void) {
     void *prim = NULL;
     fn_dd_create_surf_t create_surf = (fn_dd_create_surf_t)COM_VTBL(dd)[0x18 / 4];
     if (create_surf(dd, ddsd, &prim, NULL) != 0) return 0u;
-    G_PTR(0x0045F278u) = prim;
+    G_SET_PTR(0x0045F278u, prim);
 
     uint32_t caps = 0;
     fn_dds_get_caps_t get_caps = (fn_dds_get_caps_t)COM_VTBL(prim)[0x38 / 4];
@@ -737,7 +743,7 @@ static uint32_t __cdecl reimpl_HalDDraw_CreatePrimaryAndBack(void) {
     void *back = NULL;
     fn_dds_get_attached_t get_att = (fn_dds_get_attached_t)COM_VTBL(prim)[0x30 / 4];
     if (get_att(prim, &back_caps, &back) != 0) return 0u;
-    G_PTR(0x0045F27Cu) = back;
+    G_SET_PTR(0x0045F27Cu, back);
 
     fn_dds_get_caps_t get_bcaps = (fn_dds_get_caps_t)COM_VTBL(back)[0x38 / 4];
     get_bcaps(back, &caps);
@@ -786,17 +792,17 @@ static uint32_t __cdecl reimpl_HalDDraw_InitAllSurfaces(void) {
         return 0u;
     }
     if (G_I32(0x004A4F4Cu) == 0) {
-        G_PTR(0x0045F280u) = G_PTR(0x0045F27Cu);
+        G_SET_PTR(0x0045F280u, G_PTR(0x0045F27Cu));
     } else {
         void *s = reimpl_HalDDraw_CreateOffscreenSurface(320u, 240u, 1);
-        G_PTR(0x0045F280u) = s;
+        G_SET_PTR(0x0045F280u, s);
         if (!s) { CALL_DD_CLEAR_IF_ACTIVE(); return 0u; }
     }
     void *s1 = reimpl_HalDDraw_CreateOffscreenSurface(320u, 240u, 1);
-    G_PTR(0x0045F284u) = s1;
+    G_SET_PTR(0x0045F284u, s1);
     if (!s1) { CALL_DD_CLEAR_IF_ACTIVE(); return 0u; }
     void *s2 = reimpl_HalDDraw_CreateOffscreenSurface(320u, 240u, 1);
-    G_PTR(0x0045F288u) = s2;
+    G_SET_PTR(0x0045F288u, s2);
     if (!s2) { CALL_DD_CLEAR_IF_ACTIVE(); return 0u; }
     return 1u;
 }
@@ -1022,7 +1028,7 @@ static uint32_t __cdecl reimpl_Game_CreateWindow(HINSTANCE hinst) {
     wc.hInstance = hinst;
     wc.hIcon = s_load_icon(hinst, (LPCSTR)0x66);
     HCURSOR cur = LoadCursorA(NULL, IDC_ARROW);
-    G_PTR(0x0049EB84u) = cur;
+    G_SET_PTR(0x0049EB84u, cur);
     wc.hCursor = cur;
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
     wc.lpszClassName = (LPCSTR)(uintptr_t)0x0045F2D8u;
@@ -1032,7 +1038,7 @@ static uint32_t __cdecl reimpl_Game_CreateWindow(HINSTANCE hinst) {
     int h = s_gsm(SM_CYSCREEN);
     HWND hwnd = s_cwe(0, (LPCSTR)(uintptr_t)0x0045F2D8u, (LPCSTR)(uintptr_t)0x0045F2ACu,
                       0x90080000u, 0, 0, w, h, NULL, NULL, hinst, NULL);
-    G_PTR(0x0049EB90u) = hwnd;
+    G_SET_PTR(0x0049EB90u, hwnd);
     if (!hwnd) return 0u;
     UpdateWindow(hwnd);
     SetFocus(hwnd);
@@ -1060,7 +1066,7 @@ static uint32_t __cdecl reimpl_Game_LoadRegistryConfig(void) {
     }
     HKEY hk_cu = NULL;
     if (s_open(HKEY_CURRENT_USER, (LPCSTR)(uintptr_t)0x0045CF78u, 0, KEY_ALL_ACCESS, &hk_cu) == 0) {
-        G_PTR(0x0045F298u) = hk_cu;
+        G_SET_PTR(0x0045F298u, hk_cu);
         DWORD sz = 0x30u;
         if (s_query(hk_cu, (LPCSTR)(uintptr_t)0x0045CF70u, NULL, NULL, (LPBYTE)(uintptr_t)0x004A308Cu, &sz) == 0 && sz == 0x30u) {
             ok_cu = 1;
@@ -1076,25 +1082,25 @@ AB_WRAP_R0(0x004102E0u, Game_LoadRegistryConfig, uint32_t)
 static void __cdecl reimpl_HalDDraw_InitRenderBuffers(void *surf_a, void *surf_b) {
     uint32_t desc[27];
     if (!surf_a) {
-        G_PTR(0x004A23F8u) = CALL_MEM_ALLOC(0x12C10u, 0x80000000u);
+        G_SET_PTR(0x004A23F8u, CALL_MEM_ALLOC(0x12C10u, 0x80000000u));
     } else {
         CALL_DD_LOCK(surf_a, desc);
         void *p = (void *)(uintptr_t)(desc[9] - 0x10u);
-        G_PTR(0x004A23F8u) = p;
-        G_PTR(0x004A2714u) = p;
+        G_SET_PTR(0x004A23F8u, p);
+        G_SET_PTR(0x004A2714u, p);
         CALL_DD_UNLOCK(surf_a, desc);
     }
     if (!surf_b) {
-        G_PTR(0x004A23FCu) = CALL_MEM_ALLOC(0x12C10u, 0x80000000u);
+        G_SET_PTR(0x004A23FCu, CALL_MEM_ALLOC(0x12C10u, 0x80000000u));
     } else {
         CALL_DD_LOCK(surf_b, desc);
         void *p = (void *)(uintptr_t)(desc[9] - 0x10u);
-        G_PTR(0x004A23FCu) = p;
-        G_PTR(0x004A2718u) = p;
+        G_SET_PTR(0x004A23FCu, p);
+        G_SET_PTR(0x004A2718u, p);
         CALL_DD_UNLOCK(surf_b, desc);
     }
-    G_PTR(0x004A2404u) = CALL_MEM_ALLOC(0x780u, 0x80000000u);
-    G_PTR(0x004A2400u) = CALL_MEM_ALLOC(0x4B00u, 0x80000000u);
+    G_SET_PTR(0x004A2404u, CALL_MEM_ALLOC(0x780u, 0x80000000u));
+    G_SET_PTR(0x004A2400u, CALL_MEM_ALLOC(0x4B00u, 0x80000000u));
 }
 AB_WRAP_V2(0x00417220u, HalDDraw_InitRenderBuffers, void *, void *)
 
@@ -1127,7 +1133,7 @@ static uint32_t __cdecl reimpl_Game_InitAll(void) {
         void *pal = NULL;
         fn_dd_create_pal_t create_pal = (fn_dd_create_pal_t)COM_VTBL(dd)[0x14 / 4];
         if (create_pal(dd, 0x44u, (void *)(uintptr_t)0x0049BCB0u, &pal, NULL) != 0) return 0u;
-        G_PTR(0x0045F290u) = pal;
+        G_SET_PTR(0x0045F290u, pal);
     }
     CALL_DD_SET_PAL(G_PTR(0x0045F278u), G_PTR(0x0045F290u));
     CALL_PRESENT_POLL(0);
@@ -1167,7 +1173,7 @@ AB_WRAP_R0(0x00419D10u, Game_InitAndValidateWindow, uint32_t)
 /* @phase P3 @va 0x004197E0 Game_WinMain */
 static uint32_t WINAPI reimpl_Game_WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmd, int show) {
     (void)hprev; (void)cmd; (void)show;
-    G_PTR(0x0049EB4Cu) = GetCurrentProcess();
+    G_SET_PTR(0x0049EB4Cu, GetCurrentProcess());
     if (reimpl_Game_CreateWindow(hinst) == 0) return 1u;
     if (reimpl_Game_InitAndValidateWindow() == 0) return 1u;
     void *prim = G_PTR(0x0045F278u);

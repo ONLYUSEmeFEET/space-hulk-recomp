@@ -4,6 +4,7 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#include "host/low_alloc.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -13,7 +14,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void      (__cdecl *fn_void_t)(void);
 typedef void      (__cdecl *fn_v1_u32_t)(uint32_t a);
@@ -83,7 +85,7 @@ static void __cdecl reimpl_Scanner_DrawDoors(void) {
             int32_t *q = CALL_W2S_QUAD((int32_t)d[1], (int32_t)d[2], 0x10000, 0x10000, 0, NULL);
             if (q != NULL) {
                 uint32_t doff = (f & 0xC0u) >> 4;
-                cel[9] = *(const uint32_t *)(0x00483F50u + doff);
+                cel[9] = *(const uint32_t *)(uintptr_t)(0x00483F50u + doff);
                 switch (f & 0xF00u) {
                 case 0x100u: case 0x700u: pal = 0x0045DF20u; break;
                 case 0x200u: case 0x300u: pal = 0x0045DF1Cu; break;
@@ -91,7 +93,7 @@ static void __cdecl reimpl_Scanner_DrawDoors(void) {
                 case 0x500u: case 0x600u: case 0x800u: pal = 0x0045DF18u; break;
                 }
                 cel[8] = pal;
-                if ((f & 0x3Fu) != 0) cel[9] = *(const uint32_t *)(0x00483F60u + doff);
+                if ((f & 0x3Fu) != 0) cel[9] = *(const uint32_t *)(uintptr_t)(0x00483F60u + doff);
                 CALL_MAP_QUAD_INT((int32_t *)cel, q);
                 CALL_DRAW_CEL(cel, 1, 0);
             }
@@ -235,7 +237,7 @@ static void __cdecl reimpl_Scanner_DrawTerminatorLabels(void) {
         rp[2] = (int32_t)(sel[0x29] + sel[0x2B]); rp[3] = (int32_t)sel[0x2A] + 7;
         rp += 4;
         CALL_FONT_FMT(sel[0x29], sel[0x2A],
-            (const uint8_t *)(0x0047ACD0u + (uint32_t)((uint8_t *)sel)[0x32] * 10u),
+            (const uint8_t *)(uintptr_t)(0x0047ACD0u + (uint32_t)((uint8_t *)sel)[0x32] * 10u),
             G_U32(0x004A30C0u), (uint32_t *)0x004604D8u);
     }
     for (uint32_t *u = (uint32_t *)0x00472008u; u < (uint32_t *)0x00472738u; u += 0x2E) {
@@ -245,7 +247,7 @@ static void __cdecl reimpl_Scanner_DrawTerminatorLabels(void) {
                 rp[0] = (int32_t)u[0x29]; rp[1] = (int32_t)u[0x2A];
                 rp[2] = (int32_t)(u[0x29] + u[0x2B]); rp[3] = (int32_t)u[0x2A] + 7;
                 rp += 4;
-                uint8_t *name = (uint8_t *)(0x0047ACD0u + (uint32_t)((uint8_t *)u)[0x32] * 10u);
+                uint8_t *name = (uint8_t *)(uintptr_t)(0x0047ACD0u + (uint32_t)((uint8_t *)u)[0x32] * 10u);
                 uint8_t saved = name[chars];
                 name[chars] = 0;
                 CALL_FONT_FMT(u[0x29], u[0x2A], name, G_U32(0x004A30C0u), (uint32_t *)0x004604D8u);
@@ -279,7 +281,9 @@ static void __cdecl reimpl_Scanner_DrawWaypoints(void) {
         if ((mk[0] & 0xC0000000u) == 0xC0000000u) {
             int32_t *q = CALL_W2S_QUAD((int32_t)(mk[1] & 0xFFFF0000u), (int32_t)(mk[2] & 0xFFFF0000u), 0x10000, 0x10000, 0, NULL);
             if (q != NULL) {
-                uint8_t pal[2];
+                static uint8_t *s_wp_pal = NULL;
+                if (!s_wp_pal) s_wp_pal = (uint8_t *)sh_low_malloc(4);
+                uint8_t *pal = s_wp_pal;
                 pal[0] = 0;
                 if (idx == G_I32(0x004A5060u)) {
                     uint32_t t = G_U32(0x0047A994u) & 7u;
@@ -308,7 +312,7 @@ static void __cdecl reimpl_Scanner_DrawOrderTargetMarker(void) {
     if (!u) u = (uint32_t *)G_PTR(0x0045C9E0u);
     int32_t *ord;
     if ((((uint8_t *)u)[0x2B] & 0x20u) == 0) ord = (int32_t *)0x0047A9B0u + (uint32_t)((uint8_t *)u)[0x86] * 0x14u;
-    else                                     ord = (int32_t *)((void **)0x0047177Cu)[u[0x12] * 2];
+    else                                     ord = (int32_t *)(uintptr_t)((const uint32_t *)(uintptr_t)0x0047177Cu)[u[0x12] * 2];
 
     CALL_CLR_OBJ_HI();
     if ((G_U32(0x0045A378u) & 0xC0000000u) == 0xC0000000u) {
@@ -324,7 +328,9 @@ static void __cdecl reimpl_Scanner_DrawOrderTargetMarker(void) {
         int32_t *q = CALL_W2S_QUAD((int32_t)(G_U32(0x0045A37Cu) & 0xFFFF0000u) + ox,
                                    (int32_t)(G_U32(0x0045A380u) & 0xFFFF0000u) + oy, 0x10000, 0x10000, 0, NULL);
         if (q != NULL) {
-            uint8_t pal[2];
+            static uint8_t *s_ord_pal = NULL;
+            if (!s_ord_pal) s_ord_pal = (uint8_t *)sh_low_malloc(4);
+            uint8_t *pal = s_ord_pal;
             pal[0] = 0;
             uint32_t t = G_U32(0x0047A994u) & 7u;
             if (t > 4u) t = 7u - t;
@@ -343,7 +349,7 @@ static void __cdecl reimpl_Scanner_DrawOrderTargetMarker(void) {
                 tgt = CALL_FIND_LEADER(u, (uint32_t)ord[3] & 0x10000000u);
             } else {
                 uint32_t off = (uint32_t)ord[1] * 0xB8u;
-                tgt = (G_U8(0x00471F53u + off) & 0x80u) ? (uint32_t *)(0x00471F50u + off) : NULL;
+                tgt = (G_U8(0x00471F53u + off) & 0x80u) ? (uint32_t *)(uintptr_t)(0x00471F50u + off) : NULL;
             }
             if (tgt != NULL) reimpl_Scanner_DrawDirectionArrow(u, (uint32_t)(uintptr_t)tgt);
         } else if (ot == 6u) {
@@ -664,7 +670,7 @@ AB_WRAP_V0(0x00437A50u, Scanner_RebuildTileCacheForZoom)
 static void __cdecl reimpl_Scanner_LockFollowEntity(void *ent) {
     if (ent != NULL) {
         G_I32(0x0047B028u) = 1;
-        G_PTR(0x0047B02Cu) = ent;
+        G_SET_PTR(0x0047B02Cu, ent);
     }
 }
 AB_WRAP_V1(0x00437AD0u, Scanner_LockFollowEntity, void *)

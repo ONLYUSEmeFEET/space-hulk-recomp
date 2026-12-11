@@ -22,6 +22,7 @@
  * silently returning success.
  */
 #include "host/ddshim.h"
+#include "host/low_alloc.h"
 #include "host/oracle.h"
 #include "host/script.h"
 #include "host/shims.h"
@@ -330,6 +331,24 @@ static void fill_pixel_format(int bpp, DDPIXELFORMAT *pf) {
 }
 
 static void fill_desc(DDSurf *s, DDSURFACEDESC *d, int with_ptr) {
+#ifdef _WIN64
+    uint32_t *u = (uint32_t *)d;
+    uint32_t size = u[0];
+    memset(u, 0, size < 0x6Cu ? size : 0x6Cu);
+    u[0] = size;
+    u[1] = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PITCH | DDSD_PIXELFORMAT;
+    u[2] = (uint32_t)s->h;
+    u[3] = (uint32_t)s->w;
+    u[4] = (uint32_t)s->pitch;
+    u[26] = (uint32_t)s->caps;
+    DDPIXELFORMAT *pf = (DDPIXELFORMAT *)(u + 18);
+    pf->dwSize = sizeof(DDPIXELFORMAT);
+    fill_pixel_format(s->bpp, pf);
+    if (with_ptr) {
+        u[1] |= DDSD_LPSURFACE;
+        u[9] = (uint32_t)(uintptr_t)s->mem;
+    }
+#else
     DWORD size = d->dwSize;
     memset(d, 0, size < sizeof(*d) ? size : sizeof(*d));
     d->dwSize = size;
@@ -344,6 +363,7 @@ static void fill_desc(DDSurf *s, DDSURFACEDESC *d, int with_ptr) {
         d->dwFlags |= DDSD_LPSURFACE;
         d->lpSurface = s->mem;
     }
+#endif
 }
 
 static HRESULT WINAPI surf_QueryInterface(DDSurf *self, REFIID riid, void **out) {
@@ -384,12 +404,17 @@ static HRESULT WINAPI surf_Blt(DDSurf *self, RECT *dr, DDSurf *src, RECT *sr, DW
     rect_or_full(dr, self, &d);
     if (flags & DDBLT_COLORFILL) {
         if (!fx) return DDERR_INVALIDPARAMS;
+#ifdef _WIN64
+        uint32_t fill_col = ((const uint32_t *)fx)[20];
+#else
+        uint32_t fill_col = (uint32_t)fx->dwFillColor;
+#endif
         int bpp = self->bpp / 8;
         for (int y = d.top; y < d.bottom && y < self->h; ++y) {
             uint8_t *row = self->mem + y * self->pitch;
             for (int x = d.left; x < d.right && x < self->w; ++x) {
-                if (bpp == 1) row[x] = (uint8_t)fx->dwFillColor;
-                else ((uint16_t *)row)[x] = (uint16_t)fx->dwFillColor;
+                if (bpp == 1) row[x] = (uint8_t)fill_col;
+                else ((uint16_t *)row)[x] = (uint16_t)fill_col;
             }
         }
     } else if (src) {
@@ -522,14 +547,15 @@ static void *s_surf_vtbl[] = {
 };
 
 static DDSurf *new_surface(int w, int h, int bpp, DWORD caps) {
-    DDSurf *s = (DDSurf *)calloc(1, sizeof(*s));
+    DDSurf *s = (DDSurf *)sh_low_calloc(1, sizeof(*s));
     s->vtbl = s_surf_vtbl;
     s->ref = 1;
     s->w = w;
     s->h = h;
     s->bpp = bpp;
     s->pitch = ((w * bpp / 8) + 3) & ~3;
-    s->mem = (uint8_t *)VirtualAlloc(NULL, (SIZE_T)(s->pitch * h), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    size_t mem_sz = ((size_t)(s->pitch * h) + 4095u) & ~(size_t)4095u;
+    s->mem = (uint8_t *)sh_low_calloc(1, mem_sz);
     s->caps = caps;
     return s;
 }
@@ -555,7 +581,7 @@ static HRESULT WINAPI dd_CreatePalette(DDraw *self, DWORD flags, PALETTEENTRY *e
     (void)self; (void)unk;
     if (!(flags & DDPCAPS_8BIT)) hl_fatal("IDirectDraw::CreatePalette flags 0x%08lX not implemented",
                                           (unsigned long)flags);
-    DDPal *p = (DDPal *)calloc(1, sizeof(*p));
+    DDPal *p = (DDPal *)sh_low_calloc(1, sizeof(*p));
     p->vtbl = s_pal_vtbl;
     p->ref = 1;
     if (e) memcpy(p->e, e, sizeof(p->e));
@@ -567,10 +593,23 @@ static HRESULT WINAPI dd_CreateSurface(DDraw *self, DDSURFACEDESC *d, DDSurf **o
     (void)unk;
     /* 0x004040B0 passes dwFlags = DDSD_BACKBUFFERCOUNT (0x20) only, yet fills ddsCaps with
      * 0x200218 (PRIMARY|FLIP|COMPLEX|MODEX); real DirectDraw honoured the caps anyway. */
+#ifdef _WIN64
+    const uint32_t *u = (const uint32_t *)d;
+    DWORD dflags = u[1];
+    DWORD dheight = u[2];
+    DWORD dwidth = u[3];
+    DWORD dbacks = u[5];
+    DWORD caps = u[26];
+#else
+    DWORD dflags = d->dwFlags;
+    DWORD dheight = d->dwHeight;
+    DWORD dwidth = d->dwWidth;
+    DWORD dbacks = d->dwBackBufferCount;
     DWORD caps = d->ddsCaps.dwCaps;
+#endif
     if (caps & DDSCAPS_PRIMARYSURFACE) {
         if (s_primary) hl_fatal("second primary surface requested");
-        int backs = (d->dwFlags & DDSD_BACKBUFFERCOUNT) ? (int)d->dwBackBufferCount : 0;
+        int backs = (dflags & DDSD_BACKBUFFERCOUNT) ? (int)dbacks : 0;
         if (backs > 1) hl_fatal("primary with %d back buffers not implemented", backs);
         DDSurf *p = new_surface(self->mode_w, self->mode_h, self->mode_bpp,
                                 caps | DDSCAPS_FRONTBUFFER | DDSCAPS_VISIBLE | DDSCAPS_VIDEOMEMORY);
@@ -586,11 +625,11 @@ static HRESULT WINAPI dd_CreateSurface(DDraw *self, DDSURFACEDESC *d, DDSurf **o
                (unsigned long)caps, backs, (void *)p);
         return DD_OK;
     }
-    if (!(d->dwFlags & DDSD_WIDTH) || !(d->dwFlags & DDSD_HEIGHT)) {
-        hl_fatal("IDirectDraw::CreateSurface without size (flags 0x%08lX)", (unsigned long)d->dwFlags);
+    if (!(dflags & DDSD_WIDTH) || !(dflags & DDSD_HEIGHT)) {
+        hl_fatal("IDirectDraw::CreateSurface without size (flags 0x%08lX)", (unsigned long)dflags);
     }
-    if (d->dwFlags & DDSD_PIXELFORMAT) hl_fatal("IDirectDraw::CreateSurface with explicit pixel format");
-    DDSurf *s = new_surface((int)d->dwWidth, (int)d->dwHeight, self->mode_bpp,
+    if (dflags & DDSD_PIXELFORMAT) hl_fatal("IDirectDraw::CreateSurface with explicit pixel format");
+    DDSurf *s = new_surface((int)dwidth, (int)dheight, self->mode_bpp,
                             caps | ((caps & DDSCAPS_SYSTEMMEMORY) ? 0 : DDSCAPS_VIDEOMEMORY));
     *out = s;
     hl_log("IDirectDraw::CreateSurface(offscreen %dx%dx%d, caps=0x%08lX) -> %p", s->w, s->h, s->bpp,
@@ -685,7 +724,7 @@ static HRESULT WINAPI sh_DirectDrawCreate(GUID *guid, DDraw **out, IUnknown *unk
         s_cs_init = 1;
     }
     if (!s_dd) {
-        s_dd = (DDraw *)calloc(1, sizeof(*s_dd));
+        s_dd = (DDraw *)sh_low_calloc(1, sizeof(*s_dd));
         s_dd->vtbl = s_dd_vtbl;
         s_dd->ref = 1;
     } else {

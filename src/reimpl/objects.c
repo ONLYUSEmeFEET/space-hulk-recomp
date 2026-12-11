@@ -11,7 +11,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef int32_t   (__cdecl *fn_set_hulk_ptr_t)(int32_t ent);
 typedef uint32_t  (__cdecl *fn_rand_tracked_t)(uint32_t tag);
@@ -82,7 +83,7 @@ static void __cdecl reimpl_Objects_InitMission(void) {
     G_U32(0x0045B42Cu) = 0;
     G_U32(0x0045B428u) = 0;
 
-    uint8_t *gauge_pal = *(uint8_t **)(uintptr_t)(G_U32(0x00483EB4u) + 0x20u);
+    uint8_t *gauge_pal = (uint8_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(G_U32(0x00483EB4u) + 0x20u));
     for (int i = 1; i <= 8; ++i) {
         gauge_pal[i] = 3;
     }
@@ -268,7 +269,7 @@ static uint8_t __cdecl reimpl_Object_DropAtUnit(uint32_t *obj, int32_t ent, int8
         CALL_AUDIO_PLAY3D((int32_t)sfx, 0x14, *(uint32_t *)(uintptr_t)(ent + 4),
                           *(uint32_t *)(uintptr_t)(ent + 8), 0x7200);
     }
-    uint32_t *tile = *(uint32_t **)(uintptr_t)(ent + 0x0C);
+    uint32_t *tile = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(ent + 0x0C));
     *tile |= 0x20u;
     obj[3] = (uint32_t)(uintptr_t)tile;
     obj[1] = *(uint32_t *)(uintptr_t)(ent + 4);
@@ -308,7 +309,7 @@ static uint32_t *__cdecl reimpl_Object_FindVisibleToUnit(int32_t ent, uint32_t t
         if ((*o & 0xC0800100u) == 0x80000000u &&
             ((*(uint8_t *)(uintptr_t)(o[3] + (uint32_t)aux_off + 3u)) & 0x80u) != 0 &&
             (type == 0 || ((uint8_t *)o)[0x21] == type)) {
-            if (CALL_GRID_LOS(*(uint32_t **)(uintptr_t)(ent + 0x0C),
+            if (CALL_GRID_LOS((uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(ent + 0x0C)),
                               *(int32_t *)(uintptr_t)(ent + 4) >> 16,
                               *(int32_t *)(uintptr_t)(ent + 8) >> 16,
                               (int32_t)o[1] >> 16, (int32_t)o[2] >> 16, 0x9Fu, 0) != 0) {

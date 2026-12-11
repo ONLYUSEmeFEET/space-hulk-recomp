@@ -12,7 +12,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef uint32_t (__cdecl *fn_step_hulk_t)(uint32_t tile, uint32_t dir);
 typedef int32_t  (__cdecl *fn_hulk_coord_t)(uint32_t tile);
@@ -40,7 +41,7 @@ typedef uint32_t (__cdecl *fn_check_los_t)(uint32_t *ent, int32_t tx, int32_t ty
 typedef uint32_t (__cdecl *fn_heading_t)(uint32_t src_va, uint32_t dst_va);
 typedef uint32_t (__cdecl *fn_centered_t)(uint32_t ent_va);
 typedef uint32_t (__cdecl *fn_tile_pass_t)(uint32_t flags, void *from_tile, void *to_tile, uint32_t mask, int8_t flag);
-typedef int32_t  (__cdecl *fn_nav_find_t)(int8_t hdg, uint32_t ent_va, uint32_t goal_va, uint32_t out_va,
+typedef int32_t  (__cdecl *fn_nav_find_t)(int8_t hdg, void *ent, void *goal, void *out,
                                           uint8_t flag5, int8_t flag6, uint8_t ceiling);
 typedef uint32_t *(__cdecl *fn_st_find_tile_t)(uint32_t tile_va);
 typedef uint32_t *(__cdecl *fn_st_find_next_t)(uint32_t cur_va, uint32_t tile_va);
@@ -344,7 +345,7 @@ static void __cdecl reimpl_Stealer_EvaluateTargetPriorities(void) {
     int32_t best_score = 0;
     int has_boss_flag = ((G_U8(0x00472001u) & 0x10u) != 0);
     if (has_boss_flag) {
-        G_PTR(0x004A2D78u) = NULL;
+        G_SET_PTR(0x004A2D78u, NULL);
         best_score = 0;
         if (G_I32(0x00472D44u) > 2) use_dist = 1;
     }
@@ -374,7 +375,7 @@ static void __cdecl reimpl_Stealer_EvaluateTargetPriorities(void) {
                 }
             }
             if (best_score < score) {
-                G_PTR(0x004A2D78u) = t;
+                G_SET_PTR(0x004A2D78u, t);
                 best_score = score;
             }
         }
@@ -637,7 +638,7 @@ static void __cdecl reimpl_Handle_All_Stealers(void) {
     uint32_t *st = (uint32_t *)(uintptr_t)0x004717E0u;
     G_U32(0x004A2D74u) = 0xA0000u;
     while (st < (uint32_t *)(uintptr_t)0x00472000u) {
-        G_PTR(0x004A2D6Cu) = st;
+        G_SET_PTR(0x004A2D6Cu, st);
         if ((*st & 0x800000u) == 0) {
             if ((*st & 0x80000000u) != 0) {
                 if (G_PTR(0x0047A9A4u) != NULL) CALL_TRACK_CLOSEST((uint32_t)(uintptr_t)st);
@@ -812,10 +813,10 @@ AB_WRAP_V1(0x00411200u, Handle_Single_Stealer, uint32_t *)
  * @va 0x00411710 @name Stealer_StepClimbAnim @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Stealer_StepClimbAnim(uint32_t st_va) {
-    uint32_t *seq = *(uint32_t **)(uintptr_t)(st_va + 0x58u);
+    uint32_t *seq = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(st_va + 0x58u));
     uint32_t cmd = seq[0];
     *(uint32_t *)(uintptr_t)(st_va + 0x54u) = seq[1];
-    *(uint32_t **)(uintptr_t)(st_va + 0x58u) = seq + 2;
+    *(uint32_t *)(uintptr_t)(st_va + 0x58u) = (uint32_t)(uintptr_t)(seq + 2);
     *(uint32_t *)(uintptr_t)(st_va + 0x30u) = cmd & 0xFFFFu;
     if ((cmd & 0x80000000u) != 0) {
         uint32_t f = *(uint32_t *)(uintptr_t)(st_va + 0x2Cu) & 0xFEFFFFFFu;
@@ -858,8 +859,8 @@ static void __cdecl reimpl_Stealer_UpdatePathfinding(uint32_t *st) {
     }
 
     st[0x17] = 0;
-    int32_t rc = CALL_NAV_FIND((int8_t)(*st & 0xFFu), (uint32_t)(uintptr_t)st,
-                               (uint32_t)(uintptr_t)&goal, (uint32_t)(uintptr_t)(st + 0x11),
+    int32_t rc = CALL_NAV_FIND((int8_t)(*st & 0xFFu), st,
+                               &goal, st + 0x11,
                                (uint8_t)((st[0x0B] & 4u) != 0), 0, use_ceil);
     if (rc == 0) {
         reimpl_Stealer_EnterWaitOrActionState(st, NULL, 5);
@@ -1094,7 +1095,7 @@ static uint8_t *__cdecl reimpl_Stealer_FindSafeCoverTile(uint32_t st_va, uint32_
     int32_t map_w = G_I32(0x0046050Cu);
     int32_t steps[4] = { 1, map_w, -1, -map_w };
     uint8_t *best = NULL;
-    uint8_t *corner = *(uint8_t **)(uintptr_t)(st_va + 0x0Cu);
+    uint8_t *corner = (uint8_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(st_va + 0x0Cu));
     int32_t side_len = 0;
     for (;;) {
         side_len += 2;

@@ -321,7 +321,7 @@ static uint32_t __cdecl hk_StartMission(void) {
     if (r) {
         s_mission_active = 1;
         uint8_t midx = *(uint8_t *)0x004A2F6Cu;
-        const char *mname = (const char *)(0x0045FA10u + (uint32_t)midx * 9u);
+        const char *mname = (const char *)(uintptr_t)(0x0045FA10u + (uint32_t)midx * 9u);
         if (g_host.record_path[0]) {
             memset(&s_hdr, 0, sizeof(s_hdr));
             s_hdr.mission_idx = midx;

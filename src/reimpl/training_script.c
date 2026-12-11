@@ -11,7 +11,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void      (__cdecl *fn_void_t)(void);
 typedef void      (__cdecl *fn_orders_begin_t)(uint32_t *term, int32_t *ord, int8_t speak);
@@ -122,12 +123,12 @@ static void __cdecl reimpl_Script_ReassignOnTerminatorDeath(uint32_t *term, uint
             carried = *(uint8_t *)(uintptr_t)(0x00472761u + best[0x0B] * 0x28u);
         }
         best[0x12] = tr;
-        int32_t **ord_slot = (int32_t **)(uintptr_t)(0x0047177Cu + tr * 8u);
-        *ord_slot = reimpl_Script_RewindToMovableOrder(*ord_slot);
+        uint32_t *ord_slot = (uint32_t *)(uintptr_t)(0x0047177Cu + tr * 8u);
+        *ord_slot = (uint32_t)(uintptr_t)reimpl_Script_RewindToMovableOrder((int32_t *)(uintptr_t)(*ord_slot));
         if ((tr_base[off + 2] & 8u) != 0 && dropped_type != 0) {
             reimpl_Script_PrependObjectRetrievalOrders((int32_t)tr, (int32_t)(uintptr_t)best);
         }
-        CALL_ORDERS_BEGIN(best, *(int32_t **)(uintptr_t)(0x0047177Cu + best[0x12] * 8u), 1);
+        CALL_ORDERS_BEGIN(best, (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x0047177Cu + best[0x12] * 8u)), 1);
         term[0x12] = old_tr;
         reimpl_Script_ReassignOnTerminatorDeath(term, carried);
         CALL_DEBUG_BREAK();
@@ -137,8 +138,8 @@ static void __cdecl reimpl_Script_ReassignOnTerminatorDeath(uint32_t *term, uint
                 return;
             }
             best[10] |= 0x2000000u;
-            G_PTR(0x0047A9A8u) = best;
-            G_PTR(0x00477EF8u) = best;
+            G_SET_PTR(0x0047A9A8u, best);
+            G_SET_PTR(0x00477EF8u, best);
         }
     } else {
         reimpl_Script_DeactivateTrack((int32_t)tr);
@@ -179,7 +180,7 @@ AB_WRAP_V1(0x00425710u, Script_SetMissionEventFlags, uint32_t)
  * @va 0x00425750 @name Script_FastForwardInactiveTrack @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Script_FastForwardInactiveTrack(int32_t track_ptr) {
-    int32_t *start = *(int32_t **)(uintptr_t)(track_ptr + 4);
+    int32_t *start = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(track_ptr + 4));
     if (!start) return;
 
     int running = 1;
@@ -212,7 +213,7 @@ static void __cdecl reimpl_Script_FastForwardInactiveTrack(int32_t track_ptr) {
         else if (p[0] == 0x13) rank = (uint32_t)p[1];
     }
 
-    *(int32_t **)(uintptr_t)(track_ptr + 4) = end;
+    *(uint32_t *)(uintptr_t)(track_ptr + 4) = (uint32_t)(uintptr_t)end;
     if (*(uint8_t *)(uintptr_t)(track_ptr + 1) != (uint8_t)rank) {
         *(uint8_t *)(uintptr_t)(track_ptr + 1) = (uint8_t)rank;
         uint8_t *t = (uint8_t *)G_PTR(0x0045A320u);
@@ -383,7 +384,7 @@ static void __cdecl reimpl_Script_UpdatePlayerGuidedOrders(uint32_t *term) {
     if ((f10 & 0x20000000u) == 0) {
         base_ord = (int32_t *)(uintptr_t)0x0047A9B0u + ((uint8_t *)term)[0x86] * 0x14;
     } else {
-        base_ord = *(int32_t **)(uintptr_t)(0x0047177Cu + term[0x12] * 8u);
+        base_ord = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x0047177Cu + term[0x12] * 8u));
     }
 
     if ((f10 & 0x400u) == 0) {
@@ -483,13 +484,13 @@ static void __cdecl reimpl_Script_UpdatePlayerGuidedOrders(uint32_t *term) {
                         cur[9] = (uint32_t)(((uintptr_t)found - 0x00472740u) / 0x28u);
                         *found |= 0x2000u;
                         if ((cur_term[0x2B] & 0x20u) != 0 && cur[0x0C] == 0x12u) cur[0x0C] = 0x14u;
-                        G_PTR(0x0049D4D4u) = NULL;
+                        G_SET_PTR(0x0049D4D4u, NULL);
                     } else if (cur[8] == 0x0Cu) {
                         cur[9] = found[1];
                         cur[10] = found[2];
-                        G_PTR(0x0049D4D4u) = NULL;
+                        G_SET_PTR(0x0049D4D4u, NULL);
                     } else {
-                        G_PTR(0x0049D4D4u) = found;
+                        G_SET_PTR(0x0049D4D4u, found);
                     }
                     break;
                 }
@@ -600,7 +601,7 @@ static void __cdecl reimpl_Script_UpdatePlayerGuidedOrders(uint32_t *term) {
             }
             if (G_U32(0x0047B020u) != 0) CALL_TACT_REBUILD();
         } else {
-            *(uint32_t **)(uintptr_t)(0x0047177Cu + term[0x12] * 8u) = next_ord;
+            *(uint32_t *)(uintptr_t)(0x0047177Cu + term[0x12] * 8u) = (uint32_t)(uintptr_t)next_ord;
             if (set_ev != 0) reimpl_Script_SetMissionEventFlags(set_ev);
             if (do_reassign != 0) reimpl_Script_AssignBestTrackToTerminator(term, 1);
         }
@@ -661,7 +662,7 @@ static uint8_t __cdecl reimpl_Script_AssignBestTrackToTerminator(uint32_t *term,
     if ((tr_base[off + 2] & 8u) != 0 && tr_base[off + 3] != 0) {
         if (reimpl_Script_PrependObjectRetrievalOrders(best_tr, (int32_t)(uintptr_t)term) == 0) return 0;
     }
-    CALL_ORDERS_BEGIN(term, *(int32_t **)(uintptr_t)(0x0047177Cu + off), 1);
+    CALL_ORDERS_BEGIN(term, (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x0047177Cu + off)), 1);
     CALL_DEBUG_BREAK();
     return 1;
 }
@@ -680,7 +681,7 @@ static uint8_t __cdecl reimpl_Script_PrependObjectRetrievalOrders(int32_t track_
     }
 
     uint32_t *item = CALL_OBJ_NEAREST(term, want_type);
-    uint8_t *ord_ptr = *(uint8_t **)(uintptr_t)(0x0047177Cu + off);
+    uint8_t *ord_ptr = (uint8_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x0047177Cu + off));
     uint32_t *dst = (uint32_t *)(ord_ptr - 0x10);
 
     if (item == NULL || (*item & 0x40000000u) == 0) {
@@ -716,7 +717,7 @@ static uint8_t __cdecl reimpl_Script_PrependObjectRetrievalOrders(int32_t track_
         dst[1] = (uint32_t)(((uintptr_t)item - 0x00472740u) / 0x28u);
         *item |= 0x2000u;
     }
-    *(uint32_t **)(uintptr_t)(0x0047177Cu + off) = dst;
+    *(uint32_t *)(uintptr_t)(0x0047177Cu + off) = (uint32_t)(uintptr_t)dst;
     return 1;
 }
 AB_WRAP_R2(0x004265B0u, Script_PrependObjectRetrievalOrders, uint8_t, int32_t, int32_t)

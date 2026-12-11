@@ -12,7 +12,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void    (__cdecl *fn_void_t)(void);
 typedef void    (__cdecl *fn_v1_u32_t)(uint32_t a);
@@ -37,8 +38,9 @@ typedef uint8_t (__cdecl *fn_pred_t)(uint32_t *mk);
 #define CALL_TACT_DRAW_WIDGETS  ((fn_v2_p_i_t)SH_FN(0x00403BC0u))
 #define CALL_HAL_FILL_SURF      ((fn_v2_u32_t)SH_FN(0x00404330u))
 #define CALL_HAL_BLIT_SURF      ((fn_v2_u32_t)SH_FN(0x00404500u))
-#define CALL_HAL_LOCK_SURF      ((fn_v2_u32_t)SH_FN(0x00404540u))
-#define CALL_HAL_UNLOCK_SURF    ((fn_v2_u32_t)SH_FN(0x004045C0u))
+typedef void    (__cdecl *fn_v2_pp_t)(void *a, void *b);
+#define CALL_HAL_LOCK_SURF      ((fn_v2_pp_t)SH_FN(0x00404540u))
+#define CALL_HAL_UNLOCK_SURF    ((fn_v2_pp_t)SH_FN(0x004045C0u))
 #define CALL_SFX_PLAY           ((fn_sfx5_t)SH_FN(0x0040AA50u))
 #define CALL_MULSF16            ((fn_mulsf16_t)SH_FN(0x00417150u))
 #define CALL_DIVSF16            ((fn_divsf16_t)SH_FN(0x00417170u))
@@ -152,12 +154,12 @@ static void __cdecl reimpl_Tact_UpdateAndDrawBriefingMap(void) {
         }
     }
     CALL_SCANNER_BRIEFING();
-    CALL_HAL_LOCK_SURF(G_U32(0x0045F280u), 0x0049EAE0u);
+    CALL_HAL_LOCK_SURF(G_PTR(0x0045F280u), (void *)(uintptr_t)0x0049EAE0u);
     G_U32(0x0049CA20u) = G_U32(0x0049EB04u);
     CALL_RASTER_DESC((void *)0x0049CA20u);
     CALL_DRAW_CEL((uint32_t *)G_PTR(0x004A2728u), 2, 0);
     CALL_SCANNER_OVERLAY();
-    CALL_HAL_UNLOCK_SURF(G_U32(0x0045F280u), 0x0049EAE0u);
+    CALL_HAL_UNLOCK_SURF(G_PTR(0x0045F280u), (void *)(uintptr_t)0x0049EAE0u);
 }
 AB_WRAP_V0(0x00433CF0u, Tact_UpdateAndDrawBriefingMap)
 
@@ -320,11 +322,11 @@ static void __cdecl reimpl_Tact_UpdateStateAndDrawScanner(void) {
     }
 
     CALL_SCANNER_RENDER();
-    CALL_HAL_LOCK_SURF(G_U32(0x0045F280u), 0x0049EAE0u);
+    CALL_HAL_LOCK_SURF(G_PTR(0x0045F280u), (void *)(uintptr_t)0x0049EAE0u);
     G_U32(0x0049CA20u) = G_U32(0x0049EB04u);
     CALL_RASTER_DESC((void *)0x0049CA20u);
     CALL_DRAW_CEL((uint32_t *)G_PTR(0x004A2728u), (G_I32(0x0047AF84u) == 0) ? 2 : 0, 0);
-    CALL_HAL_UNLOCK_SURF(G_U32(0x0045F280u), 0x0049EAE0u);
+    CALL_HAL_UNLOCK_SURF(G_PTR(0x0045F280u), (void *)(uintptr_t)0x0049EAE0u);
 }
 AB_WRAP_V0(0x00433F70u, Tact_UpdateStateAndDrawScanner)
 
@@ -343,11 +345,11 @@ static void __cdecl reimpl_Tact_SwitchToFreezeTimeMode(void) {
     G_I32(0x0045D4C8u) = 2;
     G_I32(0x0045D4C4u) = 1;
     CALL_HAL_FILL_SURF(G_U32(0x0045F288u), 0);
-    CALL_HAL_LOCK_SURF(G_U32(0x0045F288u), (uint32_t)(uintptr_t)desc);
+    CALL_HAL_LOCK_SURF(G_PTR(0x0045F288u), desc);
     G_U32(0x0049C4C0u) = desc[9];
     CALL_RASTER_DESC((void *)0x0049C4C0u);
     CALL_DRAW_MAIN_VIEW((void *)0x0049C4C0u);
-    CALL_HAL_UNLOCK_SURF(G_U32(0x0045F288u), (uint32_t)(uintptr_t)desc);
+    CALL_HAL_UNLOCK_SURF(G_PTR(0x0045F288u), desc);
 }
 AB_WRAP_V0(0x00434530u, Tact_SwitchToFreezeTimeMode)
 
@@ -398,11 +400,11 @@ static void __cdecl reimpl_Tact_ExitToFirstPerson(void) {
     }
     if (G_I32(0x00483EA8u) < 7 || ((G_U8(0x00472929u) & 0x40u) != 0 && G_PTR(0x0045A320u) != G_PTR(0x0047A9A4u))) {
         CALL_HAL_FILL_SURF(G_U32(0x0045F288u), 0);
-        CALL_HAL_LOCK_SURF(G_U32(0x0045F288u), (uint32_t)(uintptr_t)desc);
+        CALL_HAL_LOCK_SURF(G_PTR(0x0045F288u), desc);
         G_U32(0x0049C4C0u) = desc[9];
         CALL_RASTER_DESC((void *)0x0049C4C0u);
         CALL_DRAW_MAIN_VIEW((void *)0x0049C4C0u);
-        CALL_HAL_UNLOCK_SURF(G_U32(0x0045F288u), (uint32_t)(uintptr_t)desc);
+        CALL_HAL_UNLOCK_SURF(G_PTR(0x0045F288u), desc);
     }
     CALL_SCANNER_FOCUS(G_PTR(0x0047A9A4u));
     G_U32(0x0047AF88u) = (0x1Fu - *(const uint32_t *)G_PTR(0x0047B02Cu)) & 0xC0u;
@@ -525,7 +527,7 @@ static void __cdecl reimpl_Hud_UpdateWeaponAndStatusBar(void) {
     CALL_TACT_DRAW_WIDGETS((void *)0x0047AE60u, 7);
     CALL_FONT_SHADE((uint32_t *)0x004604D8u, G_I32(0x004604D0u));
     int32_t nw = *(const int32_t *)(uintptr_t)(u + 0xACu);
-    const uint8_t *name = (const uint8_t *)(0x0047ACD0u + (uint32_t)(*(const uint8_t *)(uintptr_t)(u + 0x32u)) * 10u);
+    const uint8_t *name = (const uint8_t *)(uintptr_t)(0x0047ACD0u + (uint32_t)(*(const uint8_t *)(uintptr_t)(u + 0x32u)) * 10u);
     CALL_FONT_FMT((uint32_t)((0x140 - nw) >> 1), 0xD2u, name, G_U32(0x004A2E3Cu), (uint32_t *)0x004604D8u);
 }
 AB_WRAP_V0(0x00437EC0u, Hud_UpdateWeaponAndStatusBar)

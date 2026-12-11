@@ -14,7 +14,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef uint32_t (__cdecl *fn_input_poll_t)(uint32_t prev_mask, uint8_t flag);
 typedef void     (__cdecl *fn_void_t)(void);
@@ -71,8 +72,8 @@ static void __cdecl reimpl_HalInput_DrawSoftwareCursor(
     uint8_t *save_dst = old_98;
 
     /* Original swaps DAT_004a4e98 and DAT_004a4e9c once before the loop test. */
-    G_PTR(0x004A4E9Cu) = old_98;
-    G_PTR(0x004A4E98u) = old_9c;
+    G_SET_PTR(0x004A4E9Cu, old_98);
+    G_SET_PTR(0x004A4E98u, old_9c);
 
     for (; y_min <= y_cur; y_cur--) {
         if (rest_rle == NULL) {

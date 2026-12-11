@@ -3,6 +3,7 @@
  * Music HAL (7), and TGVVideo HAL (21) = 56 functions.
  */
 #include "host/ab_verify.h"
+#include "host/low_alloc.h"
 #include "host/oracle.h"
 #include "host/shims.h"
 
@@ -15,7 +16,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 /* COM vtable call helpers (stdcall, 32-bit vtable slot offsets). */
 #define COM_VTBL(obj) (*(void ** const *)(obj))
@@ -146,7 +148,7 @@ static uint32_t __cdecl reimpl_AudioSFX_InitDirectSound(HWND hwnd) {
 
     void *ds = NULL;
     HRESULT hr = s_dscreate(NULL, &ds, NULL);
-    G_PTR(0x0045F294u) = ds;
+    G_SET_PTR(0x0045F294u, ds);
     if (hr == 0 && ds != NULL) {
         fn_ds_set_coop_t set_coop = (fn_ds_set_coop_t)COM_VTBL(ds)[0x18 / 4];
         if (set_coop(ds, hwnd, 2u) != 0) {
@@ -221,13 +223,13 @@ static uint32_t __cdecl reimpl_AudioSFX_Init(
     int32_t max_ch, uint8_t *bank, int32_t count, const char *path, uint32_t master_vol)
 {
     G_U32(0x004A3EE4u) = master_vol;
-    G_PTR(0x0045B610u) = reimpl_AudioSFX_SetupPrimaryBuffer(G_PTR(0x0045B610u), 22050u, 2u, 16u);
+    G_SET_PTR(0x0045B610u, reimpl_AudioSFX_SetupPrimaryBuffer(G_PTR(0x0045B610u), 22050u, 2u, 16u));
     G_U32(0x0049E4E8u) = 0;
     if (max_ch > 6) return 0u;
-    G_PTR(0x004A3EECu) = CreateSemaphoreA(NULL, 1, 1, NULL);
+    G_SET_PTR(0x004A3EECu, CreateSemaphoreA(NULL, 1, 1, NULL));
     G_I32(0x004A4040u) = max_ch;
     G_I32(0x004A3ED4u) = count;
-    G_PTR(0x004A4028u) = bank;
+    G_SET_PTR(0x004A4028u, bank);
     if ((uint8_t)reimpl_AudioSFX_ResetChannels() == 0) return 0u;
     reimpl_AudioSFX_LoadBank((uint8_t *)G_PTR(0x004A4028u), G_I32(0x004A3ED4u), path);
     return 1u;
@@ -241,7 +243,7 @@ static void __cdecl reimpl_AudioSFX_Shutdown(void) {
     if (prim != NULL) {
         fn_com_release_t rel = (fn_com_release_t)COM_VTBL(prim)[8 / 4];
         rel(prim);
-        G_PTR(0x0045B610u) = NULL;
+        G_SET_PTR(0x0045B610u, NULL);
     }
 }
 AB_WRAP_V0(0x0040A470u, AudioSFX_Shutdown)
@@ -260,11 +262,11 @@ AB_WRAP_R0(0x0040A4B0u, AudioSFX_ResetChannels, uint32_t)
 /* @phase P3 @va 0x0040A560 AudioSFX_ReleaseBank */
 static void __cdecl reimpl_AudioSFX_ReleaseBank(uint8_t *bank, int32_t count) {
     for (int32_t i = 0; i < count; i++) {
-        void *dsb = *(void **)(bank + 0x10);
+        void *dsb = sh_get_ptr32((uintptr_t)(bank + 0x10));
         if (dsb != NULL) {
             fn_com_release_t rel = (fn_com_release_t)COM_VTBL(dsb)[8 / 4];
             rel(dsb);
-            *(void **)(bank + 0x10) = NULL;
+            sh_set_ptr32((uintptr_t)(bank + 0x10), NULL);
         }
     }
 }
@@ -280,7 +282,7 @@ static uint32_t __cdecl reimpl_AudioSFX_LoadBank(uint8_t *bank, int32_t count, c
     for (int32_t i = 0; i < count; i++, bank += 0x14) {
         if ((bank[0] & 1u) == 0) {
             void *dsb = reimpl_AudioSFX_CreateBufferFromWav((const uint32_t *)(uintptr_t)chunks[bank[1]]);
-            *(void **)(bank + 0x10) = dsb;
+            sh_set_ptr32((uintptr_t)(bank + 0x10), dsb);
             fn_dsb_get_caps_t get_caps = (fn_dsb_get_caps_t)COM_VTBL(dsb)[0x0C / 4];
             get_caps(dsb, caps);
             *(uint32_t *)(bank + 4) = caps[0];
@@ -398,7 +400,7 @@ static uint32_t __cdecl reimpl_AudioSFX_PlaySound(
 
     for (; slot < end; slot += 0x34) {
         if (*(int32_t *)(slot + 0x1C) < 0) break;
-        void *dsb = *(void **)(slot + 0x10);
+        void *dsb = sh_get_ptr32((uintptr_t)(slot + 0x10));
         DWORD status = 0;
         fn_dsb_get_status_t get_st = (fn_dsb_get_status_t)COM_VTBL(dsb)[0x24 / 4];
         get_st(dsb, &status);
@@ -426,21 +428,21 @@ static uint32_t __cdecl reimpl_AudioSFX_PlaySound(
 
     if (sfx_id != *(int32_t *)(slot + 0x1C)) {
         if (*(int32_t *)(slot + 0x1C) >= 0) {
-            void *old_dsb = *(void **)(slot + 0x10);
+            void *old_dsb = sh_get_ptr32((uintptr_t)(slot + 0x10));
             fn_com_release_t rel = (fn_com_release_t)COM_VTBL(old_dsb)[8 / 4];
             rel(old_dsb);
         }
         void *ds = G_PTR(0x0045F294u);
         void *new_dsb = NULL;
         fn_ds_dup_buf_t dup_buf = (fn_ds_dup_buf_t)COM_VTBL(ds)[0x14 / 4];
-        dup_buf(ds, *(void **)(bank_entry + 0x10), &new_dsb);
-        *(void **)(slot + 0x10) = new_dsb;
+        dup_buf(ds, sh_get_ptr32((uintptr_t)(bank_entry + 0x10)), &new_dsb);
+        sh_set_ptr32((uintptr_t)(slot + 0x10), new_dsb);
         *(int32_t *)(slot + 0x1C) = sfx_id;
         *(uint32_t *)(slot + 0x14) = *(uint32_t *)(bank_entry + 4);
         *(int32_t *)(slot + 0x18) = prio;
     }
 
-    void *dsb = *(void **)(slot + 0x10);
+    void *dsb = sh_get_ptr32((uintptr_t)(slot + 0x10));
     fn_dsb_set_freq_t set_freq = (fn_dsb_set_freq_t)COM_VTBL(dsb)[0x44 / 4];
     fn_dsb_set_pan_t  set_pan  = (fn_dsb_set_pan_t)COM_VTBL(dsb)[0x40 / 4];
     fn_dsb_set_vol_t  set_vol  = (fn_dsb_set_vol_t)COM_VTBL(dsb)[0x3C / 4];
@@ -531,7 +533,7 @@ AB_WRAP_V0(0x0040AEC0u, AudioSFX_StopAll)
 
 /* @phase P3 @va 0x0040AF10 AudioSFX_StopChannel */
 static void __cdecl reimpl_AudioSFX_StopChannel(uint8_t *ch) {
-    void *dsb = *(void **)(ch + 0x10);
+    void *dsb = sh_get_ptr32((uintptr_t)(ch + 0x10));
     fn_dsb_stop_t stop = (fn_dsb_stop_t)COM_VTBL(dsb)[0x48 / 4];
     fn_com_release_t rel = (fn_com_release_t)COM_VTBL(dsb)[8 / 4];
     stop(dsb);
@@ -597,7 +599,7 @@ static void __cdecl reimpl_AudioSFX_UpdateAllSpatial(void) {
                     *(int32_t *)(p + 0x20), *(int32_t *)(p + 0x24), *(int32_t *)(p + 0x28), &lv, &rv) == 0) {
                 reimpl_AudioSFX_StopChannel(p);
             } else {
-                void *dsb = *(void **)(p + 0x10);
+                void *dsb = sh_get_ptr32((uintptr_t)(p + 0x10));
                 fn_dsb_set_vol_t set_vol = (fn_dsb_set_vol_t)COM_VTBL(dsb)[0x3C / 4];
                 fn_dsb_set_pan_t set_pan = (fn_dsb_set_pan_t)COM_VTBL(dsb)[0x40 / 4];
                 set_vol(dsb, ((lv + rv) >> 3) - 0x1FFF);
@@ -719,8 +721,8 @@ static void WINAPI ab_AudioSFX_HeartbeatTimerCb2(UINT a1, UINT a2, DWORD_PTR a3,
 /* @phase P3 @va 0x00407B30 VoiceSpeech_StartThread */
 static uint32_t __cdecl reimpl_VoiceSpeech_StartThread(uint32_t vol) {
     G_U32(0x004A427Cu) = vol;
-    G_PTR(0x004A4278u) = CreateSemaphoreA(NULL, 1, 1, NULL);
-    G_PTR(0x004A4270u) = CreateThread(NULL, 10000, reimpl_VoiceSpeech_ThreadProc, NULL, 0, (LPDWORD)(uintptr_t)0x004A4274u);
+    G_SET_PTR(0x004A4278u, CreateSemaphoreA(NULL, 1, 1, NULL));
+    G_SET_PTR(0x004A4270u, CreateThread(NULL, 10000, reimpl_VoiceSpeech_ThreadProc, NULL, 0, (LPDWORD)(uintptr_t)0x004A4274u));
     return 1u;
 }
 AB_WRAP_R1(0x00407B30u, VoiceSpeech_StartThread, uint32_t, uint32_t)
@@ -739,7 +741,7 @@ static void __cdecl reimpl_VoiceSpeech_StopThread(void) {
     if (dsb != NULL) {
         fn_com_release_t rel = (fn_com_release_t)COM_VTBL(dsb)[8 / 4];
         rel(dsb);
-        G_PTR(0x0049BC40u) = NULL;
+        G_SET_PTR(0x0049BC40u, NULL);
     }
 }
 AB_WRAP_V0(0x00407B70u, VoiceSpeech_StopThread)
@@ -748,10 +750,10 @@ AB_WRAP_V0(0x00407B70u, VoiceSpeech_StopThread)
 static DWORD WINAPI reimpl_VoiceSpeech_ThreadProc(LPVOID param) {
     (void)param;
     fn_sleep_t sleep_fn = get_shimmed_sleep();
-    G_PTR(0x0045B174u) = CreateEventA(NULL, FALSE, FALSE, NULL);
-    G_PTR(0x0045B178u) = CreateEventA(NULL, FALSE, FALSE, NULL);
-    G_PTR(0x0045B17Cu) = CreateEventA(NULL, FALSE, FALSE, NULL);
-    G_PTR(0x0045B180u) = CreateEventA(NULL, FALSE, FALSE, NULL);
+    G_SET_PTR(0x0045B174u, CreateEventA(NULL, FALSE, FALSE, NULL));
+    G_SET_PTR(0x0045B178u, CreateEventA(NULL, FALSE, FALSE, NULL));
+    G_SET_PTR(0x0045B17Cu, CreateEventA(NULL, FALSE, FALSE, NULL));
+    G_SET_PTR(0x0045B180u, CreateEventA(NULL, FALSE, FALSE, NULL));
     CALL_STREAM_INIT((void *)(uintptr_t)0x0049BA80u, 6, 0x2000,
                      (const char *)(uintptr_t)0x0045B1CCu, G_PTR(0x0045FEE8u));
     char fname[80];
@@ -770,8 +772,8 @@ static DWORD WINAPI reimpl_VoiceSpeech_ThreadProc(LPVOID param) {
             CALL_VOICE_DEQUEUE((void *)(uintptr_t)0x0049E7C0u, (void *)(uintptr_t)0x0049E450u, (void *)(uintptr_t)0x0049E430u);
             G_I32(0x0045B168u) = G_I32(0x004A427Cu);
             G_U32(0x0045B16Cu) = G_U32(0x0045FED8u);
-            G_PTR(0x004A4280u) = G_PTR(0x0049E3BCu);
-            G_PTR(0x0045B170u) = G_PTR(0x0045FEE0u);
+            G_SET_PTR(0x004A4280u, G_PTR(0x0049E3BCu));
+            G_SET_PTR(0x0045B170u, G_PTR(0x0045FEE0u));
             G_U32(0x004A426Cu) = G_U32(0x0049E6A0u);
             ReleaseSemaphore((HANDLE)G_PTR(0x004A4278u), 1, NULL);
 
@@ -869,10 +871,10 @@ static uint32_t __cdecl reimpl_Music_StartThread(uint32_t vol) {
     strcpy(path, (const char *)(uintptr_t)0x0045B348u);
     strcat(path, (const char *)(uintptr_t)0x0045B33Cu);
     void *ff = CALL_FF_INIT(path, 2);
-    G_PTR(0x0045B338u) = ff;
+    G_SET_PTR(0x0045B338u, ff);
     if (!ff) return 0u;
     G_U32(0x0045B334u) = vol;
-    G_PTR(0x004A4258u) = CreateThread(NULL, 10000, reimpl_Music_ThreadProc, NULL, 0, (LPDWORD)(uintptr_t)0x004A4254u);
+    G_SET_PTR(0x004A4258u, CreateThread(NULL, 10000, reimpl_Music_ThreadProc, NULL, 0, (LPDWORD)(uintptr_t)0x004A4254u));
     return 1u;
 }
 AB_WRAP_R1(0x00408F60u, Music_StartThread, uint32_t, uint32_t)
@@ -893,10 +895,10 @@ AB_WRAP_V0(0x00409000u, Music_StopThread)
 static DWORD WINAPI reimpl_Music_ThreadProc(LPVOID param) {
     (void)param;
     fn_sleep_t sleep_fn = get_shimmed_sleep();
-    G_PTR(0x0045B31Cu) = CreateEventA(NULL, FALSE, FALSE, NULL);
-    G_PTR(0x0045B320u) = CreateEventA(NULL, FALSE, FALSE, NULL);
-    G_PTR(0x0045B324u) = CreateEventA(NULL, FALSE, FALSE, NULL);
-    G_PTR(0x0045B328u) = CreateEventA(NULL, FALSE, FALSE, NULL);
+    G_SET_PTR(0x0045B31Cu, CreateEventA(NULL, FALSE, FALSE, NULL));
+    G_SET_PTR(0x0045B320u, CreateEventA(NULL, FALSE, FALSE, NULL));
+    G_SET_PTR(0x0045B324u, CreateEventA(NULL, FALSE, FALSE, NULL));
+    G_SET_PTR(0x0045B328u, CreateEventA(NULL, FALSE, FALSE, NULL));
     CALL_STREAM_INIT((void *)(uintptr_t)0x004A4060u, 4, 0x8000,
                      (const char *)(uintptr_t)0x0045B384u, G_PTR(0x0045B338u));
     char fname[80];
@@ -1011,7 +1013,7 @@ static uint32_t __cdecl reimpl_TGV_OpenAndStartReader(const char *path) {
     G_I32(0x004A50A4u) = fd;
     if (fd == -1) return 0u;
     HANDLE h = CreateThread(NULL, 10000, reimpl_TGV_ReaderThreadProc, NULL, 0, (LPDWORD)(uintptr_t)0x004A50E8u);
-    G_PTR(0x004A50ECu) = h;
+    G_SET_PTR(0x004A50ECu, h);
     return (uint32_t)SetThreadPriority(h, THREAD_PRIORITY_NORMAL);
 }
 AB_WRAP_R1(0x00401070u, TGV_OpenAndStartReader, uint32_t, const char *)
@@ -1080,8 +1082,7 @@ static void __cdecl reimpl_TGV_InitAudioStream(void) {
     G_U8(0x004A5108u)  = (hdr[0x10] == 1) ? 1 : 0;
     G_U32(0x004A507Cu) = (uint32_t)(hdr[0x11] - 1);
 
-    uint8_t wfx[18];
-    memset(wfx, 0, sizeof(wfx));
+    uint8_t *wfx = (uint8_t *)sh_low_calloc(1, 18);
     uint16_t ch = hdr[0x11];
     uint32_t rate = *(const uint32_t *)(hdr + 0x0C);
     uint16_t align = (uint16_t)hdr[0x10] * ch;
@@ -1104,17 +1105,19 @@ static void __cdecl reimpl_TGV_InitAudioStream(void) {
     void *ds = G_PTR(0x0045F294u);
     void *dsb = NULL;
     fn_ds_create_buf_t create_buf = (fn_ds_create_buf_t)COM_VTBL(ds)[0x0C / 4];
-    if (create_buf(ds, dsbd, &dsb, NULL) != 0) {
+    HRESULT hr = create_buf(ds, dsbd, &dsb, NULL);
+    sh_low_free(wfx);
+    if (hr != 0) {
         CALL_CRT_EXIT(0x1003);
         return;
     }
-    G_PTR(0x004A50FCu) = dsb;
+    G_SET_PTR(0x004A50FCu, dsb);
     G_U32(0x004A50C8u) = 0;
     G_U32(0x004A5074u) = 0;
     G_U32(0x004A50F0u) = bps * 4u;
 
     void *prim = reimpl_AudioSFX_SetupPrimaryBuffer(G_PTR(0x0045B610u), rate, ch, (uint32_t)hdr[0x10] << 3);
-    G_PTR(0x0045B610u) = prim;
+    G_SET_PTR(0x0045B610u, prim);
     if (!prim) {
         CALL_CRT_EXIT(0x1004);
         return;
@@ -1130,7 +1133,7 @@ static void __cdecl reimpl_TGV_InitAudioStream(void) {
         if (done != 0) break;
     }
     HANDLE h = CreateThread(NULL, 1000, reimpl_TGV_AudioThreadProc, NULL, 0, (LPDWORD)(uintptr_t)0x004A5110u);
-    G_PTR(0x004A5104u) = h;
+    G_SET_PTR(0x004A5104u, h);
     SetThreadPriority(h, THREAD_PRIORITY_NORMAL);
     reimpl_TGV_StartAudioPlayback();
 }
@@ -1356,7 +1359,7 @@ static void __cdecl reimpl_TGV_StopAudioStream(void) {
         void *dsb = G_PTR(0x004A50FCu);
         fn_com_release_t rel = (fn_com_release_t)COM_VTBL(dsb)[8 / 4];
         rel(dsb);
-        G_PTR(0x0045B610u) = reimpl_AudioSFX_SetupPrimaryBuffer(G_PTR(0x0045B610u), 22050u, 2u, 16u);
+        G_SET_PTR(0x0045B610u, reimpl_AudioSFX_SetupPrimaryBuffer(G_PTR(0x0045B610u), 22050u, 2u, 16u));
     }
 }
 AB_WRAP_V0(0x00401F10u, TGV_StopAudioStream)
@@ -1394,7 +1397,7 @@ static void __cdecl reimpl_TGV_StartAsyncLoad(const char *path) {
     CALL_TGV_INIT_BUF();
     reimpl_TGV_OpenAndStartReader(path);
     HANDLE h = CreateThread(NULL, 1000, reimpl_TGV_PrebufThreadProc, (LPVOID)path, 0, (LPDWORD)(uintptr_t)0x004A4288u);
-    G_PTR(0x004A4284u) = h;
+    G_SET_PTR(0x004A4284u, h);
     SetThreadPriority(h, THREAD_PRIORITY_NORMAL);
 }
 AB_WRAP_V1(0x004076D0u, TGV_StartAsyncLoad, const char *)

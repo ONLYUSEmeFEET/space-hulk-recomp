@@ -12,13 +12,14 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef uint32_t (__cdecl *fn_rand_tracked_t)(int32_t tag);
 typedef void     (__cdecl *fn_void_t)(void);
 typedef void    *(__cdecl *fn_mem_alloc_t)(size_t sz, uint32_t flags);
 typedef int32_t  (__cdecl *fn_load_ccb_t)(const char *name, uint32_t patch_tbl, int32_t a3, uint32_t flags);
-typedef uint32_t (__cdecl *fn_apply_light_t)(uint32_t cel_va, int32_t dist);
+typedef uint32_t (__cdecl *fn_apply_light_t)(void *cel, int32_t dist);
 typedef void    *(__cdecl *fn_ff_load_t)(const char *path, uint32_t *out_sz, uint32_t flags);
 typedef uint32_t (__cdecl *fn_bswap32_t)(uint32_t v);
 typedef int32_t  (__cdecl *fn_raster_cel_t)(uint32_t *cel);
@@ -158,14 +159,14 @@ static uint32_t __cdecl reimpl_Sprites_BuildTranslucencyTable(
     uint8_t *cel, const uint8_t *pal, const int32_t *w1, const int32_t *w2,
     int8_t per_row, int32_t nrows, int8_t inc0, int8_t is16)
 {
-    const uint8_t *plut = *(const uint8_t **)(cel + 0x20);
+    const uint8_t *plut = (const uint8_t *)(uintptr_t)(*(const uint32_t *)(cel + 0x20));
     if (!plut) return 0;
-    uint8_t *tbl = *(uint8_t **)(cel + 0x50);
+    uint8_t *tbl = (uint8_t *)(uintptr_t)(*(const uint32_t *)(cel + 0x50));
     if (!tbl) {
         tbl = (uint8_t *)CALL_MEM_ALLOC((size_t)nrows << (is16 ? 9 : 8), 1u);
         if (!tbl) return 0;
     }
-    *(uint8_t **)(cel + 0x50) = tbl;
+    *(uint32_t *)(cel + 0x50) = (uint32_t)(uintptr_t)tbl;
     *(int32_t *)(cel + 0x4C) = nrows - 1;
     for (int32_t i = 0; i < nrows; ++i) {
         reimpl_Sprites_BuildBlendRow(tbl, pal, plut[i], *w1, *w2, inc0, is16);
@@ -252,23 +253,23 @@ AB_WRAP_R5(0x00417930u, Sprites_FindNearestPaletteColor, uint8_t, const uint8_t 
 static uint32_t __cdecl reimpl_Sprites_LoadPartCCBs(void) {
     if (!CALL_FF_LOAD_CCB((const char *)0x004779D4u, 0x004769A8u, 3, 0x41000000u)) return 1;
     void *pg = reimpl_Sprites_LoadCelFile((const char *)0x004779C0u, 0, 0x41000000u);
-    G_PTR(0x0049D220u) = pg; G_PTR(0x0049D244u) = pg;
+    G_SET_PTR(0x0049D220u, pg); G_SET_PTR(0x0049D244u, pg);
     if (!CALL_FF_LOAD_CCB((const char *)0x004779B8u, 0x00476968u, 3, 0x40800000u)) return 1;
-    G_PTR(0x0049D224u) = reimpl_Sprites_LoadCelFile((const char *)0x004779A4u, 0, 0x40800000u);
+    G_SET_PTR(0x0049D224u, reimpl_Sprites_LoadCelFile((const char *)0x004779A4u, 0, 0x40800000u));
     if (!CALL_FF_LOAD_CCB((const char *)0x0047799Cu, 0x00476A28u, 3, 0x40400000u)) return 1;
-    G_PTR(0x0049D240u) = reimpl_Sprites_LoadCelFile((const char *)0x00477988u, 0, 0x40400000u);
+    G_SET_PTR(0x0049D240u, reimpl_Sprites_LoadCelFile((const char *)0x00477988u, 0, 0x40400000u));
     if (!CALL_FF_LOAD_CCB((const char *)0x00477980u, 0x004769E8u, 3, 0x40200000u)) return 1;
-    G_PTR(0x0049D228u) = reimpl_Sprites_LoadCelFile((const char *)0x0047796Cu, 0, 0x40200000u);
+    G_SET_PTR(0x0049D228u, reimpl_Sprites_LoadCelFile((const char *)0x0047796Cu, 0, 0x40200000u));
     if (!CALL_FF_LOAD_CCB((const char *)0x00477964u, 0x00476A68u, 3, 0x40100000u)) return 1;
-    G_PTR(0x0049D22Cu) = reimpl_Sprites_LoadCelFile((const char *)0x00477950u, 0, 0x40100000u);
+    G_SET_PTR(0x0049D22Cu, reimpl_Sprites_LoadCelFile((const char *)0x00477950u, 0, 0x40100000u));
     if (!CALL_FF_LOAD_CCB((const char *)0x00477948u, 0x00476AC8u, 3, 0x40080000u)) return 1;
-    G_PTR(0x0049D230u) = reimpl_Sprites_LoadCelFile((const char *)0x00477934u, 0, 0x40080000u);
+    G_SET_PTR(0x0049D230u, reimpl_Sprites_LoadCelFile((const char *)0x00477934u, 0, 0x40080000u));
     if (!CALL_FF_LOAD_CCB((const char *)0x0047792Cu, 0x00476B08u, 3, 0x40040000u)) return 1;
-    G_PTR(0x0049D23Cu) = reimpl_Sprites_LoadCelFile((const char *)0x00477918u, 0, 0x40040000u);
+    G_SET_PTR(0x0049D23Cu, reimpl_Sprites_LoadCelFile((const char *)0x00477918u, 0, 0x40040000u));
     if (!CALL_FF_LOAD_CCB((const char *)0x00477910u, 0x00476B48u, 3, 0x40020000u)) return 1;
-    G_PTR(0x0049D238u) = reimpl_Sprites_LoadCelFile((const char *)0x004778FCu, 0, 0x40020000u);
+    G_SET_PTR(0x0049D238u, reimpl_Sprites_LoadCelFile((const char *)0x004778FCu, 0, 0x40020000u));
     if (!CALL_FF_LOAD_CCB((const char *)0x004778F4u, 0x00476B88u, 3, 0x40010000u)) return 1;
-    G_PTR(0x0049D234u) = reimpl_Sprites_LoadCelFile((const char *)0x004778E0u, 0, 0x40010000u);
+    G_SET_PTR(0x0049D234u, reimpl_Sprites_LoadCelFile((const char *)0x004778E0u, 0, 0x40010000u));
 
     if (!CALL_FF_LOAD_CCB((const char *)0x004778D4u, 0x00476548u, 3, 0x60000000u)) return 1;
     if (!CALL_FF_LOAD_CCB((const char *)0x004778CCu, 0x00476728u, 3, 0x48000000u)) return 1;
@@ -283,15 +284,15 @@ static uint32_t __cdecl reimpl_Sprites_LoadPartCCBs(void) {
     if (!CALL_FF_LOAD_CCB((const char *)0x0047787Cu, 0x004766A8u, 3, 0x40000000u)) return 1;
     if (!CALL_FF_LOAD_CCB((const char *)0x00477874u, 0x00477340u, 3, 0x40000000u)) return 1;
 
-    G_PTR(0x0049CAD8u) = reimpl_Sprites_LoadCelFile((const char *)0x0047785Cu, 0, 0x40000000u);
+    G_SET_PTR(0x0049CAD8u, reimpl_Sprites_LoadCelFile((const char *)0x0047785Cu, 0, 0x40000000u));
     if (!G_PTR(0x0049CAD8u)) { CALL_DEBUG_PRINTF(); return 1; }
-    G_PTR(0x0049CD24u) = reimpl_Sprites_LoadCelFile((const char *)0x00477820u, 0, 0x40000000u);
+    G_SET_PTR(0x0049CD24u, reimpl_Sprites_LoadCelFile((const char *)0x00477820u, 0, 0x40000000u));
     if (!G_PTR(0x0049CD24u)) { CALL_DEBUG_PRINTF(); return 1; }
     reimpl_Cel_SetBlendSpecial20((uint8_t *)G_PTR(0x0049CD24u));
-    G_PTR(0x0049CD28u) = reimpl_Sprites_LoadCelFile((const char *)0x004777F4u, 0, 0x40000000u);
+    G_SET_PTR(0x0049CD28u, reimpl_Sprites_LoadCelFile((const char *)0x004777F4u, 0, 0x40000000u));
     if (!G_PTR(0x0049CD28u)) { CALL_DEBUG_PRINTF(); return 1; }
     reimpl_Cel_SetBlendSpecial20((uint8_t *)G_PTR(0x0049CD28u));
-    G_PTR(0x0049CD2Cu) = reimpl_Sprites_LoadCelFile((const char *)0x004777C8u, 0, 0x40000000u);
+    G_SET_PTR(0x0049CD2Cu, reimpl_Sprites_LoadCelFile((const char *)0x004777C8u, 0, 0x40000000u));
     if (!G_PTR(0x0049CD2Cu)) { CALL_DEBUG_PRINTF(); return 1; }
     reimpl_Cel_SetBlendSpecial20((uint8_t *)G_PTR(0x0049CD2Cu));
 
@@ -424,7 +425,7 @@ static void __cdecl reimpl_Construct_Object(
             int32_t sx1 = (int32_t)w_px * sign + sx0;
             if ((sx0 >= 0 && sx0 < 0x140) || (sx1 >= 0 && sx0 < 0) || (sx1 < 0x140 && sx0 >= 0x140)) {
                 G_I32(0x00473520u) += 2;
-                uint32_t saved_plut = CALL_APPLY_LIGHT((uint32_t)(uintptr_t)cel, dist);
+                uint32_t saved_plut = CALL_APPLY_LIGHT(cel, dist);
                 reimpl_DrawCel(cel, 1, 0);
                 cel[8] = saved_plut;
                 G_I32(0x00473520u) -= 2;
@@ -577,7 +578,7 @@ AB_WRAP_R2(0x00432960u, Lbm_DecodeILBM, uint32_t, const uint32_t *, uint32_t *)
  * @va 0x004338E0 @name DrawCel @status VERIFIED_AB
  * ========================================================================= */
 static int32_t __cdecl reimpl_DrawCel(uint32_t *cel, int32_t mode, uint32_t flags) {
-    G_PTR(0x00484030u) = cel;
+    G_SET_PTR(0x00484030u, cel);
     cel[0x0D] |= flags;
     int32_t yoff = G_I32(0x0047C844u);
     if (yoff != 0) {
@@ -633,7 +634,7 @@ static void __cdecl reimpl_Cel_CopyShadeTable8(uint8_t *cel, int32_t lvl) {
     if (lvl < 0) lvl = 0;
     if (lvl > 7) lvl = 7;
     const void *src = (const void *)(uintptr_t)(G_U32(0x0049CA4Cu) + (uint32_t)(0x1C00 - lvl * 0x400));
-    memcpy(*(void **)(cel + 0x20), src, 256);
+    memcpy((void *)(uintptr_t)(*(uint32_t *)(cel + 0x20)), src, 256);
 }
 AB_WRAP_V2(0x00433A20u, Cel_CopyShadeTable8, uint8_t *, int32_t)
 
@@ -709,7 +710,7 @@ AB_WRAP_V2(0x00433B90u, Cel_SetShadeLevel8Biased, uint8_t *, int32_t)
  * @va 0x00433BE0 @name Cel_SetPlutEntry @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Cel_SetPlutEntry(uint8_t *cel, int32_t idx, uint8_t val) {
-    if (idx != -1) (*(uint8_t **)(cel + 0x20))[idx] = val;
+    if (idx != -1) ((uint8_t *)(uintptr_t)(*(uint32_t *)(cel + 0x20)))[idx] = val;
 }
 AB_WRAP_V3(0x00433BE0u, Cel_SetPlutEntry, uint8_t *, int32_t, uint8_t)
 
@@ -735,7 +736,7 @@ AB_WRAP_V0(0x00433C50u, Cel_NoOpStub2)
  * ========================================================================= */
 static void __cdecl reimpl_Cel_SetBlendTranslucent(uint8_t *cel) {
     *(uint32_t *)(cel + 0x4C) = 0xFFu;
-    *(void **)(cel + 0x50) = G_PTR(0x0049CA50u);
+    *(uint32_t *)(cel + 0x50) = G_U32(0x0049CA50u);
     *(uint32_t *)(cel + 0x34) = (*(uint32_t *)(cel + 0x34) & 0xFFFFFFC7u) | 0x20u;
 }
 AB_WRAP_V1(0x00433C60u, Cel_SetBlendTranslucent, uint8_t *)
@@ -745,7 +746,7 @@ AB_WRAP_V1(0x00433C60u, Cel_SetBlendTranslucent, uint8_t *)
  * ========================================================================= */
 static void __cdecl reimpl_Cel_SetBlendSpecial18(uint8_t *cel) {
     *(uint32_t *)(cel + 0x4C) = 0xFFu;
-    *(void **)(cel + 0x50) = G_PTR(0x0049C600u);
+    *(uint32_t *)(cel + 0x50) = G_U32(0x0049C600u);
     *(uint32_t *)(cel + 0x34) = (*(uint32_t *)(cel + 0x34) & 0xFFFFFFC7u) | 0x18u;
 }
 AB_WRAP_V1(0x00433C90u, Cel_SetBlendSpecial18, uint8_t *)
@@ -755,7 +756,7 @@ AB_WRAP_V1(0x00433C90u, Cel_SetBlendSpecial18, uint8_t *)
  * ========================================================================= */
 static void __cdecl reimpl_Cel_SetBlendSpecial20(uint8_t *cel) {
     *(uint32_t *)(cel + 0x4C) = 0xFFu;
-    *(void **)(cel + 0x50) = G_PTR(0x0049C600u);
+    *(uint32_t *)(cel + 0x50) = G_U32(0x0049C600u);
     *(uint32_t *)(cel + 0x34) = (*(uint32_t *)(cel + 0x34) & 0xFFFFFFC7u) | 0x20u;
 }
 AB_WRAP_V1(0x00433CC0u, Cel_SetBlendSpecial20, uint8_t *)

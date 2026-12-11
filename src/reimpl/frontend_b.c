@@ -17,7 +17,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef LSTATUS (__stdcall *fn_reg_qinfo_t)(HKEY, LPSTR, LPDWORD, LPDWORD, LPDWORD, LPDWORD, LPDWORD, LPDWORD, LPDWORD, LPDWORD, LPDWORD, PFILETIME);
 typedef LSTATUS (__stdcall *fn_reg_enum_t)(HKEY, DWORD, LPSTR, LPDWORD, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
@@ -322,7 +323,7 @@ static void __cdecl reimpl_Debrief_AppendAwardIconRow(uint32_t unit_va) {
         int32_t w0 = G_I32(0x0049ECA8u);
         int32_t half_w = (int32_t)((uint32_t)(award_cel[0x0E] + w0 + 8) >> 1);
         CALL_CEL_SETPOS(dst_cel, 0xA0 - half_w, 0);
-        G_PTR(0x0049ECC4u) = award_cel;
+        G_SET_PTR(0x0049ECC4u, award_cel);
         CALL_CEL_SETPAL((uint32_t)(uintptr_t)award_cel, 0x0045FDD0u);
         CALL_CEL_SETPOS(award_cel, (w0 - half_w) + 0xA8, 0);
     }
@@ -515,7 +516,7 @@ static void __cdecl reimpl_Debrief_AddStatRow(
     const uint32_t *cels = (const uint32_t *)(uintptr_t)0x004A3440u;
 
     CALL_FONT_SETBOXPAL(box_va, pal_lbl);
-    int32_t *tail = *(int32_t **)(uintptr_t)box_va;
+    int32_t *tail = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)box_va);
 
     char merged[16];
     if (best != NULL) {
@@ -691,7 +692,7 @@ AB_WRAP_V0(0x00419430u, Save_StoreBestRecords)
 /* @va 0x00419D90 @name Campaign_AllocSlotBoxes @status VERIFIED_AB */
 static void __cdecl reimpl_Campaign_AllocSlotBoxes(void) {
     void *first = CALL_FONT_ALLOC(G_U32(0x004A3434u), 0, 0, 0);
-    G_PTR(0x0049EA50u) = first;
+    G_SET_PTR(0x0049EA50u, first);
     CALL_FONT_RESET();
     uint32_t *slots = (uint32_t *)(uintptr_t)0x0049EA54u;
     uint32_t *end   = (uint32_t *)(uintptr_t)0x0049EA78u;
@@ -849,9 +850,9 @@ static void __cdecl reimpl_Campaign_BuildSlotLabels(void) {
             CALL_FONT_SETSTR(box, 1, (const uint8_t *)(uintptr_t)0x0045FE68u);
             box[1] = 0;
             int32_t *c1 = (int32_t *)(uintptr_t)cels[slot_ids[i]];
-            *(int32_t **)(uintptr_t)(box[0] + 0x54u) = c1;
+            *(uint32_t *)(uintptr_t)(box[0] + 0x54u) = (uint32_t)(uintptr_t)c1;
             CALL_CEL_SETPOS(c1, 0x14, 0);
-            int32_t *c2 = *(int32_t **)(uintptr_t)(0x004A3494u + (uint32_t)slot_mis[i] * 4u);
+            int32_t *c2 = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x004A3494u + (uint32_t)slot_mis[i] * 4u));
             c1[0x15] = (int32_t)(uintptr_t)c2;
             CALL_CEL_SETPOS(c2, 300 - c2[0x0E], 0);
             c2[0x15] = 0;

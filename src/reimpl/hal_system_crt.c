@@ -6,6 +6,7 @@
  * execute with zero guest .text. Verified against HULKW95.EXE via -VerifyAB.
  */
 #include "host/ab_verify.h"
+#include "host/low_alloc.h"
 #include "host/shims.h"
 
 #include <windows.h>
@@ -17,7 +18,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef HANDLE  (__stdcall *fn_create_file_a_t)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 typedef BOOL    (__stdcall *fn_qpc_t)(LARGE_INTEGER *);
@@ -303,7 +305,7 @@ AB_WRAP_R3(0x00405470u, HalSys_RegWriteBinary, int32_t, const BYTE *, LPCSTR, DW
 static DWORD WINAPI reimpl_Mission_PreloadThreadProc(LPVOID param) {
     (void)param;
     HANDLE ev = CreateEventA(NULL, FALSE, FALSE, NULL);
-    G_PTR(0x004A3E0Cu) = ev;
+    G_SET_PTR(0x004A3E0Cu, ev);
     for (;;) {
         WaitForSingleObject(ev, INFINITE);
         uint32_t midx = G_U32(0x004A3E08u);
@@ -330,7 +332,7 @@ static int32_t __cdecl reimpl_Mission_StartPreloadThread(void) {
     G_U32(0x004A3E00u) = 0;
     HANDLE h = CreateThread(NULL, 10000, reimpl_Mission_PreloadThreadProc, NULL, 0,
                             (LPDWORD)(uintptr_t)0x004A3E10u);
-    G_PTR(0x004A3E04u) = h;
+    G_SET_PTR(0x004A3E04u, h);
     SetThreadPriority(h, THREAD_PRIORITY_LOWEST);
     return 0;
 }
@@ -403,7 +405,7 @@ AB_WRAP_V0(0x00419880u, Hal_PumpMessages)
 
 /* @phase P3 @va 0x004299E0 Hal_MemAllocTracked */
 static void * __cdecl reimpl_Hal_MemAllocTracked(size_t size, uint32_t flags) {
-    void *p = malloc(size ? size : 1u);
+    void *p = sh_low_malloc(size ? size : 1u);
     if (!p) return NULL;
 
     uint32_t bucket = flags & 0xC0000000u;
@@ -432,7 +434,7 @@ static void * __cdecl reimpl_Hal_MemAllocTracked(size_t size, uint32_t flags) {
         top[0] = (uint32_t)(uintptr_t)p;
         top[1] = (uint32_t)size;
         top[2] = flags;
-        G_PTR(0x0049C4ECu) = top + 3;
+        G_SET_PTR(0x0049C4ECu, top + 3);
     }
     return p;
 }
@@ -441,7 +443,7 @@ AB_WRAP_R2(0x004299E0u, Hal_MemAllocTracked, void *, size_t, uint32_t)
 /* @phase P3 @va 0x00429B00 Hal_MemFreeTracked */
 static void __cdecl reimpl_Hal_MemFreeTracked(void *p) {
     uint32_t p_va = (uint32_t)(uintptr_t)p;
-    free(p);
+    sh_low_free(p);
     uint32_t *base = (uint32_t *)G_PTR(0x0049C0B0u);
     uint32_t *top  = (uint32_t *)G_PTR(0x0049C4ECu);
     if (!base || !top) return;
@@ -451,10 +453,10 @@ static void __cdecl reimpl_Hal_MemFreeTracked(void *p) {
         cur -= 3;
         if (cur[0] == p_va) {
             if (cur + 3 == top) {
-                G_PTR(0x0049C4ECu) = cur;
+                G_SET_PTR(0x0049C4ECu, cur);
                 while (cur - 3 >= base && cur[-3] == 0) {
                     cur -= 3;
-                    G_PTR(0x0049C4ECu) = cur;
+                    G_SET_PTR(0x0049C4ECu, cur);
                     G_U32(0x0049C60Cu) -= 1u;
                 }
             } else {
@@ -512,7 +514,7 @@ static void __cdecl reimpl_CheatMenu_SetRowLabel(
     *(uint32_t *)(uintptr_t)(box_va + 4u) = 0;
     const uint32_t *cels = (const uint32_t *)(uintptr_t)0x004A3440u;
     int32_t *c1 = (int32_t *)(uintptr_t)cels[cel_lbl];
-    *(int32_t **)(uintptr_t)(*(const uint32_t *)(uintptr_t)box_va + 0x54u) = c1;
+    *(uint32_t *)(uintptr_t)(*(const uint32_t *)(uintptr_t)box_va + 0x54u) = (uint32_t)(uintptr_t)c1;
     CALL_CEL_SETPOS(c1, 0x14, 0);
     int32_t *c2 = (int32_t *)(uintptr_t)cels[cel_val];
     c1[0x15] = (int32_t)(uintptr_t)c2;

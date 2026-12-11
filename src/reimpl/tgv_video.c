@@ -14,7 +14,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void    (__stdcall *fn_sleep_t)(DWORD ms);
 typedef void    (__cdecl *fn_void_t)(void);
@@ -30,7 +31,7 @@ typedef void    (__cdecl *fn_ptr_t)(void *p);
 typedef void    (__cdecl *fn_i32_t)(int32_t a);
 typedef void    (__cdecl *fn_i32_i32_t)(int32_t a, int32_t b);
 typedef uint32_t (__cdecl *fn_decomp_t)(const char *src, uint8_t *dst);
-typedef void   *(__cdecl *fn_load_alloc_t)(const char *path, size_t *out_sz, uint32_t flags);
+typedef void   *(__cdecl *fn_load_alloc_t)(const char *path, uint32_t *out_sz, uint32_t flags);
 
 #define CALL_NET_SYNC_RESET ((fn_void_t)SH_FN(0x00419D80u))
 #define CALL_MEM_ALLOC      ((fn_mem_alloc_t)SH_FN(0x004299E0u))
@@ -76,14 +77,14 @@ static void      __cdecl reimpl_TGV_Rewind(uint32_t *player);
 /* @va 0x00401000 @name TGV_InitStreamBuffer @status VERIFIED_AB */
 static void __cdecl reimpl_TGV_InitStreamBuffer(void) {
     uint8_t *buf = (uint8_t *)CALL_MEM_ALLOC(0x59000u, 0x80000000u);
-    G_PTR(0x004A50A8u) = buf;
+    G_SET_PTR(0x004A50A8u, buf);
     if (buf == NULL) {
         CALL_NET_SYNC_RESET();
     }
-    G_PTR(0x004A5118u) = buf + 0x40000;
-    G_PTR(0x004A50B8u) = buf;
-    G_PTR(0x004A50B0u) = buf;
-    G_PTR(0x004A50E4u) = buf;
+    G_SET_PTR(0x004A5118u, buf + 0x40000);
+    G_SET_PTR(0x004A50B8u, buf);
+    G_SET_PTR(0x004A50B0u, buf);
+    G_SET_PTR(0x004A50E4u, buf);
     G_U32(0x004A508Cu) = 0;
     G_U32(0x004A50BCu) = 0;
     G_U32(0x004A5088u) = 0;
@@ -187,7 +188,7 @@ static uint32_t * __cdecl reimpl_TGV_GetNextVideoChunk(void) {
             if (cur[3] == 'T') return (uint32_t *)cur;
             cur += *(const int32_t *)(cur + 4);
             if (cur >= end) cur -= 0x40000;
-            G_PTR(0x004A50B0u) = cur;
+            G_SET_PTR(0x004A50B0u, cur);
         } else {
             if (G_U8(0x004A5114u) != 0) return (uint32_t *)(uintptr_t)0xFFFFFFFFu;
             tgv_sleep(3);
@@ -226,13 +227,13 @@ static char * __cdecl reimpl_TGV_GetNextAudioChunk(void) {
                 if (cur[3] != 'd' && cur[3] != 'h') {
                     return (char *)(uintptr_t)0xFFFFFFFFu;
                 }
-                G_PTR(0x004A5080u) = cur + 8;
+                G_SET_PTR(0x004A5080u, cur + 8);
                 G_I32(0x004A510Cu) = *(const int32_t *)(cur + 4) - 8;
                 return (char *)cur;
             }
             cur += *(const int32_t *)(cur + 4);
             if (cur >= end) cur -= 0x40000;
-            G_PTR(0x004A50E4u) = cur;
+            G_SET_PTR(0x004A50E4u, cur);
         } else {
             if (G_U8(0x004A5114u) != 0) return (char *)(uintptr_t)0xFFFFFFFFu;
             tgv_sleep(3);
@@ -248,9 +249,9 @@ static void __cdecl reimpl_TGV_AdvanceVideoCursor(void) {
     if (cur >= (uint8_t *)G_PTR(0x004A5118u)) {
         cur -= 0x40000;
     }
-    G_PTR(0x004A50B0u) = cur;
+    G_SET_PTR(0x004A50B0u, cur);
     if (G_U8(0x004A428Cu) == 0) {
-        G_PTR(0x004A50E4u) = cur;
+        G_SET_PTR(0x004A50E4u, cur);
     }
 }
 AB_WRAP_V0(0x00401E50u, TGV_AdvanceVideoCursor)
@@ -262,7 +263,7 @@ static void __cdecl reimpl_TGV_AdvanceAudioCursor(void) {
     if (cur >= (uint8_t *)G_PTR(0x004A5118u)) {
         cur -= 0x40000;
     }
-    G_PTR(0x004A50E4u) = cur;
+    G_SET_PTR(0x004A50E4u, cur);
 }
 AB_WRAP_V0(0x00401E90u, TGV_AdvanceAudioCursor)
 
@@ -284,7 +285,7 @@ AB_WRAP_R0(0x004079A0u, TGV_CheckSkipInput, uint8_t)
 /* @va 0x004079F0 @name TGV_InitDecoderContext @status VERIFIED_AB */
 static uint8_t __cdecl reimpl_TGV_InitDecoderContext(void) {
     uint32_t *ctx = (uint32_t *)(uintptr_t)0x004A42A0u;
-    G_PTR(0x004A45E4u) = ctx;
+    G_SET_PTR(0x004A45E4u, ctx);
     memset(ctx, 0, 0xD1u * 4u);
     ctx[10] = G_U32(0x004A23F8u);
     ctx[11] = G_U32(0x004A23FCu);
@@ -650,9 +651,9 @@ static void __cdecl reimpl_TGV_DestroyDecoder(uint32_t *ctx) {
 AB_WRAP_V1(0x00414590u, TGV_DestroyDecoder, uint32_t *)
 
 /* @va 0x00417300 @name TGV_LoadFile @status VERIFIED_AB */
-static int8_t __cdecl reimpl_TGV_LoadFile(const char *name, void **out_buf) {
+static int8_t __cdecl reimpl_TGV_LoadFile(const char *name, uint32_t *out_buf) {
     char path[64];
-    size_t sz = 0;
+    uint32_t sz = 0;
     if (G_U8(0x004A309Eu) == 0) {
         memcpy(path, (const void *)(uintptr_t)0x0045B2F8u, 18);
     } else {
@@ -661,10 +662,10 @@ static int8_t __cdecl reimpl_TGV_LoadFile(const char *name, void **out_buf) {
     strcat(path, name);
     strcat(path, (const char *)(uintptr_t)0x0045B2F0u);
     void *buf = CALL_LOAD_ALLOC(path, &sz, 0x80000000u);
-    *out_buf = buf;
+    *out_buf = (uint32_t)(uintptr_t)buf;
     return (int8_t)(buf != NULL ? 1 : 0);
 }
-AB_WRAP_R2(0x00417300u, TGV_LoadFile, int8_t, const char *, void **)
+AB_WRAP_R2(0x00417300u, TGV_LoadFile, int8_t, const char *, uint32_t *)
 
 /* @va 0x004173F0 @name TGV_InitPlayer @status VERIFIED_AB */
 static uint8_t __cdecl reimpl_TGV_InitPlayer(uint32_t *player) {

@@ -6,6 +6,7 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#include "host/low_alloc.h"
 #include "host/shims.h"
 
 #include <windows.h>
@@ -16,7 +17,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef HANDLE  (__stdcall *fn_create_file_a_t)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 typedef void   *(__cdecl *fn_bsearch_t)(const void *key, const void *base, size_t num, size_t width, const void *cmp);
@@ -51,7 +53,7 @@ static int32_t  __cdecl reimpl_FastFile_DecompressRefPack(const uint8_t *src, ui
 static const char *__cdecl reimpl_FastFile_SkipCopyrightHeader(const char *src);
 static uint32_t __cdecl reimpl_FastFile_ReadBE32(const uint8_t *p);
 static uint32_t __cdecl reimpl_FastFile_ReadLE32(const uint32_t *p);
-static void    *__cdecl reimpl_FastFile_LoadFileAlloc(const char *path, size_t *out_size, uint32_t flags);
+static void    *__cdecl reimpl_FastFile_LoadFileAlloc(const char *path, uint32_t *out_size, uint32_t flags);
 static uint32_t __cdecl reimpl_FastFile_LoadFileIntoBuffer(const char *path, uint32_t *out_size, char *buf, uint32_t max_size);
 static void     __cdecl reimpl_Lzh_StartHuff(void);
 static void     __cdecl reimpl_Lzh_Reconst(void);
@@ -92,7 +94,7 @@ static uint32_t * __cdecl reimpl_FastFile_Init(const char *path, int32_t max_han
         return NULL;
     }
 
-    uint32_t *ff = (uint32_t *)LocalAlloc(0x40u, (SIZE_T)(max_handles * 0x10 + count * 0x11 + 0x18));
+    uint32_t *ff = (uint32_t *)sh_low_calloc(1, (size_t)(max_handles * 0x10 + count * 0x11 + 0x18));
     if (ff == NULL) {
         CloseHandle(h);
         return NULL;
@@ -124,7 +126,7 @@ static void __cdecl reimpl_FastFile_Fini(uint32_t *ff) {
             CloseHandle((HANDLE)(uintptr_t)ff[0]);
             ff[0] = 0;
         }
-        LocalFree(ff);
+        sh_low_free(ff);
     }
 }
 AB_WRAP_V1(0x00402160u, FastFile_Fini, uint32_t *)
@@ -571,11 +573,11 @@ static int32_t __cdecl reimpl_FastFile_DecompressBTree(const uint8_t *src, uint8
     uint8_t left_tbl[256];
     uint8_t flag_tbl[256];
 
-    G_PTR(0x004836C0u) = (void *)(uintptr_t)src;
-    G_PTR(0x004836BCu) = dst;
-    G_PTR(0x004836B0u) = flag_tbl;
-    G_PTR(0x004836B8u) = left_tbl;
-    G_PTR(0x004836B4u) = right_tbl;
+    G_SET_PTR(0x004836C0u, (void *)(uintptr_t)src);
+    G_SET_PTR(0x004836BCu, dst);
+    G_SET_PTR(0x004836B0u, flag_tbl);
+    G_SET_PTR(0x004836B8u, left_tbl);
+    G_SET_PTR(0x004836B4u, right_tbl);
 
     if (src == NULL) return 0;
 
@@ -598,25 +600,25 @@ static int32_t __cdecl reimpl_FastFile_DecompressBTree(const uint8_t *src, uint8
         nodes--;
     }
 
-    G_PTR(0x004836C0u) = (void *)(uintptr_t)p;
+    G_SET_PTR(0x004836C0u, (void *)(uintptr_t)p);
     for (;;) {
         const uint8_t *cur = (const uint8_t *)G_PTR(0x004836C0u);
         uint8_t b = *cur++;
-        G_PTR(0x004836C0u) = (void *)(uintptr_t)cur;
+        G_SET_PTR(0x004836C0u, (void *)(uintptr_t)cur);
         if (flag_tbl[b] == 0) {
             uint8_t *out = (uint8_t *)G_PTR(0x004836BCu);
             *out++ = b;
-            G_PTR(0x004836BCu) = out;
+            G_SET_PTR(0x004836BCu, out);
         } else if ((int8_t)flag_tbl[b] < 0) {
             reimpl_FastFile_BTreeEmitByte(left_tbl[b]);
             reimpl_FastFile_BTreeEmitByte(right_tbl[b]);
         } else {
             uint8_t lit = *cur++;
-            G_PTR(0x004836C0u) = (void *)(uintptr_t)cur;
+            G_SET_PTR(0x004836C0u, (void *)(uintptr_t)cur);
             if (lit == 0) break;
             uint8_t *out = (uint8_t *)G_PTR(0x004836BCu);
             *out++ = lit;
-            G_PTR(0x004836BCu) = out;
+            G_SET_PTR(0x004836BCu, out);
         }
     }
     return unpacked;
@@ -634,7 +636,7 @@ static void __cdecl reimpl_FastFile_BTreeEmitByte(uint8_t sym) {
     }
     uint8_t *out = (uint8_t *)G_PTR(0x004836BCu);
     *out++ = sym;
-    G_PTR(0x004836BCu) = out;
+    G_SET_PTR(0x004836BCu, out);
 }
 AB_WRAP_V1(0x004064F0u, FastFile_BTreeEmitByte, uint8_t)
 
@@ -779,8 +781,8 @@ static int32_t __cdecl reimpl_FastFile_LoadCCBFile(const char *name, uint32_t *o
     strcat(path, name);
     strcat(path, (const char *)(uintptr_t)0x0045DD88u);
 
-    uint32_t *buf = (uint32_t *)reimpl_FastFile_LoadFileAlloc(path, (size_t *)(uintptr_t)0x004A2730u, flags);
-    G_PTR(0x004A272Cu) = buf;
+    uint32_t *buf = (uint32_t *)reimpl_FastFile_LoadFileAlloc(path, (uint32_t *)(uintptr_t)0x004A2730u, flags);
+    G_SET_PTR(0x004A272Cu, buf);
     if (buf == NULL) return 0;
 
     uint32_t *cur = buf;
@@ -797,11 +799,11 @@ static int32_t __cdecl reimpl_FastFile_LoadCCBFile(const char *name, uint32_t *o
             has_plut = 0;
             has_pdat = 0;
             count++;
-            *(uint32_t **)(uintptr_t)(*slot) = cur + 2;
+            *(uint32_t *)(uintptr_t)(*slot) = (uint32_t)(uintptr_t)(cur + 2);
         } else if (tag == 0x54414450u) { /* "PDAT" */
             if (has_pdat != 0) return 0;
             has_pdat = 1;
-            uint8_t *cel = *(uint8_t **)(uintptr_t)(*slot);
+            uint8_t *cel = (uint8_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(*slot));
             uint32_t pdat_va = (uint32_t)(uintptr_t)(cur + 2);
             int32_t stride = *(const int32_t *)(cel + 0x38);
             int32_t height = *(const int32_t *)(cel + 0x44);
@@ -812,7 +814,7 @@ static int32_t __cdecl reimpl_FastFile_LoadCCBFile(const char *name, uint32_t *o
         } else if (tag == 0x54554C50u) { /* "PLUT" */
             if (has_plut != 0) return 0;
             has_plut = 1;
-            uint8_t *cel = *(uint8_t **)(uintptr_t)(*slot);
+            uint8_t *cel = (uint8_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(*slot));
             *(uint32_t *)(cel + 0x20) = (uint32_t)(uintptr_t)(cur + 2);
         }
         uint32_t chunk_sz = CALL_BSWAP32(cur[1]);
@@ -824,8 +826,8 @@ AB_WRAP_R4(0x00416D70u, FastFile_LoadCCBFile, int32_t, const char *, uint32_t *,
 
 /* @va 0x00416F30 @name FastFile_LoadChunkedFileBE @status VERIFIED_AB */
 static uint8_t __cdecl reimpl_FastFile_LoadChunkedFileBE(const char *path, uint32_t *out_ptrs, uint32_t expect_tag, uint32_t flags) {
-    uint8_t *buf = (uint8_t *)reimpl_FastFile_LoadFileAlloc(path, (size_t *)(uintptr_t)0x004A2730u, flags);
-    G_PTR(0x004A272Cu) = buf;
+    uint8_t *buf = (uint8_t *)reimpl_FastFile_LoadFileAlloc(path, (uint32_t *)(uintptr_t)0x004A2730u, flags);
+    G_SET_PTR(0x004A272Cu, buf);
     if (buf == NULL) return 3;
 
     uint8_t *end = buf + G_U32(0x004A2730u);
@@ -849,17 +851,17 @@ static uint8_t __cdecl reimpl_FastFile_LoadChunkedFileLE(const char *path, uint3
         char *scratch = (char *)CALL_GET_SCRATCH(G_U32(0x0045F288u));
         buf = (uint8_t *)(uintptr_t)reimpl_FastFile_LoadFileIntoBuffer(
             path, (uint32_t *)(uintptr_t)0x004A2730u, scratch, 0x12C00u);
-        G_PTR(0x004A272Cu) = buf;
+        G_SET_PTR(0x004A272Cu, buf);
         if (G_I32(0x004A2730u) < 0) return 3;
     } else {
-        buf = (uint8_t *)reimpl_FastFile_LoadFileAlloc(path, (size_t *)(uintptr_t)0x004A2730u, flags);
-        G_PTR(0x004A272Cu) = buf;
+        buf = (uint8_t *)reimpl_FastFile_LoadFileAlloc(path, (uint32_t *)(uintptr_t)0x004A2730u, flags);
+        G_SET_PTR(0x004A272Cu, buf);
         if (buf == NULL) return 3;
     }
 
     uint8_t *end = buf + G_U32(0x004A2730u);
     uint8_t *cur = buf;
-    G_PTR(0x004A272Cu) = buf;
+    G_SET_PTR(0x004A272Cu, buf);
     while (cur < end) {
         if (reimpl_FastFile_ReadBE32(cur) == expect_tag) {
             *out_ptrs++ = (uint32_t)(uintptr_t)cur;
@@ -900,7 +902,7 @@ static uint8_t __cdecl reimpl_FastFile_FindIffChunk(int32_t fd, const char *targ
 AB_WRAP_R2(0x004289E0u, FastFile_FindIffChunk, uint8_t, int32_t, const char *)
 
 /* @va 0x00429780 @name FastFile_LoadFileAlloc @status VERIFIED_AB */
-static void * __cdecl reimpl_FastFile_LoadFileAlloc(const char *path, size_t *out_size, uint32_t flags) {
+static void * __cdecl reimpl_FastFile_LoadFileAlloc(const char *path, uint32_t *out_size, uint32_t flags) {
     int32_t fd = CALL_CRT_OPEN(path, 0x8000, 0);
     if (fd == -1) return NULL;
 
@@ -913,15 +915,15 @@ static void * __cdecl reimpl_FastFile_LoadFileAlloc(const char *path, size_t *ou
 
     CALL_CRT_LSEEK(fd, 0, 0);
     int32_t nread = CALL_CRT_READ(fd, buf, (uint32_t)fsz);
-    *out_size = (size_t)nread;
+    *out_size = (uint32_t)nread;
     CALL_CRT_CLOSE(fd);
-    if (*out_size != (size_t)fsz) {
+    if (*out_size != (uint32_t)fsz) {
         CALL_MEM_FREE(buf);
         return NULL;
     }
     return buf;
 }
-AB_WRAP_R3(0x00429780u, FastFile_LoadFileAlloc, void *, const char *, size_t *, uint32_t)
+AB_WRAP_R3(0x00429780u, FastFile_LoadFileAlloc, void *, const char *, uint32_t *, uint32_t)
 
 /* @va 0x00429820 @name FastFile_LoadFileIntoBuffer @status VERIFIED_AB */
 static uint32_t __cdecl reimpl_FastFile_LoadFileIntoBuffer(const char *path, uint32_t *out_size, char *buf, uint32_t max_size) {
@@ -945,7 +947,7 @@ AB_WRAP_R4(0x00429820u, FastFile_LoadFileIntoBuffer, uint32_t, const char *, uin
 /* @va 0x004328B0 @name Lbm_LoadArtFile @status VERIFIED_AB */
 static void * __cdecl reimpl_Lbm_LoadArtFile(const char *name) {
     char path[84];
-    size_t sz = 0;
+    uint32_t sz = 0;
     memcpy(path, (const void *)(uintptr_t)0x0047A968u, 14);
     strcat(path, name);
     strcat(path, (const char *)(uintptr_t)0x0047A960u);

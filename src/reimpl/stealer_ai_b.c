@@ -13,7 +13,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void     (__cdecl *fn_st_ptr_t)(uint32_t *st);
 typedef void     (__cdecl *fn_corpse_spawn_t)(uint32_t *ent, int8_t kind);
@@ -154,7 +155,7 @@ AB_WRAP_V1(0x00412310u, Stealer_TickDeathSequence, uint32_t *)
  * ========================================================================= */
 static void __cdecl reimpl_Stealer_FindNearestTerminator(uint32_t st_va) {
     G_I32(0x004A2D68u) = 0x27100000;
-    G_PTR(0x004A2D64u) = NULL;
+    G_SET_PTR(0x004A2D64u, NULL);
     int32_t sx = *(int32_t *)(uintptr_t)(st_va + 4u);
     int32_t sy = *(int32_t *)(uintptr_t)(st_va + 8u);
     uint32_t *t = (uint32_t *)(uintptr_t)0x00472008u;
@@ -177,7 +178,7 @@ static void __cdecl reimpl_Stealer_FindNearestTerminator(uint32_t st_va) {
                 cmp_dist = dist;
             }
             if (cmp_dist < G_I32(0x004A2D68u)) {
-                G_PTR(0x004A2D64u) = t;
+                G_SET_PTR(0x004A2D64u, t);
                 G_I32(0x004A2D68u) = dist;
             }
         }
@@ -487,7 +488,7 @@ static void __cdecl reimpl_Stealer_UpdateScannerAndProximityVoice(void) {
         (*(uint8_t *)(uintptr_t)(closest + 0x2Eu) & 0x18u) == 0) {
         uint32_t evt_idx = 0;
         uint32_t player = G_U32(0x0047A9A4u);
-        uint32_t los = CALL_CHECK_LOS(*(uint32_t **)(uintptr_t)(player + 0x0Cu),
+        uint32_t los = CALL_CHECK_LOS((uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(player + 0x0Cu)),
                                       *(int32_t *)(uintptr_t)(player + 4u) >> 16,
                                       *(int32_t *)(uintptr_t)(player + 8u) >> 16,
                                       *(int32_t *)(uintptr_t)(closest + 4u) >> 16,

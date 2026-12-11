@@ -13,7 +13,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void      (__cdecl *fn_void_t)(void);
 typedef int32_t   (__cdecl *fn_lock_t)(uint32_t surf, uint32_t desc);
@@ -218,7 +219,7 @@ AB_WRAP_V0(0x00433E80u, Scanner_InitMissionState)
 /* @va 0x00434790 @name Scanner_InitAssets @status VERIFIED_AB */
 static uint32_t __cdecl reimpl_Scanner_InitAssets(void) {
     uint32_t *buf = (uint32_t *)CALL_MEM_ALLOC(0xA80u, 0xC0000000u);
-    G_PTR(0x00483E68u) = buf;
+    G_SET_PTR(0x00483E68u, buf);
     if (!buf) { CALL_DEBUG_PRINTF(); return 0xFFFFFFFFu; }
     CALL_GEN_TILES(G_I32(0x0047AF7Cu), buf);
     CALL_BUILD_TILE_PTRS();
@@ -496,7 +497,7 @@ static void __cdecl reimpl_Scanner_DrawMapTilesAndOverlays(uint32_t cam_x, uint3
                 if (diff == 1u) {
                     if (fow == 0) {
                         cel[8] = 0x0045DF14u; cel[0x0D] = 0;
-                        cel[9] = *(const uint32_t *)(0x00483F10u + ((tv & 0xF3FFFFFFu) >> 26));
+                        cel[9] = *(const uint32_t *)(uintptr_t)(0x00483F10u + ((tv & 0xF3FFFFFFu) >> 26));
                         cel[0] = sx;
                         int mode = 2;
                         if (y_carry || (((sx & 0xFFFFu) + (G_U32(0x0047AF9Cu) & 0xFFFFu)) & 0x10000u) != 0) {
@@ -509,7 +510,7 @@ static void __cdecl reimpl_Scanner_DrawMapTilesAndOverlays(uint32_t cam_x, uint3
                 } else if (diff > 0xFFFFFu && diff < 0x100002u) {
                     if (((mask & tv) & 1u) == 0 && fow == 0) {
                         cel[8] = 0x0045DF14u; cel[0x0D] = 0;
-                        cel[9] = *(const uint32_t *)(0x00483F10u + ((tv & 0xF3FFFFFFu) >> 26));
+                        cel[9] = *(const uint32_t *)(uintptr_t)(0x00483F10u + ((tv & 0xF3FFFFFFu) >> 26));
                         cel[0] = sx;
                         int mode = 2;
                         if (y_carry || (((sx & 0xFFFFu) + (G_U32(0x0047AF9Cu) & 0xFFFFu)) & 0x10000u) != 0) {
@@ -522,7 +523,7 @@ static void __cdecl reimpl_Scanner_DrawMapTilesAndOverlays(uint32_t cam_x, uint3
                     uint32_t mv = tp[0xEA6];
                     if ((mv & 0xF0000000u) != 0) {
                         cel[8] = G_U32(0x00483F88u); cel[0x0D] = 8u;
-                        cel[9] = *(const uint32_t *)(0x00483F10u + ((mv & 0xF3FFFFFFu) >> 26));
+                        cel[9] = *(const uint32_t *)(uintptr_t)(0x00483F10u + ((mv & 0xF3FFFFFFu) >> 26));
                         cel[0] = sx;
                         int mode = 2;
                         if (y_carry || (((sx & 0xFFFFu) + (G_U32(0x0047AF9Cu) & 0xFFFFu)) & 0x10000u) != 0) {
@@ -633,7 +634,7 @@ static void __cdecl reimpl_Scanner_DrawBriefingTilesAndOverlays(uint32_t cam_x, 
                 if (diff == 1u) {
                     if (fow == 0) {
                         cel[8] = 0x0045DF14u; cel[0x0D] = 0;
-                        cel[9] = *(const uint32_t *)(0x00483F10u + ((tv & 0xF3FFFFFFu) >> 26));
+                        cel[9] = *(const uint32_t *)(uintptr_t)(0x00483F10u + ((tv & 0xF3FFFFFFu) >> 26));
                         cel[0] = sx;
                         int mode = 2;
                         if (y_carry || (((sx & 0xFFFFu) + (G_U32(0x0047AF9Cu) & 0xFFFFu)) & 0x10000u) != 0) {
@@ -647,7 +648,7 @@ static void __cdecl reimpl_Scanner_DrawBriefingTilesAndOverlays(uint32_t cam_x, 
                     uint32_t mv = tp[0xEA6];
                     if ((mv & 0xF0000000u) != 0) {
                         cel[8] = G_U32(0x00483F88u); cel[0x0D] = 8u;
-                        cel[9] = *(const uint32_t *)(0x00483F10u + ((mv & 0xF3FFFFFFu) >> 26));
+                        cel[9] = *(const uint32_t *)(uintptr_t)(0x00483F10u + ((mv & 0xF3FFFFFFu) >> 26));
                         cel[0] = sx;
                         int mode = 2;
                         if (y_carry || (((sx & 0xFFFFu) + (G_U32(0x0047AF9Cu) & 0xFFFFu)) & 0x10000u) != 0) {
@@ -659,7 +660,7 @@ static void __cdecl reimpl_Scanner_DrawBriefingTilesAndOverlays(uint32_t cam_x, 
                     }
                     if (((mask & tv) & 1u) == 0 && fow == 0) {
                         cel[8] = 0x0045DF14u; cel[0x0D] = 0;
-                        cel[9] = *(const uint32_t *)(0x00483F10u + ((tv & 0xF3FFFFFFu) >> 26));
+                        cel[9] = *(const uint32_t *)(uintptr_t)(0x00483F10u + ((tv & 0xF3FFFFFFu) >> 26));
                         cel[0] = sx;
                         int mode = 2;
                         if (y_carry || (((sx & 0xFFFFu) + (G_U32(0x0047AF9Cu) & 0xFFFFu)) & 0x10000u) != 0) {

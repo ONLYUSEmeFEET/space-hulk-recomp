@@ -42,4 +42,11 @@ Ship an **accurate** Windows 11 port of *Space Hulk: Vengeance of the Blood Ange
 - **P2 (Replace & verify):** complete (tag `phase2-reimpl-complete`).
   - All **642 / 642 `LIFT_1TO1` functions** (214,860 / 214,860 bytes, 100.00%) replaced in C11 under `src/reimpl/` across 29 modules (11 batches), tracked in `docs/REIMPL_STATUS.md`.
   - Verified with `tools/build.ps1 -VerifyOracle -VerifyAB`: 0 compiler warnings, 0 A/B mismatches across `cmp01_500.shrec`, `tut1_500.shrec`, and `tut3_500.shrec` (1,500/1,500 frames bit-exact on both `sim_hash` and `fb_hash`).
-- **Next (P3):** drop the guest EXE runtime dependency (standalone i686, then x64 with 32-bit canonical offsets).
+- **P3 (Standalone native):** complete (tag `phase3-standalone-complete`).
+  - Replaced all remaining 187 non-`LIFT_1TO1` HAL/CRT/Audio/Netplay/Entry functions in C11 (`hal_system_crt.c`, `hal_ddraw_input.c`, `hal_audio_media.c`, `hal_netplay_entry.c`), bringing total registered reimpl coverage to **829 functions** with 0 missing `.text` VAs.
+  - Added O(1) `SH_FN(va)` dispatch table (`sh_fn_from_va`), data-only PE loader (`pe_load_data_only`, leaving guest `.text` `0x00401000` unmapped/`PAGE_NOACCESS`), and 256 MB low-4GB arena allocator (`src/host/low_alloc.c`) for native x64.
+  - Verified all three binaries with 0 compiler warnings:
+    - `build/hulkhost.exe` (i686 A/B host): retail manifest 331/331 OK, 6/6 determinism runs PASS, 829 functions / 0 A/B mismatches / 1,500/1,500 bit-exact frames.
+    - `build/hulk_standalone.exe` (i686 standalone, zero guest `.text`, native DEP): 1,500/1,500 bit-exact frames across `cmp01_500`, `tut1_500`, and `tut3_500`.
+    - `build/x64/hulk_x64.exe` (native 64-bit PE32+, zero guest `.text`, native DEP): 1,500/1,500 bit-exact frames across `cmp01_500`, `tut1_500`, and `tut3_500`.
+- **Next (P4):** opt-in modernization (widescreen/high-res, 60 fps interpolated presentation, modern controls, audio sliders) while keeping the Authentic preset permanently bit-exact against `.shrec`.

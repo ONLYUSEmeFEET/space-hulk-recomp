@@ -12,7 +12,8 @@
 #define G_I8(va)   (*(volatile int8_t   *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void      (__cdecl *fn_void_t)(void);
 typedef uint32_t  (__cdecl *fn_u32_v_t)(void);
@@ -122,8 +123,8 @@ AB_WRAP_R0(0x00402470u, Tact_Init, uint32_t)
 static void __cdecl reimpl_Tact_OpenScreen(void) {
     G_I32(0x004A5058u) = G_I32(0x0047A98Cu);
     void *cur = G_PTR(0x0047A9A4u);
-    G_PTR(0x0045C9DCu) = cur;
-    G_PTR(0x0045C9E0u) = cur;
+    G_SET_PTR(0x0045C9DCu, cur);
+    G_SET_PTR(0x0045C9E0u, cur);
     reimpl_Tact_RefreshUnitPanel();
     if ((G_U8(0x00472929u) & 0x40u) != 0 && (((uint8_t *)cur)[0x2B] & 0x20u) == 0) {
         CALL_TERM_SWITCH_VIEW(NULL);
@@ -186,7 +187,7 @@ static void __cdecl reimpl_Tact_RenderCloseTransition(void) {
             if (G_U8(0x0045D4D4u) == 0) CALL_ORDERS_INIT_ALL();
             G_I32(0x0045A31Cu) = 0;
             int32_t idx = (G_I32(0x00472D44u) > 1) ? 0x67 : 1;
-            CALL_VOICE_QUEUE8((void *)(0x00478128u + (uint32_t)idx * 0x20u), (void *)2u, 0, 0, 0, 0, 0, 0);
+            CALL_VOICE_QUEUE8((void *)(uintptr_t)(0x00478128u + (uint32_t)idx * 0x20u), (void *)2u, 0, 0, 0, 0, 0, 0);
         } else {
             G_I32(0x0045A318u) = G_I32(0x0045A318u) - 1;
         }
@@ -370,14 +371,14 @@ static void __cdecl reimpl_Tact_RebuildOrderQueueUI(void) {
                 break;
             case 5: {
                 mk[0] |= 0xC0000000u;
-                const uint32_t *tu = (const uint32_t *)(0x00471F50u + ord[1] * 0xB8u);
+                const uint32_t *tu = (const uint32_t *)(uintptr_t)(0x00471F50u + ord[1] * 0xB8u);
                 mk[1] = tu[1]; mk[2] = tu[2];
                 break;
             }
             case 6:
                 if (ord[1] < 10u) {
                     mk[0] |= 0xC0000000u;
-                    const uint32_t *ob = (const uint32_t *)(0x00472740u + ord[1] * 0x28u);
+                    const uint32_t *ob = (const uint32_t *)(uintptr_t)(0x00472740u + ord[1] * 0x28u);
                     mk[1] = ob[1]; mk[2] = ob[2];
                 }
                 break;
@@ -576,7 +577,7 @@ static void __cdecl reimpl_Tact_Update(void) {
                 CALL_SFX_CLICK(0x400);
                 G_I32(0x004A4F58u) = 0;
                 G_I32(0x004A5058u) = (int32_t)((uint8_t *)tu)[0x86];
-                G_PTR(0x0045C9DCu) = tu;
+                G_SET_PTR(0x0045C9DCu, tu);
                 void *vb = CALL_TERM_VOICE_BANK(tu);
                 CALL_VOICE_QUEUE9((void *)0x00478848u, 0, (uint32_t)(uintptr_t)tu, (uint32_t)(uintptr_t)tu, 0, 0, vb, 0, 0);
                 reimpl_Tact_RefreshUnitPanel();
@@ -686,7 +687,7 @@ static void __cdecl reimpl_Tact_BuildOrderPacket(int32_t mode) {
             if (tu != NULL) {
                 G_I32(0x004A4F64u) = oid;
                 G_U32(0x004A4F68u) = (uint32_t)((uint8_t *)tu)[0x86] + 1u;
-                G_PTR(0x004A4F6Cu) = tu;
+                G_SET_PTR(0x004A4F6Cu, tu);
                 G_U32(0x004A4F70u) = reimpl_Tact_GetOrderIconFlags(oid);
                 G_I32(0x004A504Cu) = 0;
                 ok = 1;
@@ -809,7 +810,7 @@ AB_WRAP_R1(0x00403A80u, Tact_GetOrderIconId, uint32_t, int32_t)
 /* @va 0x00403B10 @name Tact_CycleSelectedUnit @status VERIFIED_AB */
 static void __cdecl reimpl_Tact_CycleSelectedUnit(int32_t delta) {
     int32_t tries = 0;
-    G_PTR(0x0045C9DCu) = (uint32_t *)0x00472008u + G_I32(0x004A5058u) * 0x2E;
+    G_SET_PTR(0x0045C9DCu, (uint32_t *)0x00472008u + G_I32(0x004A5058u) * 0x2E);
     uint32_t cur = G_U32(0x004A5058u);
     do {
         cur = (uint32_t)((int32_t)cur + delta);
@@ -818,7 +819,7 @@ static void __cdecl reimpl_Tact_CycleSelectedUnit(int32_t delta) {
     G_U32(0x004A5064u) = cur;
     if (cur != G_U32(0x004A5058u)) {
         uint32_t *u = (uint32_t *)0x00472008u + cur * 0x2Eu;
-        G_PTR(0x0045C9DCu) = u;
+        G_SET_PTR(0x0045C9DCu, u);
         G_U32(0x004A5058u) = cur;
         void *vb = CALL_TERM_VOICE_BANK(u);
         CALL_VOICE_QUEUE9((void *)0x00478848u, 0, (uint32_t)(uintptr_t)u, (uint32_t)(uintptr_t)u, 0, 0, vb, 0, 0);

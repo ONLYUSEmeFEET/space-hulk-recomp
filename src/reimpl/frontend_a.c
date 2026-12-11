@@ -17,7 +17,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void     (__stdcall *fn_sleep_t)(DWORD ms);
 typedef void     (__cdecl *fn_void_t)(void);
@@ -52,7 +53,7 @@ typedef void     (__cdecl *fn_camp_update_t)(void *roster, uint32_t a2, uint8_t 
 typedef int32_t  (__cdecl *fn_camp_brief_t)(uint32_t roster_va, char mode);
 typedef uint8_t  (__cdecl *fn_camp_sel_t)(void *roster, uint32_t a2);
 typedef uint8_t  (__cdecl *fn_tgv_play_t)(const char *name, int8_t fade);
-typedef uint8_t  (__cdecl *fn_tgv_load_t)(const char *name, void **out_buf);
+typedef uint8_t  (__cdecl *fn_tgv_load_t)(const char *name, uint32_t *out_buf);
 typedef uint32_t (__cdecl *fn_input_poll_t)(uint32_t prev, uint8_t flag);
 typedef void     (__cdecl *fn_sfx_init_t)(int32_t a, void *tbl, int32_t cnt, const char *path, int32_t vol);
 typedef uint8_t  (__cdecl *fn_voice_init_t)(uint32_t a, uint32_t b, int32_t lang, uint32_t vol);
@@ -661,12 +662,12 @@ static int32_t __cdecl reimpl_Game_InitSubsystems(void) {
     G_U32(0x004A2DE0u) = 4;
     G_U32(0x004A2DE4u) = 0;
 
-    CALL_TGV_LOAD((const char *)(uintptr_t)0x0045CE68u, (void **)(uintptr_t)0x004A36D0u);
-    CALL_TGV_LOAD((const char *)(uintptr_t)0x0045CE64u, (void **)(uintptr_t)0x004A3A24u);
-    CALL_TGV_LOAD((const char *)(uintptr_t)0x0045CE58u, (void **)(uintptr_t)0x004A30E0u);
-    G_PTR(0x004A30BCu) = CALL_LBM_LOAD((const char *)(uintptr_t)0x0045CE4Cu);
-    G_PTR(0x004A2E40u) = CALL_LBM_LOAD((const char *)(uintptr_t)0x0045CE40u);
-    G_PTR(0x004A2DDCu) = CALL_LBM_LOAD((const char *)(uintptr_t)0x0045CE38u);
+    CALL_TGV_LOAD((const char *)(uintptr_t)0x0045CE68u, (uint32_t *)(uintptr_t)0x004A36D0u);
+    CALL_TGV_LOAD((const char *)(uintptr_t)0x0045CE64u, (uint32_t *)(uintptr_t)0x004A3A24u);
+    CALL_TGV_LOAD((const char *)(uintptr_t)0x0045CE58u, (uint32_t *)(uintptr_t)0x004A30E0u);
+    G_SET_PTR(0x004A30BCu, CALL_LBM_LOAD((const char *)(uintptr_t)0x0045CE4Cu));
+    G_SET_PTR(0x004A2E40u, CALL_LBM_LOAD((const char *)(uintptr_t)0x0045CE40u));
+    G_SET_PTR(0x004A2DDCu, CALL_LBM_LOAD((const char *)(uintptr_t)0x0045CE38u));
 
     if (CALL_HAL_INIT_VP() < 0) {
         CALL_NET_SYNC_RESET();
@@ -708,12 +709,12 @@ static int32_t __cdecl reimpl_Game_InitSubsystems(void) {
     CALL_CAMP_ALLOC();
 
     uint32_t font_va = G_U32(0x004A3434u);
-    G_PTR(0x0049EC3Cu) = CALL_FONT_ALLOC(font_va, 0, 0, 0);
-    G_PTR(0x0049ECC8u) = CALL_FONT_ALLOC(font_va, 0, 0, 0);
-    G_PTR(0x0049ECD8u) = CALL_FONT_ALLOC(font_va, 0, 0, 0);
-    G_PTR(0x0049ECDCu) = CALL_FONT_ALLOC(font_va, 0, 0, 0);
-    G_PTR(0x0049EC38u) = CALL_FONT_ALLOC(font_va, 0, 0, 0);
-    G_PTR(0x0049ECE0u) = CALL_FONT_ALLOC(font_va, 0, 0, 0);
+    G_SET_PTR(0x0049EC3Cu, CALL_FONT_ALLOC(font_va, 0, 0, 0));
+    G_SET_PTR(0x0049ECC8u, CALL_FONT_ALLOC(font_va, 0, 0, 0));
+    G_SET_PTR(0x0049ECD8u, CALL_FONT_ALLOC(font_va, 0, 0, 0));
+    G_SET_PTR(0x0049ECDCu, CALL_FONT_ALLOC(font_va, 0, 0, 0));
+    G_SET_PTR(0x0049EC38u, CALL_FONT_ALLOC(font_va, 0, 0, 0));
+    G_SET_PTR(0x0049ECE0u, CALL_FONT_ALLOC(font_va, 0, 0, 0));
 
     if (G_I32(0x0045C9D4u) == 0) {
         CALL_FONT_SETSTR((uint32_t *)G_PTR(0x0049EC3Cu), 1, (const uint8_t *)(uintptr_t)0x0045CDD8u);
@@ -728,7 +729,7 @@ static int32_t __cdecl reimpl_Game_InitSubsystems(void) {
     }
 
     uint32_t *copy_box = (uint32_t *)CALL_FONT_ALLOC(font_va, 0, 0, 0);
-    G_PTR(0x004A30C4u) = copy_box;
+    G_SET_PTR(0x004A30C4u, copy_box);
     CALL_FONT_SETSTR(copy_box, 1, (const uint8_t *)(uintptr_t)0x0045CD94u);
     int32_t *cel1 = (int32_t *)G_PTR(0x004A36B4u);
     int32_t *cel0 = (int32_t *)(uintptr_t)copy_box[0];

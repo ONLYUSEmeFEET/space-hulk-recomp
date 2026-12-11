@@ -15,7 +15,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void      (__cdecl *fn_void_t)(void);
 typedef void      (__cdecl *fn_wait_pace_t)(int32_t pace);
@@ -25,7 +26,7 @@ typedef uint32_t  (__cdecl *fn_u32_void_t)(void);
 typedef void      (__cdecl *fn_load_huf_t)(const char *path, uint32_t *out, uint32_t tag, uint32_t flags);
 typedef void      (__cdecl *fn_srand_t)(uint32_t seed);
 typedef int32_t   (__cdecl *fn_rand_t)(void);
-typedef void     *(__cdecl *fn_ff_load_t)(const char *path, size_t *out_sz, uint32_t flags);
+typedef void     *(__cdecl *fn_ff_load_t)(const char *path, uint32_t *out_sz, uint32_t flags);
 typedef void      (__cdecl *fn_mem_free_t)(void *ptr);
 typedef void      (__cdecl *fn_dd_clear_t)(void *surf, uint32_t col);
 typedef void      (__cdecl *fn_dd_blt_t)(void *src, void *dst);
@@ -40,7 +41,7 @@ typedef void      (__cdecl *fn_cel_plut_t)(void *cel, int32_t idx, uint8_t val);
 typedef void      (__cdecl *fn_cel_pix_t)(void *cel, uint32_t pix, int32_t arg3);
 typedef void      (__cdecl *fn_cel_blend_t)(void *cel);
 typedef void      (__cdecl *fn_map_quad_t)(void *cel, int32_t *quad);
-typedef void      (__cdecl *fn_draw_cursor_t)(int32_t a1, int32_t a2, int32_t x, int32_t y, uint32_t fb);
+typedef void      (__cdecl *fn_draw_cursor_t)(int32_t a1, int32_t a2, int32_t x, int32_t y, uint8_t *fb);
 typedef uint8_t   (__cdecl *fn_term_kill_t)(uint32_t *term, uint32_t cause);
 typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
 typedef void      (__cdecl *fn_grid_setbits_t)(void *grid, uint32_t bits);
@@ -238,7 +239,7 @@ static uint32_t __cdecl reimpl_StartMission(void) {
 
     if (CALL_WALL_INIT() != 0) CALL_DEBUG_BREAK();
 
-    G_PTR(0x004A27FCu) = mname;
+    G_SET_PTR(0x004A27FCu, mname);
     G_U32(0x0047A98Cu) = G_U8(0x004A2F6Du);
     G_U32(0x0047A988u) = G_U32(0x004A2F68u);
     G_U32(0x0047A990u) = G_U8(0x004A2F6Eu);
@@ -286,7 +287,7 @@ static uint32_t __cdecl reimpl_StartMission(void) {
         G_U32(0x004A4E04u) = G_U32(0x0047A98Cu);
         uint32_t host_slot = CALL_DPLAY_HOST_SLOT();
         ((uint32_t *)(uintptr_t)0x00472030u)[host_slot * 0x2Eu] |= 0x2000000u;
-        G_PTR(0x0047A9A8u) = (uint32_t *)(uintptr_t)0x00472008u + host_slot * 0x2Eu;
+        G_SET_PTR(0x0047A9A8u, (uint32_t *)(uintptr_t)0x00472008u + host_slot * 0x2Eu);
         if (G_U32(0x004A4E04u) != host_slot) G_U8(0x0045D4DCu) = 1;
 
         f10 = (uint32_t *)(uintptr_t)0x00472030u;
@@ -443,7 +444,7 @@ static uint32_t __cdecl reimpl_CoreSimAndRender(void) {
             G_U8(0x004A4F34u) = 1;
         }
         CALL_DD_LOCK(G_PTR(0x0045F280u), (void *)0x0049EAE0u);
-        CALL_DRAW_CURSOR(-1, -1, (G_I32(0x0045A8DCu) >> 16) - 3, (G_I32(0x0045A8E0u) >> 16) - 3, G_U32(0x0049EB04u));
+        CALL_DRAW_CURSOR(-1, -1, (G_I32(0x0045A8DCu) >> 16) - 3, (G_I32(0x0045A8E0u) >> 16) - 3, (uint8_t *)G_PTR(0x0049EB04u));
         CALL_DD_UNLOCK(G_PTR(0x0045F280u), (void *)0x0049EAE0u);
     }
     CALL_DEBUG_HUD();
@@ -548,7 +549,7 @@ static int32_t __cdecl reimpl_LoadMission(char *name) {
     char path[80];
     snprintf(path, sizeof(path), "%s%s%s",
              (const char *)(uintptr_t)0x0045D82Cu, name, (const char *)(uintptr_t)0x0045D824u);
-    size_t sz = 0;
+    uint32_t sz = 0;
     void *buf = CALL_FF_LOAD(path, &sz, 0x40000000u);
     if (!buf || sz != 0x1242Cu) return -1;
     memcpy((void *)(uintptr_t)0x00460500u, buf, 0x1242Cu);
@@ -594,9 +595,9 @@ static void __cdecl reimpl_Mission_StartDeathStaticEffect(void) {
     G_I32(0x004A2818u) = bands;
     int32_t *base = (int32_t *)(uintptr_t)0x004A2760u;
     int32_t *end = base + bands * 5;
-    G_PTR(0x004A2838u) = end;
+    G_SET_PTR(0x004A2838u, end);
     G_I32(0x004A2830u) = 0;
-    G_PTR(0x004A2750u) = base;
+    G_SET_PTR(0x004A2750u, base);
     int32_t bh = 0xF0 / bands;
     G_I32(0x004A280Cu) = bh;
     G_I32(0x004A2834u) = bh >> 1;
@@ -616,7 +617,7 @@ static void __cdecl reimpl_Mission_StartDeathStaticEffect(void) {
         p[3] = vel;
         p[4] = (int32_t)((CALL_RAND_FAST() & 1u) + 1u);
         p += 5;
-        G_PTR(0x004A2750u) = p;
+        G_SET_PTR(0x004A2750u, p);
     }
     G_U32(0x0045D4CCu) = 2u;
 }
@@ -632,7 +633,7 @@ static void __cdecl reimpl_Mission_UpdateDeathStaticEffect(void) {
         CALL_DD_LOCK(G_PTR(0x0045F288u), ddsd_src);
         int32_t *p = (int32_t *)(uintptr_t)0x004A2760u;
         int32_t *end = (int32_t *)G_PTR(0x004A2838u);
-        G_PTR(0x004A2750u) = p;
+        G_SET_PTR(0x004A2750u, p);
         int32_t bh = G_I32(0x004A280Cu);
         while (p < end) {
             int32_t step = p[4];
@@ -655,7 +656,7 @@ static void __cdecl reimpl_Mission_UpdateDeathStaticEffect(void) {
                 }
             }
             p += 5;
-            G_PTR(0x004A2750u) = p;
+            G_SET_PTR(0x004A2750u, p);
         }
         CALL_DD_UNLOCK(G_PTR(0x0045F288u), ddsd_src);
         CALL_DD_UNLOCK(G_PTR(0x0045F280u), ddsd_dst);
@@ -743,7 +744,7 @@ static void __cdecl reimpl_Mission_UpdateSelfDestructBlast(uint32_t step) {
 
     int32_t *quad = (int32_t *)(uintptr_t)0x0045D700u;
     while (quad < (int32_t *)(uintptr_t)0x0045D780u) {
-        void *cel = ((void **)(uintptr_t)0x0049CB40u)[(frame_idx & 3u) * 2u];
+        void *cel = (void *)(uintptr_t)((const uint32_t *)(uintptr_t)0x0049CB40u)[(frame_idx & 3u) * 2u];
         frame_idx = (frame_idx & 3u) + 1u;
         CALL_MAP_QUAD(cel, quad);
         CALL_DRAW_CEL(cel, 1, 0);
@@ -1043,7 +1044,7 @@ static uint32_t __cdecl reimpl_MissionFrameLoop(void) {
         if (G_U32(0x0045A6FCu) == 0) {
             void *prim = G_PTR(0x0045F27Cu);
             typedef HRESULT (__stdcall *fn_bltfast_t)(void *, DWORD, DWORD, void *, void *, DWORD);
-            fn_bltfast_t bltfast = *(fn_bltfast_t *)((uint8_t *)(*(void **)prim) + 0x1C);
+            fn_bltfast_t bltfast = (fn_bltfast_t)(*(void ** const *)prim)[0x1C / 4];
             if (bltfast(prim, 0, 0, G_PTR(0x0045F280u), NULL, 0) != 0) {
                 CALL_DEBUG_BREAK();
             }

@@ -11,7 +11,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void      (__cdecl *fn_void_t)(void);
 typedef void      (__cdecl *fn_nav_flame_t)(int32_t arg);
@@ -44,7 +45,7 @@ typedef uint32_t *(__cdecl *fn_door_between_t)(int32_t p1, int32_t p2);
 typedef uint32_t *(__cdecl *fn_door_intact_t)(int32_t tile);
 typedef uint32_t  (__cdecl *fn_rand_tracked_t)(uint32_t tag);
 typedef int32_t   (__cdecl *fn_hulk_xy_t)(int32_t ptr);
-typedef int32_t   (__cdecl *fn_nav_find_t)(uint8_t dir, int32_t src, int32_t dst, int32_t out, uint8_t cost_mode, int8_t turn, int8_t vents);
+typedef int32_t   (__cdecl *fn_nav_find_t)(uint8_t dir, void *src, void *dst, void *out, uint8_t cost_mode, int8_t turn, int8_t vents);
 typedef uint32_t  (__cdecl *fn_weapon_ai_fire_t)(uint32_t mode, void *target, uint32_t *unit);
 typedef uint32_t  (__cdecl *fn_combat_find_t)(uint32_t *term, int32_t range, uint8_t flags, uint32_t mask, int8_t a5, int8_t a6, int8_t a7);
 
@@ -142,7 +143,7 @@ static void __cdecl reimpl_Orders_ExecuteCurrentOrder(void) {
     if ((f10 & 0x20000000u) == 0) {
         ord = (int32_t *)(uintptr_t)0x0047A9B0u + G_I32(0x0045A324u) * 0x14;
     } else {
-        ord = *(int32_t **)(uintptr_t)(0x0047177Cu + term[0x12] * 8u);
+        ord = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x0047177Cu + term[0x12] * 8u));
     }
 
     G_I32(0x0049D4CCu) = ord[0];
@@ -390,13 +391,13 @@ static void __cdecl reimpl_Orders_ExecuteCurrentOrder(void) {
                 ord[5] = (int32_t)(((uintptr_t)item - 0x00472740u) / 0x28u);
                 *item |= 0x2000u;
                 if (ord[8] == 0x12) ord[8] = 0x14;
-                G_PTR(0x0049D4D4u) = NULL;
+                G_SET_PTR(0x0049D4D4u, NULL);
             } else {
-                G_PTR(0x0049D4D4u) = item;
+                G_SET_PTR(0x0049D4D4u, item);
                 if (ord[4] == 0x0C) {
                     ord[5] = (int32_t)item[1];
                     ord[6] = (int32_t)item[2];
-                    G_PTR(0x0049D4D4u) = NULL;
+                    G_SET_PTR(0x0049D4D4u, NULL);
                 }
             }
             reimpl_Orders_AdvanceOrderQueue();
@@ -671,7 +672,7 @@ static void __cdecl reimpl_Orders_BeginOrder(uint32_t *term, int32_t *ord, int8_
     case 0x0D:
         step_cnt = 1;
         term[10] = f10 | 0x1000u;
-        G_PTR(0x0049D4D4u) = NULL;
+        G_SET_PTR(0x0049D4D4u, NULL);
         set_steps = 1;
         break;
     case 0x0E: {
@@ -713,7 +714,7 @@ AB_WRAP_V3(0x00422FB0u, Orders_BeginOrder, uint32_t *, int32_t *, int8_t)
  * ========================================================================= */
 static void __cdecl reimpl_Orders_InitAllTerminatorOrders(void) {
     uint8_t *t = (uint8_t *)(uintptr_t)0x00472008u;
-    G_PTR(0x0045A320u) = t;
+    G_SET_PTR(0x0045A320u, t);
     G_I32(0x0045A324u) = 0;
     for (;;) {
         if ((t[3] & 0x80u) != 0) {
@@ -721,12 +722,12 @@ static void __cdecl reimpl_Orders_InitAllTerminatorOrders(void) {
             if ((*(uint32_t *)(t + 0x28) & 0x20000000u) == 0) {
                 ord = (int32_t *)(uintptr_t)0x0047A9B0u + G_I32(0x0045A324u) * 0x14;
             } else {
-                ord = *(int32_t **)(uintptr_t)(0x0047177Cu + *(uint32_t *)(t + 0x48) * 8u);
+                ord = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x0047177Cu + *(uint32_t *)(t + 0x48) * 8u));
             }
             reimpl_Orders_BeginOrder((uint32_t *)t, ord, 0);
         }
         t += 0xB8;
-        G_PTR(0x0045A320u) = t;
+        G_SET_PTR(0x0045A320u, t);
         G_I32(0x0045A324u) = G_I32(0x0045A324u) + 1;
         if (G_I32(0x0045A324u) >= 10) break;
     }
@@ -761,8 +762,7 @@ static uint8_t __cdecl reimpl_Orders_StepPathfindMove(int8_t backward, int8_t fi
         src = src_tmp;
     }
 
-    int32_t res = CALL_NAV_FIND(dir, (int32_t)(uintptr_t)src, (int32_t)(uintptr_t)dst_ent,
-                                (int32_t)(uintptr_t)(term + 0x24), (fire_on_move == 0) ? 1 : 0, 1, 0);
+    int32_t res = CALL_NAV_FIND(dir, src, dst_ent, term + 0x24, (fire_on_move == 0) ? 1 : 0, 1, 0);
     term[0x24] = 0;
     if (term[0x27] == G_U32(0x0049D3ECu)) term[0x24] |= 0x40000u;
 
@@ -806,9 +806,9 @@ static void __cdecl reimpl_Orders_AdvanceOrderQueue(void) {
         return;
     }
     if ((f10 & 0x20000000u) != 0) {
-        uint8_t **pp = (uint8_t **)(uintptr_t)(0x0047177Cu + term[0x12] * 8u);
-        *pp += 0x10;
-        reimpl_Orders_BeginOrder(term, (int32_t *)*pp, 1);
+        uint32_t *pp = (uint32_t *)(uintptr_t)(0x0047177Cu + term[0x12] * 8u);
+        *pp += 0x10u;
+        reimpl_Orders_BeginOrder(term, (int32_t *)(uintptr_t)(*pp), 1);
         *term |= 0x60000u;
         return;
     }
@@ -879,7 +879,7 @@ static uint8_t __cdecl reimpl_Orders_CheckFriendlyBlock(uint32_t *self, uint32_t
     if ((of10 & 0x20000000u) == 0) {
         otype = ((int32_t *)(uintptr_t)0x0047A9B0u)[((uint8_t *)other)[0x86] * 0x14];
     } else {
-        otype = **(int32_t **)(uintptr_t)(0x0047177Cu + other[0x12] * 8u);
+        otype = *(int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x0047177Cu + other[0x12] * 8u));
     }
     uint8_t oflags = ((const uint8_t *)(uintptr_t)0x0047AE18u)[otype];
     if ((oflags & 1u) == 0 || ((oflags & 4u) != 0 && (of0 & 0x10000000u) == 0)) {
@@ -910,7 +910,7 @@ static uint8_t __cdecl reimpl_Orders_RequestFriendlyYield(uint32_t *self, uint32
     if ((((uint8_t *)other)[0x2B] & 0x20u) == 0) {
         otype = ((int32_t *)(uintptr_t)0x0047A9B0u)[((uint8_t *)other)[0x86] * 0x14];
     } else {
-        otype = **(int32_t **)(uintptr_t)(0x0047177Cu + other[0x12] * 8u);
+        otype = *(int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x0047177Cu + other[0x12] * 8u));
     }
     uint8_t oflags = ((const uint8_t *)(uintptr_t)0x0047AE18u)[otype];
     if ((oflags & 1u) != 0 && (self[7] & other[0x28]) == 0 &&
@@ -1011,7 +1011,7 @@ static void __cdecl reimpl_Orders_FinishSidestepPhase(int32_t term) {
     if ((f10 & 0x20000000u) == 0) {
         otype = ((int32_t *)(uintptr_t)0x0047A9B0u)[*(uint8_t *)(uintptr_t)(term + 0x86) * 0x14];
     } else {
-        otype = **(int32_t **)(uintptr_t)(0x0047177Cu + *(uint32_t *)(uintptr_t)(term + 0x48) * 8u);
+        otype = *(int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x0047177Cu + *(uint32_t *)(uintptr_t)(term + 0x48) * 8u));
     }
     G_I32(0x0049D4CCu) = otype;
     if ((((const uint8_t *)(uintptr_t)0x0047AE18u)[otype] & 1u) != 0) {
@@ -1034,7 +1034,7 @@ static uint8_t __cdecl reimpl_Orders_GetYieldPriority(int32_t term) {
         return 2;
     }
     uint32_t tr = *(uint32_t *)(uintptr_t)(term + 0x48);
-    int32_t *ord = *(int32_t **)(uintptr_t)(0x0047177Cu + tr * 8u);
+    int32_t *ord = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(0x0047177Cu + tr * 8u));
     if (ord[0] == 0x0E && ord[2] != 0) return 0;
     return ((const uint8_t *)(uintptr_t)0x00471779u)[tr * 8u];
 }

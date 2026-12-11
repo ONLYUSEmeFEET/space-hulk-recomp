@@ -14,7 +14,8 @@
 #define G_I8(va)   (*(volatile int8_t   *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void      (__cdecl *fn_void_t)(void);
 typedef void     *(__cdecl *fn_mem_alloc_t)(size_t sz, uint32_t flags);
@@ -96,7 +97,7 @@ static void     __cdecl reimpl_Renderer_DrawClippedQuadCel(const uint32_t *src_c
 static uint32_t __cdecl reimpl_Renderer_ClipAndDrawQuad(int32_t *p0, int32_t *p1, int32_t *p2, int32_t *p3, int32_t clip_x, int32_t clip_y, const uint32_t *cel_lo, const uint32_t *cel_hi, uint8_t force_side, uint32_t pflags);
 static int32_t  __cdecl reimpl_Renderer_ClipEdgeXZ(int32_t x0, int32_t z0, int32_t x1, int32_t z1, int32_t slope, int32_t *out);
 static int32_t  __cdecl reimpl_Renderer_ClipEdgeYZ(int32_t y0, int32_t z0, int32_t y1, int32_t z1, int32_t slope, int32_t *out);
-static uint32_t __cdecl reimpl_Renderer_ApplyDistanceLight(uint32_t cel_va, int32_t dist);
+static uint32_t __cdecl reimpl_Renderer_ApplyDistanceLight(void *cel, int32_t dist);
 static void     __cdecl reimpl_Renderer_TickAnimatedTextures(void);
 static void     __cdecl reimpl_Renderer_SliceCurvedWallCels(void);
 
@@ -117,24 +118,24 @@ AB_WRAP_V1(0x00428900u, Draw_Main_View, void *)
  * @va 0x00428FB0 @name Renderer_AllocLookupTables @status VERIFIED_AB
  * ========================================================================= */
 static uint32_t __cdecl reimpl_Renderer_AllocLookupTables(void) {
-    G_PTR(0x0049CA50u) = CALL_MEM_ALLOC(0x10000u, 0xC0000000u);
+    G_SET_PTR(0x0049CA50u, CALL_MEM_ALLOC(0x10000u, 0xC0000000u));
     if (!G_PTR(0x0049CA50u)) return 0;
-    G_PTR(0x0049C600u) = CALL_MEM_ALLOC(0x10000u, 0xC0000000u);
+    G_SET_PTR(0x0049C600u, CALL_MEM_ALLOC(0x10000u, 0xC0000000u));
     if (!G_PTR(0x0049C600u)) return 0;
     if (G_U32(0x0045A6FCu) == 0) {
-        G_PTR(0x0049CA18u) = NULL;
+        G_SET_PTR(0x0049CA18u, NULL);
     } else {
-        G_PTR(0x0049CA18u) = CALL_MEM_ALLOC(0x20000u, 0xC0000000u);
+        G_SET_PTR(0x0049CA18u, CALL_MEM_ALLOC(0x20000u, 0xC0000000u));
         if (!G_PTR(0x0049CA18u)) return 0;
     }
-    G_PTR(0x0049CA44u) = CALL_MEM_ALLOC(0x0E00u, 0xC0000000u);
+    G_SET_PTR(0x0049CA44u, CALL_MEM_ALLOC(0x0E00u, 0xC0000000u));
     if (!G_PTR(0x0049CA44u)) return 0;
-    G_PTR(0x0049CA4Cu) = CALL_MEM_ALLOC(0x2000u, 0xC0000000u);
+    G_SET_PTR(0x0049CA4Cu, CALL_MEM_ALLOC(0x2000u, 0xC0000000u));
     if (!G_PTR(0x0049CA4Cu)) return 0;
-    G_PTR(0x0049C4F4u) = CALL_MEM_ALLOC(0x2000u, 0x40000000u);
+    G_SET_PTR(0x0049C4F4u, CALL_MEM_ALLOC(0x2000u, 0x40000000u));
     if (!G_PTR(0x0049C4F4u)) return 0;
     G_U32(0x0045DEB4u) = 0xFFu;
-    G_PTR(0x0045DEB8u) = G_PTR(0x0049CA50u);
+    G_SET_PTR(0x0045DEB8u, G_PTR(0x0049CA50u));
     return 1;
 }
 AB_WRAP_R0(0x00428FB0u, Renderer_AllocLookupTables, uint32_t)
@@ -215,7 +216,7 @@ static void __cdecl reimpl_Draw_Hulk(uint32_t *cam) {
         }
     }
 
-    G_PTR(0x0049CEE4u) = cam;
+    G_SET_PTR(0x0049CEE4u, cam);
     G_U32(0x0049CE00u) = *cam & 0xFFu;
     G_I32(0x0048F274u) = (int32_t)(cam[0x2C] << 8);
     G_U32(0x00479178u) = G_U32(0x00479178u) + 1u;
@@ -237,14 +238,14 @@ AB_WRAP_V1(0x0042B430u, Draw_Hulk, uint32_t *)
  * ========================================================================= */
 static void __cdecl reimpl_Renderer_InitWallTemplates(void) {
     uint32_t *tex = (uint32_t *)0x0049CE40u;
-    for (uint32_t **pp = (uint32_t **)0x00479688u; pp < (uint32_t **)0x004796A8u; ++pp, tex += 3) {
-        uint32_t *t = *pp;
+    for (const uint32_t *pp = (const uint32_t *)0x00479688u; pp < (const uint32_t *)0x004796A8u; ++pp, tex += 3) {
+        uint32_t *t = (uint32_t *)(uintptr_t)(*pp);
         t[0] = 2u; t[1] = 2u; t[2] = (uint32_t)(uintptr_t)tex;
         t[3] = 0x00479230u; t[4] = 0; t[5] = 0;
     }
     tex = (uint32_t *)0x0049CE40u;
-    for (uint32_t **pp = (uint32_t **)0x004796A8u; pp < (uint32_t **)0x004796CCu; ++pp, tex += 3) {
-        uint32_t *t = *pp;
+    for (const uint32_t *pp = (const uint32_t *)0x004796A8u; pp < (const uint32_t *)0x004796CCu; ++pp, tex += 3) {
+        uint32_t *t = (uint32_t *)(uintptr_t)(*pp);
         t[0] = 2u; t[1] = 2u; t[2] = (uint32_t)(uintptr_t)tex;
         t[3] = 0x00479270u; t[4] = 0; t[5] = 0;
     }
@@ -310,7 +311,7 @@ static void __cdecl reimpl_Renderer_CastVisibilityRays(uint32_t *cam) {
     G_U32(0x00492898u) = 0;
     G_U32(0x0049BA34u) = 0;
     G_U32(0x004927CCu) = 0;
-    G_PTR(0x0049BA24u) = (void *)0x0048A410u;
+    G_SET_PTR(0x0049BA24u, (void *)0x0048A410u);
     G_U32(0x0049BA2Cu) = (*cam & 0xFFu) << 16;
     G_U32(0x00492890u) = *cam & 0xFFu;
     uint32_t ridx = ((*cam - 0x20u) & 0xFFu) * 2u;
@@ -320,15 +321,15 @@ static void __cdecl reimpl_Renderer_CastVisibilityRays(uint32_t *cam) {
     G_I32(0x0049289Cu) = (int32_t)(G_U32(0x0048F278u) >> 16);
     G_U32(0x0048F27Cu) = fy + 0x80000u;
     G_I32(0x004928A4u) = (int32_t)(G_U32(0x0048F27Cu) >> 16);
-    G_PTR(0x00491134u) = (uint8_t *)0x0048F010u + G_I32(0x004928A4u) + G_I32(0x0049289Cu) * 17;
+    G_SET_PTR(0x00491134u, (uint8_t *)0x0048F010u + G_I32(0x004928A4u) + G_I32(0x0049289Cu) * 17);
     G_U32(0x004927C4u) = cam[3];
     G_I32(0x004927A4u) = 0;
-    G_PTR(0x004927A8u) = (void *)0x00497D30u;
+    G_SET_PTR(0x004927A8u, (void *)0x00497D30u);
     G_U32(0x00492840u) = 0;
-    G_PTR(0x0049BA28u) = (void *)0x004928B0u;
-    G_PTR(0x00486850u) = (void *)0x004965B0u;
-    G_PTR(0x0048F004u) = (void *)0x00491140u;
-    G_PTR(0x00492798u) = G_PTR(0x00491134u);
+    G_SET_PTR(0x0049BA28u, (void *)0x004928B0u);
+    G_SET_PTR(0x00486850u, (void *)0x004965B0u);
+    G_SET_PTR(0x0048F004u, (void *)0x00491140u);
+    G_SET_PTR(0x00492798u, G_PTR(0x00491134u));
 
     switch ((G_U32(0x00492890u) + 0x20u) & 0xC0u) {
     case 0x00u:
@@ -578,7 +579,7 @@ static void __cdecl reimpl_Renderer_EmitWallOrDoor(
     }
     if (style > 0x0Fu) { CALL_DEBUG_PRINTF(); style = 0; }
     if (tmpl == NULL) {
-        tmpl = ((*mptr & 0x200000u) == 0) ? ((int32_t **)0x00479688u)[style] : ((int32_t **)0x004796C8u)[style];
+        tmpl = (int32_t *)(uintptr_t)(((*mptr & 0x200000u) == 0) ? ((const uint32_t *)0x00479688u)[style] : ((const uint32_t *)0x004796C8u)[style]);
     }
 
     int32_t *cnts = (int32_t *)0x0048F140u;
@@ -600,15 +601,15 @@ static void __cdecl reimpl_Renderer_EmitWallOrDoor(
         int32_t step = ((const int32_t *)0x00479210u)[side_idx];
         uint32_t smask = ((const uint32_t *)0x00479220u)[side_idx];
         uint8_t sshift = ((const uint8_t *)0x00479000u)[side_idx * 4] & 0x1Fu;
-        uint8_t **wtbls = (uint8_t **)0x00479688u;
+        const uint32_t *wtbls = (const uint32_t *)0x00479688u;
         uint32_t nv1 = mptr[step] & smask;
-        if ((meta[step - meta_off] & 1u) != 0 || (nv1 != style_bits && (wtbls[nv1 >> sshift][0x12] & 0x40u) == 0)) {
+        if ((meta[step - meta_off] & 1u) != 0 || (nv1 != style_bits && (((const uint8_t *)(uintptr_t)wtbls[nv1 >> sshift])[0x12] & 0x40u) == 0)) {
             pflags |= 0x500000u;
         } else {
             pflags |= 0x400000u;
         }
         uint32_t nv2 = mptr[-step] & smask;
-        if ((meta[-meta_off - step] & 1u) != 0 || (nv2 != style_bits && (wtbls[nv2 >> sshift][0x12] & 0x40u) == 0)) {
+        if ((meta[-meta_off - step] & 1u) != 0 || (nv2 != style_bits && (((const uint8_t *)(uintptr_t)wtbls[nv2 >> sshift])[0x12] & 0x40u) == 0)) {
             pflags |= 0x200000u;
         }
     }
@@ -631,7 +632,7 @@ static void __cdecl reimpl_Renderer_EmitWallOrDoor(
     ((uint8_t *)(poly + 3))[0] = (uint8_t)tmpl[0];
     ((uint8_t *)poly)[0x0D]    = (uint8_t)tmpl[1];
     poly[4] = (tmpl[5] == 0) ? 0u : ((const uint32_t *)0x00492880u)[*(const uint32_t *)G_PTR(0x0049BA30u)];
-    G_PTR(0x00486850u) = poly + 5;
+    G_SET_PTR(0x00486850u, poly + 5);
 
     if ((pflags & 0x2000u) != 0) cell[9 + side_idx] = (int32_t)(uintptr_t)G_PTR(0x0048F004u);
     if (record_wall != 0)        cell[5 + side_idx] = (int32_t)(uintptr_t)G_PTR(0x0048F004u);
@@ -668,8 +669,8 @@ static void __cdecl reimpl_Renderer_EmitWallOrDoor(
             }
         }
     }
-    G_PTR(0x0048F004u) = vidx_out;
-    G_PTR(0x004927A8u) = v_out;
+    G_SET_PTR(0x0048F004u, vidx_out);
+    G_SET_PTR(0x004927A8u, v_out);
 }
 AB_WRAP_V5(0x0042C510u, Renderer_EmitWallOrDoor, uint32_t, uint32_t, uint32_t *, uint32_t, uint32_t)
 
@@ -707,7 +708,7 @@ static void __cdecl reimpl_Renderer_InsertSortedSprite(
     ins[8] = flags;
     ins[7] = scale;
     G_I32(0x0049BA38u) = cnt + 1;
-    G_PTR(0x0049BA24u) = (uint32_t *)G_PTR(0x0049BA24u) + 9;
+    G_SET_PTR(0x0049BA24u, (uint32_t *)G_PTR(0x0049BA24u) + 9);
 }
 static AbSlot *s_ab_Renderer_InsertSortedSprite;
 static void __cdecl ab_Renderer_InsertSortedSprite(
@@ -774,7 +775,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
             G_U32(0x00492840u) += 2u;
         }
     }
-    G_PTR(0x004927A8u) = v_out;
+    G_SET_PTR(0x004927A8u, v_out);
 
     *cell |= 0x3FFu;
     for (int i = 0; i < 4; ++i) {
@@ -815,7 +816,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
     poly[2] = (uint32_t)(uintptr_t)cell;
     ((uint8_t *)(poly + 3))[0] = 2u;
     ((uint8_t *)poly)[0x0D]    = 2u;
-    G_PTR(0x00486850u) = poly + 5;
+    G_SET_PTR(0x00486850u, poly + 5);
 
     if ((mv & 0x2000000u) != 0) {
         uint32_t ang = (uint32_t)CALL_ATAN2(
@@ -899,7 +900,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
 
     int32_t sdepth = (int32_t)depth + s_adj;
     G_I32(0x0049BA38u) = 0;
-    G_PTR(0x00492894u) = G_PTR(0x0049BA24u);
+    G_SET_PTR(0x00492894u, G_PTR(0x0049BA24u));
 
     int32_t tmp_ent[3];
     if (fire_bit != 0) {
@@ -1179,11 +1180,11 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
             G_U32(0x0049BA28u) += 0x18u;
             G_I32(0x004927A4u) += 2;
         }
-        G_PTR(0x004927A8u) = vo;
+        G_SET_PTR(0x004927A8u, vo);
         uint32_t *spoly = (uint32_t *)G_PTR(0x00486850u);
         spoly[0] = G_U32(0x00492894u);
         spoly[1] = (uint32_t)scnt | 0x40000000u;
-        G_PTR(0x00486850u) = spoly + 5;
+        G_SET_PTR(0x00486850u, spoly + 5);
     }
 }
 AB_WRAP_V5(0x0042CDE0u, Renderer_EmitTileContents, uint32_t, uint32_t, uint32_t *, uint32_t, uint32_t)
@@ -1228,7 +1229,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                 for (int32_t bi = bcnt - 1; bi >= 0; --bi) {
                     int32_t slot = b * 0x46 + bi;
                     int32_t *pe = (int32_t *)(uintptr_t)((const uint32_t *)0x0048F290u)[slot];
-                    G_PTR(0x00486850u) = pe;
+                    G_SET_PTR(0x00486850u, pe);
                     uint32_t f1 = (uint32_t)pe[1];
                     if (sub != 0) { if ((f1 & 0x402000u) == 0) continue; }
                     else          { if ((f1 & 0x402000u) != 0) continue; }
@@ -1236,7 +1237,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                     uint32_t is_dh = (f1 & 0x20000000u) >> 29;
                     if (pass != 0 && is_dh == 0) continue;
 
-                    G_PTR(0x0049113Cu) = NULL;
+                    G_SET_PTR(0x0049113Cu, NULL);
                     int32_t *vptr = (int32_t *)(uintptr_t)((const uint32_t *)0x004849B0u)[slot];
                     uint32_t u14 = f1 & 0xFFC87800u;
                     G_I32(0x004965A0u) = (int32_t)((int8_t *)pe)[0x0E];
@@ -1251,15 +1252,15 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                             uint32_t sfl = *(uint32_t *)(sp + 0x20);
                             if ((sfl & 0x10000u) != 0) {
                                 if (vptr[2] > 0x9FFFF) {
-                                    G_I32(0x0049CEA0u) = (vptr[4] - vptr[1]) / **(int32_t **)(sp + 0x0C);
+                                    G_I32(0x0049CEA0u) = (vptr[4] - vptr[1]) / *(int32_t *)(uintptr_t)(*(uint32_t *)(sp + 0x0C));
                                     uint32_t winfo = *(uint32_t *)(sp + 0x1C);
-                                    CALL_CONSTRUCT_OBJ(*(int32_t **)(sp + 8), sfl,
+                                    CALL_CONSTRUCT_OBJ((int32_t *)(uintptr_t)(*(uint32_t *)(sp + 8)), sfl,
                                         (int32_t)((winfo >> 8) & 0xFFu), (int32_t)(winfo & 0xFFu),
                                         0, 0, *(int32_t *)(sp + 0x14),
                                         vptr[0] + 0xA00000, 0x780000 - vptr[1], 0x780000 - vptr[4], vptr[2]);
                                 }
                             } else if (vptr[2] > 0x9FFFF) {
-                                uint32_t *cel = *(uint32_t **)(sp + 8);
+                                uint32_t *cel = (uint32_t *)(uintptr_t)(*(uint32_t *)(sp + 8));
                                 int32_t w_fp;
                                 if ((sfl & 0x4000u) == 0) {
                                     int32_t crop = *(int32_t *)(sp + 0x0C);
@@ -1297,7 +1298,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                         G_U32(0x00479010u) = 0;
                                     }
                                     uint32_t saved_plut = 0;
-                                    if ((sfl & 0x24000u) == 0) saved_plut = reimpl_Renderer_ApplyDistanceLight((uint32_t)(uintptr_t)cel, vptr[2]);
+                                    if ((sfl & 0x24000u) == 0) saved_plut = reimpl_Renderer_ApplyDistanceLight(cel, vptr[2]);
                                     CALL_MAP_QUAD(cel, qd);
                                     CALL_DRAW_CEL(cel, 1, 0);
                                     if ((*(uint8_t *)(sp + 0x22) & 2u) == 0) cel[8] = saved_plut;
@@ -1327,9 +1328,9 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                             n_layers = (rows > 4) ? 7 : 4;
                         }
                         if ((f1 & 0x2000u) == 0) {
-                            row_vidx = *(int32_t **)(uintptr_t)(cell_va + 0x14u + (uint32_t)side_idx * 4u) - cols;
+                            row_vidx = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(cell_va + 0x14u + (uint32_t)side_idx * 4u)) - cols;
                         } else {
-                            row_vidx = *(int32_t **)(uintptr_t)(cell_va + 0x24u + (uint32_t)side_idx * 4u) - cols;
+                            row_vidx = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(cell_va + 0x24u + (uint32_t)side_idx * 4u)) - cols;
                             if ((f1 & 0x40000u) != 0 && pass == 0) row_vidx -= 4;
                         }
                     }
@@ -1339,16 +1340,16 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                         uint32_t cur_cap = cap_flags;
                         for (int32_t r = 0; r < rows - 1; ++r) {
                             if ((u14 & 0xF000000u) != 0) {
-                                G_PTR(0x0049113Cu) = ov_cel;
+                                G_SET_PTR(0x0049113Cu, ov_cel);
                                 if ((u14 & 0x4000u) == 0 || pass != 0) {
-                                    G_PTR(0x004927A0u) = NULL;
+                                    G_SET_PTR(0x004927A0u, NULL);
                                 } else {
-                                    G_PTR(0x004927A0u) = (void *)(uintptr_t)((const uint32_t *)0x0049D390u)[(cell_va + G_U32(0x0047A994u)) & 3u];
+                                    G_SET_PTR(0x004927A0u, (void *)(uintptr_t)((const uint32_t *)0x0049D390u)[(cell_va + G_U32(0x0047A994u)) & 3u]);
                                 }
                                 G_U32(0x0048F000u) = u14 & 0x880000u;
                                 if (G_U32(0x0048F000u) != 0 && pass == 0 && layer == 0) {
-                                    if ((u14 & 0x400000u) == 0) G_PTR(0x0049113Cu) = *(void **)(uintptr_t)(pe[0] + 8);
-                                    else G_PTR(0x0049113Cu) = *(void **)(uintptr_t)(pe[0] + 0x0C + G_I32(0x004927C8u) * 4);
+                                    if ((u14 & 0x400000u) == 0) G_U32(0x0049113Cu) = *(uint32_t *)(uintptr_t)(pe[0] + 8);
+                                    else G_U32(0x0049113Cu) = *(uint32_t *)(uintptr_t)(pe[0] + 0x0C + G_I32(0x004927C8u) * 4);
                                 }
                             }
                             row_vidx += cols;
@@ -1361,12 +1362,12 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                     qv[3] = *(int32_t *)(uintptr_t)(cell_va + 12u) + loff;
                                     qv[2] = *(int32_t *)(uintptr_t)(cell_va + 16u) + loff;
                                     G_U32(0x00491138u) = 0;
-                                    G_PTR(0x004927A0u) = ((u14 & 0x4000u) == 0)
-                                        ? NULL : (void *)(uintptr_t)((const uint32_t *)0x0049CB40u)[((cell_va + G_U32(0x0047A994u)) & 3u) * 2u];
-                                    G_PTR(0x0049113Cu) = NULL;
+                                    G_SET_PTR(0x004927A0u, ((u14 & 0x4000u) == 0)
+                                        ? NULL : (void *)(uintptr_t)((const uint32_t *)0x0049CB40u)[((cell_va + G_U32(0x0047A994u)) & 3u) * 2u]);
+                                    G_SET_PTR(0x0049113Cu, NULL);
                                     if (layer == 0) {
                                         pe[0] = ((u14 & 0x1000u) != 0) ? 0x0049CB74 : 0x0049CB70;
-                                        if ((u14 & 0x880000u) != 0) G_PTR(0x0049113Cu) = G_PTR(0x0049CB38u);
+                                        if ((u14 & 0x880000u) != 0) G_SET_PTR(0x0049113Cu, G_PTR(0x0049CB38u));
                                     } else {
                                         pe[0] = ((u14 & 0x800u) != 0) ? (0x0049D360 + G_I32(0x004928ACu) * 4) : 0x0049D360;
                                     }
@@ -1378,7 +1379,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                     qv[3] = col_vidx[cols - 1];
                                 } else {
                                     G_I32(0x004927C8u) = 0;
-                                    int32_t *base = *(int32_t **)(uintptr_t)(cell_va + 0x14u + (uint32_t)side_idx * 4u);
+                                    int32_t *base = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(cell_va + 0x14u + (uint32_t)side_idx * 4u));
                                     int32_t *p13, *p11;
                                     if (cur_cap == 0x200000u) {
                                         p13 = base + cols - 1;
@@ -1395,7 +1396,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                     qv[3] = p11[0];
                                     qv[2] = p11[-cols];
                                     pe[0] = 0x0049CB9C;
-                                    if ((u14 & 0x880000u) != 0) G_PTR(0x0049113Cu) = G_PTR(0x0049CBA0u);
+                                    if ((u14 & 0x880000u) != 0) G_SET_PTR(0x0049113Cu, G_PTR(0x0049CBA0u));
                                     u14 &= ~0x400000u;
                                 }
 
@@ -1442,24 +1443,24 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                     if (is_fc == 0) {
                                         if ((u14 & 0xF000000u) != 0 && (clip_m & 0xC1u) != 0) {
                                             uint8_t fs = (clip_m == 0xF0u || (clip_m & 0xC9u) == 0xC8u) ? 1u : 0u;
-                                            uint32_t **ct = (uint32_t **)(uintptr_t)(pe[0] + G_I32(0x004927C8u) * 4);
+                                            const uint32_t *ct = (const uint32_t *)(uintptr_t)(pe[0] + G_I32(0x004927C8u) * 4);
                                             draw_unclipped = (int32_t)reimpl_Renderer_ClipAndDrawQuad(
                                                 (int32_t *)(uintptr_t)(qv[0] + 0x5480), (int32_t *)(uintptr_t)(qv[1] + 0x5480),
                                                 (int32_t *)(uintptr_t)(qv[2] + 0x5480), (int32_t *)(uintptr_t)(qv[3] + 0x5480),
-                                                0x10000, 0, ct[0], ct[1], fs, u14);
+                                                0x10000, 0, (uint32_t *)(uintptr_t)ct[0], (uint32_t *)(uintptr_t)ct[1], fs, u14);
                                         }
                                     } else if ((clip_m & 0x31u) != 0) {
                                         if (((uint32_t)pass & is_dh) == 0 && (pass != 0 || is_dh != 0)) {
                                             draw_unclipped = 0;
                                         } else if (layer != 0) {
-                                            uint32_t *ct0 = *(uint32_t **)(uintptr_t)pe[0];
+                                            uint32_t *ct0 = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)pe[0]);
                                             draw_unclipped = (int32_t)reimpl_Renderer_ClipAndDrawQuad(
                                                 (int32_t *)(uintptr_t)(qv[0] + 0x5480), (int32_t *)(uintptr_t)(qv[1] + 0x5480),
                                                 (int32_t *)(uintptr_t)(qv[2] + 0x5480), (int32_t *)(uintptr_t)(qv[3] + 0x5480),
                                                 0, 0x20000, ct0, ct0, 0, u14);
                                         } else {
                                             G_U32(0x0048F008u) = 0;
-                                            uint32_t *ct0 = *(uint32_t **)(uintptr_t)pe[0];
+                                            uint32_t *ct0 = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)pe[0]);
                                             draw_unclipped = (int32_t)reimpl_Renderer_ClipAndDrawQuad(
                                                 (int32_t *)(uintptr_t)(qv[0] + 0x5480), (int32_t *)(uintptr_t)(qv[1] + 0x5480),
                                                 (int32_t *)(uintptr_t)(qv[2] + 0x5480), (int32_t *)(uintptr_t)(qv[3] + 0x5480),
@@ -1470,7 +1471,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                 }
 
                                 if (draw_unclipped != 0) {
-                                    uint32_t *cel = *(uint32_t **)(uintptr_t)(pe[0] + G_I32(0x004927C8u) * 4);
+                                    uint32_t *cel = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(pe[0] + G_I32(0x004927C8u) * 4));
                                     if (pass != 0 && (u14 & 0xA0000000u) == 0xA0000000u) {
                                         int32_t *saved = (int32_t *)0x00486860u;
                                         if (layer == 0) {
@@ -1490,7 +1491,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                         if ((u14 & 0x400000u) != 0) { qd[5] += 0x10000; qd[7] += 0x10000; }
                                         int skip_base = (G_PTR(0x0049113Cu) != NULL && (u14 & 0x10000000u) == 0);
                                         CALL_FAST_MAP_QUAD(cel, qd);
-                                        uint32_t sp = reimpl_Renderer_ApplyDistanceLight((uint32_t)(uintptr_t)cel, z_sum >> 2);
+                                        uint32_t sp = reimpl_Renderer_ApplyDistanceLight(cel, z_sum >> 2);
                                         if (!skip_base) CALL_DRAW_CEL(cel, 3, 0);
                                         cel[8] = sp;
                                     }
@@ -1498,7 +1499,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                     uint32_t sb2 = u14 & 0xF000000u;
                                     int do_overlays = 1;
                                     if (sb2 != 0 && (u14 & 0x20000000u) != 0 && pass != 0) {
-                                        uint32_t *hi_cel = *(uint32_t **)(uintptr_t)(pe[0] + 4 + G_I32(0x004927C8u) * 4);
+                                        uint32_t *hi_cel = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(pe[0] + 4 + G_I32(0x004927C8u) * 4));
                                         upper_quad[0] = qd[0] * 2 - qd[6]; upper_quad[1] = qd[1] * 2 - qd[7];
                                         upper_quad[2] = qd[2] * 2 - qd[4]; upper_quad[3] = qd[3] * 2 - qd[5];
                                         upper_quad[4] = qd[2];             upper_quad[5] = qd[3];
@@ -1506,7 +1507,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                         if (qd[3] > 0 || qd[1] > 0) {
                                             CALL_FAST_MAP_QUAD(hi_cel, upper_quad);
                                             if (G_U32(0x00492794u) != 0) G_U32(0x00492794u) |= 0x100u;
-                                            uint32_t sp = reimpl_Renderer_ApplyDistanceLight((uint32_t)(uintptr_t)hi_cel, z_sum >> 2);
+                                            uint32_t sp = reimpl_Renderer_ApplyDistanceLight(hi_cel, z_sum >> 2);
                                             CALL_DRAW_CEL(hi_cel, 3, 0);
                                             hi_cel[8] = sp;
                                         }
@@ -1521,7 +1522,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                         uint32_t *ov = (uint32_t *)G_PTR(0x0049113Cu);
                                         if (ov != NULL && (u14 & 0x10000000u) == 0) {
                                             CALL_FAST_MAP_QUAD(ov, qd);
-                                            uint32_t sp = reimpl_Renderer_ApplyDistanceLight((uint32_t)(uintptr_t)ov, z_sum >> 2);
+                                            uint32_t sp = reimpl_Renderer_ApplyDistanceLight(ov, z_sum >> 2);
                                             CALL_DRAW_CEL(ov, 3, 0);
                                             ov[8] = sp;
                                         }
@@ -1575,7 +1576,7 @@ static void __cdecl reimpl_Renderer_DrawClippedQuadCel(
 
     if (flip_x == 0) CALL_MAP_QUAD(cel, quad);
     else             CALL_MAP_QUAD_FLIPX(cel, quad);
-    reimpl_Renderer_ApplyDistanceLight((uint32_t)(uintptr_t)cel, dist);
+    reimpl_Renderer_ApplyDistanceLight(cel, dist);
     CALL_DRAW_CEL(cel, 3, 0);
 }
 AB_WRAP_V6(0x0042F1F0u, Renderer_DrawClippedQuadCel, const uint32_t *, int32_t, int32_t, int32_t, const int32_t *, int32_t)
@@ -1794,10 +1795,11 @@ AB_WRAP_R6(0x00430180u, Renderer_ClipEdgeYZ, int32_t, int32_t, int32_t, int32_t,
 /* =========================================================================
  * @va 0x00430260 @name Renderer_ApplyDistanceLight @status VERIFIED_AB
  * ========================================================================= */
-static uint32_t __cdecl reimpl_Renderer_ApplyDistanceLight(uint32_t cel_va, int32_t dist) {
-    uint32_t old = *(uint32_t *)(uintptr_t)(cel_va + 0x20u);
+static uint32_t __cdecl reimpl_Renderer_ApplyDistanceLight(void *cel_p, int32_t dist) {
+    uint8_t *cel = (uint8_t *)cel_p;
+    uint32_t old = *(uint32_t *)(cel + 0x20u);
     if (G_U32(0x0048F138u) != 0) {
-        if (G_U8(0x00477CD4u) != 0) *(uint32_t *)(uintptr_t)(cel_va + 0x20u) = G_U32(0x0049BCA4u) + 0x1F00u;
+        if (G_U8(0x00477CD4u) != 0) *(uint32_t *)(cel + 0x20u) = G_U32(0x0049BCA4u) + 0x1F00u;
         return old;
     }
     int32_t d = dist >> 16;
@@ -1817,10 +1819,10 @@ static uint32_t __cdecl reimpl_Renderer_ApplyDistanceLight(uint32_t cel_va, int3
     }
     if (d < 0)    d = 0;
     if (d > 0x1F) d = 0x1F;
-    *(uint32_t *)(uintptr_t)(cel_va + 0x20u) = (uint32_t)(d * 0x100) + G_U32(0x0049BCA4u);
+    *(uint32_t *)(cel + 0x20u) = (uint32_t)(d * 0x100) + G_U32(0x0049BCA4u);
     return old;
 }
-AB_WRAP_R2(0x00430260u, Renderer_ApplyDistanceLight, uint32_t, uint32_t, int32_t)
+AB_WRAP_R2(0x00430260u, Renderer_ApplyDistanceLight, uint32_t, void *, int32_t)
 
 /* =========================================================================
  * @va 0x00430330 @name Renderer_TickAnimatedTextures @status VERIFIED_AB
@@ -1854,20 +1856,20 @@ static void __cdecl reimpl_Renderer_SliceCurvedWallCels(void) {
 
     uint32_t *out_ptrs = (uint32_t *)0x0048A340u;
     uint32_t *out_cel  = (uint32_t *)0x00491780u;
-    for (uint8_t **pp = (uint8_t **)0x00479688u; pp < (uint8_t **)0x004796C8u; ++pp) {
-        uint8_t *t = *pp;
+    for (const uint32_t *pp = (const uint32_t *)0x00479688u; pp < (const uint32_t *)0x004796C8u; ++pp) {
+        uint8_t *t = (uint8_t *)(uintptr_t)(*pp);
         if ((t[0x12] & 0x40u) != 0) {
-            uint32_t **src_list = *(uint32_t ***)(t + 8);
-            if (src_list[0] != NULL) {
+            const uint32_t *src_list = (const uint32_t *)(uintptr_t)(*(const uint32_t *)(t + 8));
+            if (src_list[0] != 0) {
                 G_U32(0x0048F000u) = 0;
-                CALL_SUBCEL(src_list[0], out_cel + 0x00, 0, 0x00, 0x80, 0x20); CALL_DEBUG_NOP_WALL();
-                CALL_SUBCEL(src_list[0], out_cel + 0x15, 0, 0x20, 0x80, 0x40); CALL_DEBUG_NOP_WALL();
-                CALL_SUBCEL(src_list[0], out_cel + 0x2A, 0, 0x60, 0x80, 0x20); CALL_DEBUG_NOP_WALL();
-                CALL_SUBCEL(src_list[2], out_cel + 0x3F, 0, 0x00, 0x80, 0x20); CALL_DEBUG_NOP_WALL();
-                CALL_SUBCEL(src_list[2], out_cel + 0x54, 0, 0x20, 0x80, 0x40); CALL_DEBUG_NOP_WALL();
-                CALL_SUBCEL(src_list[2], out_cel + 0x69, 0, 0x60, 0x80, 0x20); CALL_DEBUG_NOP_WALL();
+                CALL_SUBCEL((void *)(uintptr_t)src_list[0], out_cel + 0x00, 0, 0x00, 0x80, 0x20); CALL_DEBUG_NOP_WALL();
+                CALL_SUBCEL((void *)(uintptr_t)src_list[0], out_cel + 0x15, 0, 0x20, 0x80, 0x40); CALL_DEBUG_NOP_WALL();
+                CALL_SUBCEL((void *)(uintptr_t)src_list[0], out_cel + 0x2A, 0, 0x60, 0x80, 0x20); CALL_DEBUG_NOP_WALL();
+                CALL_SUBCEL((void *)(uintptr_t)src_list[2], out_cel + 0x3F, 0, 0x00, 0x80, 0x20); CALL_DEBUG_NOP_WALL();
+                CALL_SUBCEL((void *)(uintptr_t)src_list[2], out_cel + 0x54, 0, 0x20, 0x80, 0x40); CALL_DEBUG_NOP_WALL();
+                CALL_SUBCEL((void *)(uintptr_t)src_list[2], out_cel + 0x69, 0, 0x60, 0x80, 0x20); CALL_DEBUG_NOP_WALL();
                 out_cel += 0x7E;
-                *(uint32_t **)(t + 8) = out_ptrs;
+                *(uint32_t *)(t + 8) = (uint32_t)(uintptr_t)out_ptrs;
                 out_ptrs += 6;
                 if (out_cel > (uint32_t *)0x0049273Fu) { CALL_DEBUG_PRINTF(); return; }
             }

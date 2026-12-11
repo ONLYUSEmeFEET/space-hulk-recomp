@@ -12,7 +12,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 #define G_F64(va)  (*(const double      *)(uintptr_t)(va))
 
 typedef void      (__cdecl *fn_void_t)(void);
@@ -248,7 +249,7 @@ static void __cdecl reimpl_Term_InitRosterDefaults(void) {
             t[10] = f10 | 0x4000000u;
             if (i == G_I32(0x0047A98Cu)) {
                 t[10] = f10 | 0x5000020u;
-                G_PTR(0x0047A9A4u) = t;
+                G_SET_PTR(0x0047A9A4u, t);
                 ((uint8_t *)t)[0x87] = 1;
                 ((uint8_t *)t)[0x88] = 1;
             } else if ((G_U8(0x004A2849u) & 0x20u) != 0) {
@@ -256,7 +257,7 @@ static void __cdecl reimpl_Term_InitRosterDefaults(void) {
                 G_U32(0x00472928u) &= 0xFFFFFFFEu;
             }
             if ((G_U32(0x00472928u) & 1u) != 0 && (*tr & 0x40u) == 0) {
-                *(uint8_t **)(tr + 2) = script_buf;
+                *(uint32_t *)(tr + 2) = (uint32_t)(uintptr_t)script_buf;
                 t[10] |= 0x20000000u;
                 t[0x12] = (uint32_t)i;
             }
@@ -569,7 +570,7 @@ static void __cdecl reimpl_Handle_Terminators(void) {
     for (;;) {
         int32_t idx = G_I32(0x0045A324u);
         uint32_t *term = (uint32_t *)(uintptr_t)0x00472008u + idx * 0x2E;
-        G_PTR(0x0045A320u) = term;
+        G_SET_PTR(0x0045A320u, term);
         if ((term[10] & 0x20u) != 0) {
             G_U32(0x0049D400u) = ((uint32_t *)(uintptr_t)0x0049D410u)[idx];
         }
@@ -590,7 +591,7 @@ static void __cdecl reimpl_Handle_Terminators(void) {
                     *aux |= 0x8000000u;
                     G_I32(0x00472D44u) = G_I32(0x00472D44u) - 1;
                     G_I32(0x00472D48u) = G_I32(0x00472D48u) + 1;
-                    G_PTR(0x00477EF0u) = term;
+                    G_SET_PTR(0x00477EF0u, term);
                     CALL_OBJ_TERM_DEATH(term);
                     CALL_STEALER_SCALE();
                 }
@@ -1490,7 +1491,7 @@ static void __cdecl reimpl_Term_SetPlayerControlled(uint32_t *term) {
         }
     }
 
-    G_PTR(0x0047A9A4u) = term;
+    G_SET_PTR(0x0047A9A4u, term);
     if (term == NULL) {
         G_U32(0x0047A98Cu) = 0xFFFFFFFFu;
     } else {
@@ -1499,7 +1500,7 @@ static void __cdecl reimpl_Term_SetPlayerControlled(uint32_t *term) {
             if ((G_U8(0x00472929u) & 0x40u) != 0) {
                 uint32_t *prev_cmd = (uint32_t *)G_PTR(0x0047A9A8u);
                 if (prev_cmd != NULL) prev_cmd[10] &= 0xFDFFFFFFu;
-                G_PTR(0x0047A9A8u) = term;
+                G_SET_PTR(0x0047A9A8u, term);
                 term[10] |= 0x2000000u;
             }
         } else {

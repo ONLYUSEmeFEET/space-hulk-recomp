@@ -12,6 +12,7 @@
  * mixer, so the guest's own streaming logic sees a real, monotonic audio clock.
  */
 #include "host/shims.h"
+#include "host/low_alloc.h"
 #include "host/hostlog.h"
 
 #include <SDL.h>
@@ -50,7 +51,7 @@ typedef struct DSObj {
     LONG   ref;
 } DSObj;
 
-static DSObj s_ds;
+static DSObj *s_ds;
 static DSBuf *s_bufs[MAX_BUFFERS];
 static SDL_mutex *s_mx;
 static SDL_AudioDeviceID s_dev;
@@ -189,10 +190,10 @@ static ULONG WINAPI buf_Release(DSBuf *self) {
             if (s_bufs[i] == self) s_bufs[i] = NULL;
         SDL_UnlockMutex(s_mx);
         if (self->pcm && InterlockedDecrement(&self->pcm->ref) == 0) {
-            free(self->pcm->data);
+            sh_low_free(self->pcm->data);
             free(self->pcm);
         }
-        free(self);
+        sh_low_free(self);
     }
     return (ULONG)(r < 0 ? 0 : r);
 }
@@ -326,11 +327,21 @@ static ULONG WINAPI ds_Release(DSObj *self) {
 }
 static HRESULT WINAPI ds_CreateSoundBuffer(DSObj *self, DSBUFFERDESC *d, DSBuf **out, IUnknown *unk) {
     (void)self; (void)unk;
-    DSBuf *b = (DSBuf *)calloc(1, sizeof(*b));
+#ifdef _WIN64
+    const uint32_t *u = (const uint32_t *)d;
+    DWORD dflags = u[1];
+    DWORD dbytes = u[2];
+    const WAVEFORMATEX *dwfx = (const WAVEFORMATEX *)(uintptr_t)u[4];
+#else
+    DWORD dflags = d->dwFlags;
+    DWORD dbytes = d->dwBufferBytes;
+    const WAVEFORMATEX *dwfx = d->lpwfxFormat;
+#endif
+    DSBuf *b = (DSBuf *)sh_low_calloc(1, sizeof(*b));
     b->vtbl = s_buf_vtbl;
     b->ref = 1;
-    b->flags = d->dwFlags;
-    if (d->dwFlags & DSBCAPS_PRIMARYBUFFER) {
+    b->flags = dflags;
+    if (dflags & DSBCAPS_PRIMARYBUFFER) {
         b->is_primary = 1;
         b->fmt.wFormatTag = WAVE_FORMAT_PCM;
         b->fmt.nChannels = 2;
@@ -339,22 +350,22 @@ static HRESULT WINAPI ds_CreateSoundBuffer(DSObj *self, DSBUFFERDESC *d, DSBuf *
         b->fmt.nBlockAlign = 4;
         b->fmt.nAvgBytesPerSec = 22050 * 4;
     } else {
-        if (!d->lpwfxFormat || d->lpwfxFormat->wFormatTag != WAVE_FORMAT_PCM) {
+        if (!dwfx || dwfx->wFormatTag != WAVE_FORMAT_PCM) {
             hl_fatal("dsound: CreateSoundBuffer with non-PCM format");
         }
-        memcpy(&b->fmt, d->lpwfxFormat, sizeof(PCMWAVEFORMAT));
+        memcpy(&b->fmt, dwfx, sizeof(PCMWAVEFORMAT));
         b->fmt.cbSize = 0;
         b->pcm = (PcmStore *)calloc(1, sizeof(PcmStore));
         b->pcm->ref = 1;
-        b->pcm->bytes = d->dwBufferBytes;
-        b->pcm->data = (uint8_t *)malloc(d->dwBufferBytes ? d->dwBufferBytes : 1);
-        memset(b->pcm->data, b->fmt.wBitsPerSample == 8 ? 0x80 : 0, d->dwBufferBytes);
+        b->pcm->bytes = dbytes;
+        b->pcm->data = (uint8_t *)sh_low_malloc(dbytes ? dbytes : 1);
+        memset(b->pcm->data, b->fmt.wBitsPerSample == 8 ? 0x80 : 0, dbytes);
     }
     b->freq = b->fmt.nSamplesPerSec;
     register_buf(b);
     *out = b;
     hl_log("IDirectSound::CreateSoundBuffer(flags=0x%08lX, %lu bytes, %lu Hz %u-bit %u ch) -> %p",
-           (unsigned long)d->dwFlags, (unsigned long)d->dwBufferBytes, (unsigned long)b->fmt.nSamplesPerSec,
+           (unsigned long)dflags, (unsigned long)dbytes, (unsigned long)b->fmt.nSamplesPerSec,
            b->fmt.wBitsPerSample, b->fmt.nChannels, (void *)b);
     return DS_OK;
 }
@@ -372,7 +383,7 @@ static HRESULT WINAPI ds_GetCaps(DSObj *self, DSCAPS *caps) {
 static HRESULT WINAPI ds_DuplicateSoundBuffer(DSObj *self, DSBuf *src, DSBuf **out) {
     (void)self;
     if (!src || src->is_primary) return DSERR_INVALIDPARAM;
-    DSBuf *b = (DSBuf *)calloc(1, sizeof(*b));
+    DSBuf *b = (DSBuf *)sh_low_calloc(1, sizeof(*b));
     *b = *src;
     b->ref = 1;
     b->playing = 0;
@@ -402,10 +413,11 @@ static void *s_ds_vtbl[] = {
 static HRESULT WINAPI sh_DirectSoundCreate(GUID *guid, DSObj **out, IUnknown *unk) {
     (void)guid; (void)unk;
     ensure_audio();
-    s_ds.vtbl = s_ds_vtbl;
-    s_ds.ref++;
-    *out = &s_ds;
-    hl_log("DirectSoundCreate -> %p (audio %s)", (void *)&s_ds, s_audio_ok ? "on" : "silent");
+    if (!s_ds) s_ds = (DSObj *)sh_low_calloc(1, sizeof(*s_ds));
+    s_ds->vtbl = s_ds_vtbl;
+    s_ds->ref++;
+    *out = s_ds;
+    hl_log("DirectSoundCreate -> %p (audio %s)", (void *)s_ds, s_audio_ok ? "on" : "silent");
     return DS_OK;
 }
 

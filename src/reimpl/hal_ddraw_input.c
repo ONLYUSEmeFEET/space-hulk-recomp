@@ -16,7 +16,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void (WINAPI *fn_sleep_t)(DWORD);
 typedef BOOL (WINAPI *fn_set_cursor_pos_t)(int, int);
@@ -121,9 +122,9 @@ static uint32_t __cdecl reimpl_HalDDraw_InitDeviceAndMode(void) {
     if (existing == NULL) {
         void *dd = NULL;
         hr = s_ddcreate(NULL, &dd, NULL);
-        G_PTR(0x004A4F48u) = dd;
+        G_SET_PTR(0x004A4F48u, dd);
     } else {
-        G_PTR(0x004A4F48u) = existing;
+        G_SET_PTR(0x004A4F48u, existing);
         hr = 0;
     }
 
@@ -154,7 +155,7 @@ static uint32_t __cdecl reimpl_HalDDraw_InitDeviceAndMode(void) {
                 if (hr == 0) {
                     G_U32(0x004A4F50u) = (caps[7] & 0x08u) ? 1u : 0u;
                     G_U32(0x004A4F54u) = (caps[6] & 0x08u) ? 1u : 0u;
-                    G_PTR(0x0045F28Cu) = dd;
+                    G_SET_PTR(0x0045F28Cu, dd);
                     return 1u;
                 }
             }
@@ -501,7 +502,7 @@ static void __cdecl reimpl_HalDDraw_ReleaseClipper(void) {
     if (obj != NULL) {
         fn_com_release_t rel = (fn_com_release_t)COM_VTBL(obj)[8 / 4];
         rel(obj);
-        G_PTR(0x0045F294u) = NULL;
+        G_SET_PTR(0x0045F294u, NULL);
     }
 }
 AB_WRAP_V0(0x00429920u, HalDDraw_ReleaseClipper)
@@ -565,7 +566,7 @@ static uint32_t __cdecl reimpl_HalInput_Init(void) {
 
     G_U32(0x004A4E98u) = 0x004A4ED0u;
     G_U32(0x004A4E9Cu) = 0x004A4F00u;
-    G_PTR(0x004A4EA4u) = CreateSemaphoreA(NULL, 1, 1, NULL);
+    G_SET_PTR(0x004A4EA4u, CreateSemaphoreA(NULL, 1, 1, NULL));
     G_U8(0x004A4F34u) = 0;
     UINT tid = s_tset(0x14u, 10u, reimpl_HalInput_TimerCallback, 0, 0);
     G_U32(0x004A4F30u) = (uint32_t)tid;
@@ -721,8 +722,8 @@ static void __cdecl reimpl_HalInput_DrawSoftwareCursor(
     uint8_t *buf_b = (uint8_t *)G_PTR(0x004A4E9Cu);
     uint8_t *restore_src = buf_b;
     uint8_t *save_dst = buf_a;
-    G_PTR(0x004A4E98u) = buf_b;
-    G_PTR(0x004A4E9Cu) = buf_a;
+    G_SET_PTR(0x004A4E98u, buf_b);
+    G_SET_PTR(0x004A4E9Cu, buf_a);
 
     for (; row >= min_row; row--) {
         if (!erase_rle) {

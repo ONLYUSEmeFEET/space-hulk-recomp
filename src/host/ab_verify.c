@@ -104,11 +104,13 @@ static const AbRegion k_regions[] = {
 };
 #define NUM_REGIONS (sizeof(k_regions) / sizeof(k_regions[0]))
 
+#ifndef SH_STANDALONE
 static size_t regions_total_size(void) {
     size_t s = 0;
     for (size_t i = 0; i < NUM_REGIONS; ++i) s += k_regions[i].size;
     return s;
 }
+#endif
 
 static void regions_save(uint8_t *dst) {
     size_t off = 0;

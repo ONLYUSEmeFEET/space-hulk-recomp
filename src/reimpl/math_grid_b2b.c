@@ -12,7 +12,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 #define G_F64(va)  (*(const double      *)(uintptr_t)(va))
 
 typedef void *   (__cdecl *fn_mem_alloc_t)(uint32_t size, uint32_t flags);
@@ -48,13 +49,13 @@ static void     __cdecl reimpl_Nav_ExpandNode(int32_t node, int8_t allow_vents);
  * ========================================================================= */
 static uint8_t __cdecl reimpl_Nav_AllocBuffers(void) {
     void *p = CALL_MEM_ALLOC(0x7EE0u, 0xC0000000u);
-    G_PTR(0x0049DBA0u) = p;
+    G_SET_PTR(0x0049DBA0u, p);
     if (!p) return 0;
     p = CALL_MEM_ALLOC(0x280u, 0xC0000000u);
-    G_PTR(0x0049DB48u) = p;
+    G_SET_PTR(0x0049DB48u, p);
     if (!p) return 0;
     p = CALL_MEM_ALLOC(0x280u, 0xC0000000u);
-    G_PTR(0x0049DB4Cu) = p;
+    G_SET_PTR(0x0049DB4Cu, p);
     return p != NULL ? 1 : 0;
 }
 AB_WRAP_R0(0x0041BE90u, Nav_AllocBuffers, uint8_t)
@@ -209,14 +210,14 @@ static uint8_t __cdecl reimpl_Grid_BuildMapAndNavGraph(void) {
         return 0;
     }
 
-    G_PTR(0x0049DB6Cu) = wp;
+    G_SET_PTR(0x0049DB6Cu, wp);
     wp[0] = 0;
     wp[0xB] = 0;
     wp[0x16] = 0;
 
     int32_t *edges_end = reimpl_Nav_BuildWaypointEdges(
         (int32_t *)G_PTR(0x0049DBA0u), wp + 0x17, (int8_t)((G_U8(0x00472929u) & 4u) != 0));
-    G_PTR(0x0049E3B0u) = edges_end;
+    G_SET_PTR(0x0049E3B0u, edges_end);
 
     int32_t rem_edges = ((int32_t)(uintptr_t)nav_base + (0x7EE0 - (int32_t)(uintptr_t)edges_end)) / 0x1C;
     if (rem_edges < 0) {
@@ -581,12 +582,12 @@ static uint8_t __cdecl reimpl_Grid_CheckLineOfSight(
                 hulk_ptr += step_major;
                 err += minor;
                 if (major <= err) {
-                    G_PTR(0x0049DBA4u) = hulk_ptr;
+                    G_SET_PTR(0x0049DBA4u, hulk_ptr);
                     if ((*hulk_ptr & block_mask) != 0) return 0;
                     err -= major;
                     hulk_ptr += step_minor;
                 }
-                G_PTR(0x0049DBA4u) = hulk_ptr;
+                G_SET_PTR(0x0049DBA4u, hulk_ptr);
                 if ((*hulk_ptr & block_mask) != 0) return 0;
                 rem--;
                 if (rem < 1) return 1;
@@ -600,7 +601,7 @@ static uint8_t __cdecl reimpl_Grid_CheckLineOfSight(
             uint32_t *p2 = p1;
             if (major <= err) {
                 uint32_t v = *p1;
-                G_PTR(0x0049DBA4u) = p1;
+                G_SET_PTR(0x0049DBA4u, p1);
                 if ((non_door_mask & v) != 0) return 0;
                 if ((block_mask & v & 8u) != 0) {
                     uint32_t *door = CALL_DOOR_BETWEEN((int32_t)(uintptr_t)p1, (int32_t)(uintptr_t)hulk_ptr);
@@ -611,7 +612,7 @@ static uint8_t __cdecl reimpl_Grid_CheckLineOfSight(
                 hulk_ptr = p1;
             }
             uint32_t v2 = *p2;
-            G_PTR(0x0049DBA4u) = p2;
+            G_SET_PTR(0x0049DBA4u, p2);
             if (rem > 1 && (non_door_mask & v2) != 0) return 0;
             if ((block_mask & v2 & 8u) != 0) {
                 uint32_t *door = CALL_DOOR_BETWEEN((int32_t)(uintptr_t)p2, (int32_t)(uintptr_t)hulk_ptr);
@@ -628,9 +629,12 @@ AB_WRAP_R7(0x0041D980u, Grid_CheckLineOfSight, uint8_t, uint32_t *, int32_t, int
  * @va 0x0041DC00 @name Nav_FindPath @status VERIFIED_AB
  * ========================================================================= */
 static int32_t __cdecl reimpl_Nav_FindPath(
-    uint8_t start_dir, int32_t ent_src, int32_t ent_dst, int32_t out_wp,
+    uint8_t start_dir, void *ent_src_p, void *ent_dst_p, void *out_wp_p,
     uint8_t cost_mode, int8_t turn_penalty, int8_t allow_vents)
 {
+    uint8_t *ent_src = (uint8_t *)ent_src_p;
+    uint8_t *ent_dst = (uint8_t *)ent_dst_p;
+    uint8_t *out_wp  = (uint8_t *)out_wp_p;
     int32_t *dyn_wp = (int32_t *)G_PTR(0x0049DB6Cu);
     if (turn_penalty == 0) {
         if (G_U8(0x004A2814u) == 0) return 5;
@@ -644,8 +648,8 @@ static int32_t __cdecl reimpl_Nav_FindPath(
         if (G_I32(0x0049DB7Cu) > 500) return 5;
     }
 
-    uint32_t *src_cell = *(uint32_t **)(uintptr_t)(ent_src + 0x0C);
-    uint32_t *dst_cell = *(uint32_t **)(uintptr_t)(ent_dst + 0x0C);
+    uint32_t *src_cell = (uint32_t *)(uintptr_t)(*(uint32_t *)(ent_src + 0x0C));
+    uint32_t *dst_cell = (uint32_t *)(uintptr_t)(*(uint32_t *)(ent_dst + 0x0C));
     if (dst_cell == src_cell) return 4;
 
     uint32_t block_mask = (turn_penalty != 0) ? 0x80u : 0x40u;
@@ -654,8 +658,8 @@ static int32_t __cdecl reimpl_Nav_FindPath(
 
     int32_t *dst_node = dyn_wp + 0xB;
     dyn_wp[0] = (int32_t)(uintptr_t)src_cell;
-    ((uint8_t *)dyn_wp)[0x16] = (uint8_t)(*(uint32_t *)(uintptr_t)(ent_src + 4) >> 16);
-    ((uint8_t *)dyn_wp)[0x17] = (uint8_t)(*(uint32_t *)(uintptr_t)(ent_src + 8) >> 16);
+    ((uint8_t *)dyn_wp)[0x16] = (uint8_t)(*(uint32_t *)(ent_src + 4) >> 16);
+    ((uint8_t *)dyn_wp)[0x17] = (uint8_t)(*(uint32_t *)(ent_src + 8) >> 16);
 
     if (allow_vents != 0) {
         uint8_t flags = 0x10u;
@@ -670,8 +674,8 @@ static int32_t __cdecl reimpl_Nav_FindPath(
     if ((*dst_cell & 0x800000u) == 0) {
         dst_node[0] = (int32_t)(uintptr_t)dst_cell;
         term_node = dyn_wp + 0x16;
-        ((uint8_t *)dyn_wp)[0x42] = (uint8_t)(*(uint32_t *)(uintptr_t)(ent_dst + 4) >> 16);
-        ((uint8_t *)dyn_wp)[0x43] = (uint8_t)(*(uint32_t *)(uintptr_t)(ent_dst + 8) >> 16);
+        ((uint8_t *)dyn_wp)[0x42] = (uint8_t)(*(uint32_t *)(ent_dst + 4) >> 16);
+        ((uint8_t *)dyn_wp)[0x43] = (uint8_t)(*(uint32_t *)(ent_dst + 8) >> 16);
         ((uint8_t *)dyn_wp)[0x44] = 0x10u;
     } else {
         int32_t *found = CALL_FIND_NODE((int32_t)(uintptr_t)dst_cell);
@@ -708,10 +712,10 @@ static int32_t __cdecl reimpl_Nav_FindPath(
     G_I32(0x0049DB8Cu) = 0;
     G_U8(0x0049E398u) = 0;
     int32_t *q0 = (int32_t *)G_PTR(0x0049DB48u);
-    G_PTR(0x0049E3ACu) = q0;
+    G_SET_PTR(0x0049E3ACu, q0);
     G_I32(0x0049DB5Cu) = 0xFFFFFF;
-    G_PTR(0x0049DB60u) = NULL;
-    G_PTR(0x0049DB74u) = q0 + 0xA0;
+    G_SET_PTR(0x0049DB60u, NULL);
+    G_SET_PTR(0x0049DB74u, q0 + 0xA0);
 
     reimpl_Nav_ExpandNode((int32_t)(uintptr_t)dyn_wp, allow_vents);
     uint32_t saved_turn = G_U32(0x0049DB58u);
@@ -722,17 +726,17 @@ static int32_t __cdecl reimpl_Nav_FindPath(
     uint32_t qidx = 0;
     G_U32(0x0049DB58u) = saved_turn;
 
-    int32_t **q_ptrs = (int32_t **)(uintptr_t)0x0049DB48u;
+    const uint32_t *q_ptrs = (const uint32_t *)(uintptr_t)0x0049DB48u;
     while (G_U8(0x0049E398u) == 0) {
         int32_t *q_end = (int32_t *)G_PTR(0x0049E3ACu);
-        int32_t *q_cur = q_ptrs[qidx];
+        int32_t *q_cur = (int32_t *)(uintptr_t)q_ptrs[qidx];
         if (q_end == q_cur) {
             G_U8(0x0049E398u) = 1;
         } else {
             qidx ^= 1u;
-            int32_t *q_next = q_ptrs[qidx];
-            G_PTR(0x0049E3ACu) = q_next;
-            G_PTR(0x0049DB74u) = q_next + 0xA0;
+            int32_t *q_next = (int32_t *)(uintptr_t)q_ptrs[qidx];
+            G_SET_PTR(0x0049E3ACu, q_next);
+            G_SET_PTR(0x0049DB74u, q_next + 0xA0);
             for (; q_cur < q_end; ++q_cur) {
                 reimpl_Nav_ExpandNode(*q_cur, allow_vents);
             }
@@ -751,9 +755,9 @@ static int32_t __cdecl reimpl_Nav_FindPath(
 
     if (best_cost < 0xFFFFFF && best_edge != NULL) {
         uint32_t *target_node = (uint32_t *)(uintptr_t)best_edge[0];
-        *(uint32_t *)(uintptr_t)(out_wp + 4) = ((uint32_t)((uint8_t *)target_node)[0x16] << 16) | 0x8000u;
-        *(uint32_t *)(uintptr_t)(out_wp + 8) = ((uint32_t)((uint8_t *)target_node)[0x17] << 16) | 0x8000u;
-        *(uint32_t *)(uintptr_t)(out_wp + 0x0C) = target_node[0];
+        *(uint32_t *)(out_wp + 4) = ((uint32_t)((uint8_t *)target_node)[0x16] << 16) | 0x8000u;
+        *(uint32_t *)(out_wp + 8) = ((uint32_t)((uint8_t *)target_node)[0x17] << 16) | 0x8000u;
+        *(uint32_t *)(out_wp + 0x0C) = target_node[0];
         *(int32_t *)G_PTR(0x0049DB6Cu) = 0;
         if (allow_vents != 0) {
             CALL_CHECK_VENT((int32_t)(uintptr_t)dyn_wp, (int32_t)(uintptr_t)best_edge);
@@ -767,18 +771,18 @@ static int32_t __cdecl reimpl_Nav_FindPath(
 
 static AbSlot *s_ab_Nav_FindPath;
 static int32_t __cdecl ab_Nav_FindPath(
-    uint8_t start_dir, int32_t ent_src, int32_t ent_dst, int32_t out_wp,
+    uint8_t start_dir, void *ent_src, void *ent_dst, void *out_wp,
     uint8_t cost_mode, int8_t turn_penalty, int8_t allow_vents)
 {
     int full = 0;
     if (!ab_enter(s_ab_Nav_FindPath, &full))
         return reimpl_Nav_FindPath(start_dir, ent_src, ent_dst, out_wp, cost_mode, turn_penalty, allow_vents);
-    ab_track_ptr((void *)(uintptr_t)out_wp, 0x10u);
+    ab_track_ptr(out_wp, 0x10u);
     ab_track_ptr(G_PTR(0x0049DBA0u), 0x7EE0u);
     ab_track_ptr(G_PTR(0x0049DB48u), 0x280u);
     ab_track_ptr(G_PTR(0x0049DB4Cu), 0x280u);
     ab_before_orig(s_ab_Nav_FindPath, full);
-    int32_t ro = ((int32_t (__cdecl *)(uint8_t, int32_t, int32_t, int32_t, uint8_t, int8_t, int8_t))0x0041DC00u)(
+    int32_t ro = ((int32_t (__cdecl *)(uint8_t, void *, void *, void *, uint8_t, int8_t, int8_t))(uintptr_t)0x0041DC00u)(
         start_dir, ent_src, ent_dst, out_wp, cost_mode, turn_penalty, allow_vents);
     ab_after_orig(s_ab_Nav_FindPath, full);
     int32_t rr = reimpl_Nav_FindPath(start_dir, ent_src, ent_dst, out_wp, cost_mode, turn_penalty, allow_vents);
@@ -795,9 +799,9 @@ static void __cdecl reimpl_Nav_ExpandNode(int32_t node, int8_t allow_vents) {
     if (G_U8(0x00460164u) != 0) CALL_DEBUG_BREAK();
 
     int32_t base_cost = *(int32_t *)(uintptr_t)(node + 4);
-    int32_t *edge = *(int32_t **)(uintptr_t)(node + 0x24);
+    int32_t *edge = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(node + 0x24));
     uint8_t side = *(uint8_t *)(uintptr_t)(node + 0x18) & 6u;
-    int32_t *first_edge = *(int32_t **)(uintptr_t)(node + 0x28);
+    int32_t *first_edge = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(node + 0x28));
     int32_t parent = *(int32_t *)(uintptr_t)(node + 0x20);
 
     while (count != 0 && G_U8(0x0049E398u) == 0) {
@@ -828,14 +832,14 @@ static void __cdecl reimpl_Nav_ExpandNode(int32_t node, int8_t allow_vents) {
                     *(int32_t *)(uintptr_t)(next + 0x20) = node;
                     *(uint8_t *)(uintptr_t)(next + 0x19) = (uint8_t)edge[4];
                     *(uint8_t *)(uintptr_t)(next + 0x18) |= side;
-                    *(int32_t **)(uintptr_t)(next + 0x28) = first_edge ? first_edge : edge;
+                    *(uint32_t *)(uintptr_t)(next + 0x28) = (uint32_t)(uintptr_t)(first_edge ? first_edge : edge);
                     int32_t *q_cur = (int32_t *)G_PTR(0x0049E3ACu);
                     if ((int32_t *)G_PTR(0x0049DB74u) == q_cur) {
                         CALL_DEBUG_BREAK();
                         G_U8(0x0049E398u) = 1;
                     } else {
                         *q_cur = next;
-                        G_PTR(0x0049E3ACu) = q_cur + 1;
+                        G_SET_PTR(0x0049E3ACu, q_cur + 1);
                     }
                     if (G_U8(0x00460164u) != 0) CALL_DEBUG_BREAK();
                 }
@@ -856,10 +860,10 @@ static void __cdecl reimpl_Nav_ExpandNode(int32_t node, int8_t allow_vents) {
                     }
                     if (meet_cost < G_I32(0x0049DB5Cu)) {
                         if (side == 4u) {
-                            int32_t *fe = *(int32_t **)(uintptr_t)(next + 0x28);
-                            if (fe != NULL) G_PTR(0x0049DB60u) = fe;
+                            int32_t *fe = (int32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(next + 0x28));
+                            if (fe != NULL) G_SET_PTR(0x0049DB60u, fe);
                         } else {
-                            G_PTR(0x0049DB60u) = first_edge ? first_edge : edge;
+                            G_SET_PTR(0x0049DB60u, first_edge ? first_edge : edge);
                         }
                         if (G_PTR(0x0049DB60u) != NULL) {
                             G_I32(0x0049DB5Cu) = meet_cost;
@@ -896,7 +900,7 @@ static void __cdecl ab_Nav_ExpandNode(int32_t node, int8_t allow_vents) {
  * ========================================================================= */
 static void __cdecl reimpl_Math_InitSinTable(void) {
     uint32_t *dst = (uint32_t *)CALL_MEM_ALLOC(0x400u, 0x40000000u);
-    G_PTR(0x0049D5A0u) = dst;
+    G_SET_PTR(0x0049D5A0u, dst);
     const uint32_t *src = (const uint32_t *)(uintptr_t)0x0049C610u;
     for (int i = 0; i < 0x100; ++i) {
         dst[i] = src[i & 0xFF];

@@ -13,7 +13,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void     (__cdecl *fn_void_t)(void);
 typedef void     (__cdecl *fn_free_buf_t)(void *buf);
@@ -107,11 +108,11 @@ static uint32_t __cdecl reimpl_Wall_Init(void) {
         G_U8(0x00477CD4u) = sp->set_bright_flag;
 
         if (CALL_FF_LOAD_CCB((const char *)(uintptr_t)sp->ccb1_str, sp->ccb1_tbl, 3, 0x40000000u) == 0) return 0xFFFFFFFFu;
-        G_PTR(0x00473534u) = G_PTR(0x004A272Cu);
+        G_SET_PTR(0x00473534u, G_PTR(0x004A272Cu));
         if (CALL_FF_LOAD_CCB((const char *)(uintptr_t)sp->ccb2_str, sp->ccb2_tbl, 3, 0x40000000u) == 0) return 0xFFFFFFFFu;
-        G_PTR(0x00473538u) = G_PTR(0x004A272Cu);
+        G_SET_PTR(0x00473538u, G_PTR(0x004A272Cu));
         if (CALL_FF_LOAD_CCB((const char *)(uintptr_t)sp->ccb3_str, sp->ccb3_tbl, 3, 0x40000000u) == 0) return 0xFFFFFFFFu;
-        G_PTR(0x0047353Cu) = G_PTR(0x004A272Cu);
+        G_SET_PTR(0x0047353Cu, G_PTR(0x004A272Cu));
         if (reimpl_Wall_LoadTilesetPaletteAndTables((const char *)(uintptr_t)sp->pal_str) == 0) return 0xFFFFFFFFu;
 
         reimpl_Wall_PrepareCelNopStub();
@@ -198,25 +199,27 @@ static uint32_t __cdecl reimpl_Wall_LoadTilesetPaletteAndTables(const char *pal_
     if (G_PTR(0x0045F290u) == NULL) {
         void *dd = G_PTR(0x0045F28Cu);
         typedef HRESULT (__stdcall *fn_cpal_t)(void *, DWORD, void *, void **, void *);
-        fn_cpal_t cpal = *(fn_cpal_t *)((uint8_t *)(*(void **)dd) + 0x14);
-        if (cpal(dd, 0x44, (void *)0x0049BCB0u, (void **)0x0045F290u, NULL) != 0) return 0;
+        fn_cpal_t cpal = (fn_cpal_t)(*(void ** const *)dd)[0x14 / 4];
+        void *new_pal = NULL;
+        if (cpal(dd, 0x44, (void *)0x0049BCB0u, &new_pal, NULL) != 0) return 0;
+        G_SET_PTR(0x0045F290u, new_pal);
     } else if (G_U32(0x0045A6FCu) == 0) {
         void *pal = G_PTR(0x0045F290u);
         typedef HRESULT (__stdcall *fn_se_t)(void *, DWORD, DWORD, DWORD, void *);
-        fn_se_t se = *(fn_se_t *)((uint8_t *)(*(void **)pal) + 0x18);
+        fn_se_t se = (fn_se_t)(*(void ** const *)pal)[0x18 / 4];
         if (se(pal, 0, 0, 0x100, (void *)0x0049BCB0u) != 0) return 0;
     }
     CALL_DD_SET_PAL(G_PTR(0x0045F278u), G_PTR(0x0045F290u));
     if (G_U32(0x0045A6FCu) != 0) CALL_BUILD_16LUT(G_PTR(0x0049CA18u), (void *)0x0049BCB0u);
 
     snprintf(path, sizeof(path), "%s%s%s", dir, pal_base, (const char *)(uintptr_t)0x00477D50u);
-    G_PTR(0x0045DE88u) = (void *)0x0049C500u;
-    G_PTR(0x0045DEB8u) = G_PTR(0x0049CA50u);
+    G_SET_PTR(0x0045DE88u, (void *)0x0049C500u);
+    G_SET_PTR(0x0045DEB8u, G_PTR(0x0049CA50u));
     if (CALL_FF_LOAD_INTO(path, &sz, G_PTR(0x0049CA50u), 0x10000u) == 0 || sz != 0x10000u) return 0;
 
     snprintf(path, sizeof(path), "%s%s%s", dir, pal_base, (const char *)(uintptr_t)0x00477D48u);
-    G_PTR(0x0045DE88u) = (void *)0x0049C500u;
-    G_PTR(0x0045DEB8u) = G_PTR(0x0049C600u);
+    G_SET_PTR(0x0045DE88u, (void *)0x0049C500u);
+    G_SET_PTR(0x0045DEB8u, G_PTR(0x0049C600u));
     if (CALL_FF_LOAD_INTO(path, &sz, G_PTR(0x0049C600u), 0x10000u) == 0 || sz != 0x10000u) return 0;
     G_U8(0x0045DF54u) = 1;
 
@@ -231,12 +234,12 @@ static uint32_t __cdecl reimpl_Wall_LoadTilesetPaletteAndTables(const char *pal_
     }
 
     snprintf(path, sizeof(path), "%s%s%s", dir, pal_base, (const char *)(uintptr_t)0x00477D30u);
-    G_PTR(0x0049BCA4u) = light_tbl;
+    G_SET_PTR(0x0049BCA4u, light_tbl);
     if (CALL_FF_LOAD_INTO(path, &sz, G_PTR(0x0049CA44u), 0x0E00u) == 0) return 0;
 
     uint8_t *scn_cel = (uint8_t *)G_PTR(0x00483EBCu);
-    *(void **)(scn_cel + 0x50) = G_PTR(0x0049CA44u);
-    if (*(void **)(scn_cel + 0x50) == NULL || sz != 0x0E00u) return 0;
+    *(uint32_t *)(scn_cel + 0x50) = G_U32(0x0049CA44u);
+    if (*(uint32_t *)(scn_cel + 0x50) == 0 || sz != 0x0E00u) return 0;
     *(uint32_t *)(scn_cel + 0x4C) = 0x0Du;
     return 1;
 }
@@ -253,7 +256,7 @@ AB_WRAP_V0(0x00430250u, Wall_PrepareCelNopStub)
  * ========================================================================= */
 static void __cdecl reimpl_Wall_BindTilesetStyleTable(void) {
     const uint8_t *t4 = NULL, *t5 = NULL;
-    G_PTR(0x0049BA30u) = (void *)0x00479628u;
+    G_SET_PTR(0x0049BA30u, (void *)0x00479628u);
     switch (G_U32(0x00472920u)) {
     case 3:  t4 = (const uint8_t *)0x004795C0u; t5 = (const uint8_t *)0x004795D0u; break;
     case 8:  t4 = (const uint8_t *)0x004795F0u; t5 = (const uint8_t *)0x004795E0u; break;
@@ -266,30 +269,30 @@ static void __cdecl reimpl_Wall_BindTilesetStyleTable(void) {
     case 13: case 14:
              t4 = (const uint8_t *)0x004795F0u; t5 = (const uint8_t *)0x00479600u; break;
     case 9:  t4 = (const uint8_t *)0x004795F0u; t5 = (const uint8_t *)0x004795B0u;
-             G_PTR(0x0049BA30u) = (void *)0x00479610u; break;
+             G_SET_PTR(0x0049BA30u, (void *)0x00479610u); break;
     case 12: case 16:
              t4 = (const uint8_t *)0x004795F0u; t5 = (const uint8_t *)0x00479580u; break;
     case 15: t4 = (const uint8_t *)0x004795F0u; t5 = (const uint8_t *)0x00479550u; break;
     case 0: case 2:
              t4 = (const uint8_t *)0x004795F0u; t5 = (const uint8_t *)0x004795A0u;
-             G_PTR(0x0049BA30u) = (void *)0x00479610u; break;
+             G_SET_PTR(0x0049BA30u, (void *)0x00479610u); break;
     }
 
     if (t4 != NULL || t5 != NULL) {
-        uint8_t **tmpl = (uint8_t **)0x00479688u;
+        const uint32_t *tmpl = (const uint32_t *)0x00479688u;
         uint32_t *dst = (uint32_t *)0x0048F1B0u;
         for (int i = 0; i < 16; ++i, dst += 3) {
             uint8_t v5 = t5[i], v4 = t4[i];
             dst[0] = ((const uint32_t *)0x0049CE40u)[(v5 & 7u) * 3u];
             dst[1] = ((const uint32_t *)0x0049CE44u)[(v4 & 7u) * 3u];
             dst[2] = ((const uint32_t *)0x0049CE48u)[(v5 & 7u) * 3u];
-            uint8_t *t = tmpl[i];
-            *(uint32_t **)(t + 8) = dst;
-            *(void **)(t + 12) = (((v5 & 8u) == 0) && ((v4 & 8u) == 0)) ? (void *)0x00479230u : (void *)0x00479270u;
+            uint8_t *t = (uint8_t *)(uintptr_t)tmpl[i];
+            *(uint32_t *)(t + 8) = (uint32_t)(uintptr_t)dst;
+            *(uint32_t *)(t + 12) = (((v5 & 8u) == 0) && ((v4 & 8u) == 0)) ? 0x00479230u : 0x00479270u;
             *(uint32_t *)(t + 20) = (((v5 & 0x10u) == 0) && ((v4 & 0x10u) == 0)) ? 0u : 1u;
             if ((v5 & 0x20u) != 0 || (v4 & 0x20u) != 0) {
                 *(uint32_t *)(t + 4) = 4u;
-                *(void **)(t + 12) = (void *)0x004792B0u;
+                *(uint32_t *)(t + 12) = 0x004792B0u;
                 *(uint32_t *)(t + 16) = 0x400000u;
             }
         }

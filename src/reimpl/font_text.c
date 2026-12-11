@@ -13,7 +13,8 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
 typedef void   *(__cdecl *fn_mem_alloc_t)(size_t sz, uint32_t flags);
 typedef void    (__cdecl *fn_mem_free_t)(void *ptr);
@@ -344,7 +345,7 @@ static void __cdecl reimpl_Font_DrawFormattedText(uint32_t x, uint32_t y, const 
             continue;
         case 0x89u: {
             uint8_t idx = *p++;
-            const uint8_t *sub = *(const uint8_t * const *)(uintptr_t)(G_U32(0x0049D58Cu) + (uint32_t)idx * 4u);
+            const uint8_t *sub = (const uint8_t *)(uintptr_t)(*(const uint32_t *)(uintptr_t)(G_U32(0x0049D58Cu) + (uint32_t)idx * 4u));
             if (sub != NULL && sp < 5) {
                 stack[++sp] = p;
                 p = sub;

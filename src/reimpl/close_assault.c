@@ -11,9 +11,10 @@
 #define G_U8(va)   (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_I32(va)  (*(volatile int32_t  *)(uintptr_t)(va))
 #define G_U32(va)  (*(volatile uint32_t *)(uintptr_t)(va))
-#define G_PTR(va)  (*(void * volatile   *)(uintptr_t)(va))
+#define G_PTR(va)  ((void *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)(va)))
+#define G_SET_PTR(va, v) (*(volatile uint32_t *)(uintptr_t)(va) = (uint32_t)(uintptr_t)(v))
 
-typedef void     *(__cdecl *fn_ff_load_t)(const char *path, size_t *out_sz, uint32_t flags);
+typedef void     *(__cdecl *fn_ff_load_t)(const char *path, uint32_t *out_sz, uint32_t flags);
 typedef void     *(__cdecl *fn_mem_alloc_t)(size_t sz, uint32_t flags);
 typedef void      (__cdecl *fn_tgv_decode_t)(void *ctx, void *frame);
 typedef void      (__cdecl *fn_draw_cel_t)(void *cel, int32_t mode, int32_t arg3);
@@ -82,14 +83,14 @@ static void     __cdecl reimpl_CloseAssault_DebugHookStubB(void);
  * @va 0x0041E9D0 @name CloseAssault_InitAnimations @status VERIFIED_AB
  * ========================================================================= */
 static uint32_t __cdecl reimpl_CloseAssault_InitAnimations(void) {
-    size_t sz = 0;
+    uint32_t sz = 0;
     uint8_t *buf = (uint8_t *)CALL_FF_LOAD((const char *)(uintptr_t)0x00460334u, &sz, 0x40000000u);
     if (!buf) return 1;
 
     uint8_t *cur = buf;
     for (int i = 0; i < 17; ++i) {
         int32_t cnt = ((const int32_t *)(uintptr_t)0x00460220u)[i];
-        ((uint8_t **)(uintptr_t)0x0049DB00u)[i] = cur;
+        ((uint32_t *)(uintptr_t)0x0049DB00u)[i] = (uint32_t)(uintptr_t)cur;
         for (int32_t k = 0; k < cnt; ++k) {
             cur += *(int32_t *)(cur + 4);
         }
@@ -97,7 +98,7 @@ static uint32_t __cdecl reimpl_CloseAssault_InitAnimations(void) {
     if ((size_t)(cur - buf) != sz) return 1;
 
     uint32_t *ctx = (uint32_t *)(uintptr_t)0x0049D7B0u;
-    G_PTR(0x0049D7A8u) = ctx;
+    G_SET_PTR(0x0049D7A8u, ctx);
     for (int i = 0; i < 0xD1; ++i) ctx[i] = 0;
 
     ctx[10]   = (uint32_t)(uintptr_t)CALL_MEM_ALLOC(0xF310u, 0x40000000u);
@@ -108,7 +109,7 @@ static uint32_t __cdecl reimpl_CloseAssault_InitAnimations(void) {
         G_U32(0x0049D754u) = 0;
         G_U32(0x0049D75Cu) = 0;
         G_U32(0x0049D76Cu) = 0xF00000u;
-        G_PTR(0x0049D7A4u) = (void *)0x0049D750u;
+        G_SET_PTR(0x0049D7A4u, (void *)0x0049D750u);
         G_U32(0x0049D770u) = 0x0049C500u;
         G_U32(0x0049D784u) = 0x0Fu;
         G_U32(0x0049D78Cu) = 0x11FFFFFu;
@@ -153,16 +154,16 @@ static uint32_t __cdecl reimpl_CloseAssault_RenderAnimFrame(uint32_t flags, int8
     if (cur_anim != -1 && (advance != 0 || G_I32(0x0049D74Cu) == 0)) {
         G_U32(0x0049DAF8u) |= flags;
         if ((flags & 4u) != 0) {
-            G_PTR(0x0049DAF4u) = G_PTR(0x0049DB00u);
+            G_SET_PTR(0x0049DAF4u, G_PTR(0x0049DB00u));
         } else if (G_I32(0x0049D74Cu) == 0) {
-            G_PTR(0x0049DAF4u) = ((void **)(uintptr_t)0x0049DB00u)[cur_anim];
+            G_SET_PTR(0x0049DAF4u, (void *)(uintptr_t)((const uint32_t *)(uintptr_t)0x0049DB00u)[cur_anim]);
         }
         uint32_t *ctx = (uint32_t *)G_PTR(0x0049D7A8u);
         uint8_t *frm = (uint8_t *)G_PTR(0x0049DAF4u);
         CALL_TGV_DECODE(ctx, frm);
         if ((flags & 4u) == 0) {
             G_I32(0x0049D74Cu) = G_I32(0x0049D74Cu) + 1;
-            G_PTR(0x0049DAF4u) = frm + *(int32_t *)(frm + 4);
+            G_SET_PTR(0x0049DAF4u, frm + *(int32_t *)(frm + 4));
         }
         cel[0x0D] &= 0xFFFFFFBFu;
         uint32_t fb = ctx[10];
@@ -312,11 +313,11 @@ static void __cdecl reimpl_CloseAssault_HandlePlayerMeleeInput(int8_t is_attack)
 
     uint32_t *cels = (uint32_t *)(uintptr_t)0x0049D3C0u;
     uint32_t *player = (uint32_t *)G_PTR(0x0047A9A4u);
-    uint8_t **tbl;
+    const uint32_t *tbl;
     uint32_t variant;
 
     if (is_attack == 0) {
-        tbl = (uint8_t **)(uintptr_t)0x004733C0u;
+        tbl = (const uint32_t *)(uintptr_t)0x004733C0u;
         if (cels[G_I32(0x0049D438u)] != 0 && G_PTR(0x00472938u) == NULL) do_r = 1;
         if (cels[G_I32(0x0049D48Cu)] != 0 && G_PTR(0x00472934u) == NULL && do_r && (rnd & 0x400000u) != 0) {
             do_r = 0; do_l = 1;
@@ -328,7 +329,7 @@ static void __cdecl reimpl_CloseAssault_HandlePlayerMeleeInput(int8_t is_attack)
             if (rem < 4 || rem >= win || (((uint8_t *)player)[0x2B] & 8u) != 0) {
                 if (rem < 4) { do_l = 0; do_r = 0; }
             } else {
-                tbl = (uint8_t **)(uintptr_t)0x00473410u;
+                tbl = (const uint32_t *)(uintptr_t)0x00473410u;
                 variant = (uint32_t)(8 - rem);
                 if ((st_flags & 8u) == 0) {
                     if (cels[G_I32(0x0049D438u)] != 0 && G_PTR(0x00472938u) == NULL) {
@@ -342,7 +343,7 @@ static void __cdecl reimpl_CloseAssault_HandlePlayerMeleeInput(int8_t is_attack)
             }
         }
     } else {
-        tbl = (uint8_t **)(uintptr_t)0x00473320u;
+        tbl = (const uint32_t *)(uintptr_t)0x00473320u;
         if (cels[G_I32(0x0049D438u)] != 0 && G_PTR(0x00472938u) == NULL &&
             (((const uint8_t *)(uintptr_t)0x0045C7A9u)[player[8] * 0x18u] & 1u) != 0) {
             do_r = 1;
@@ -360,7 +361,7 @@ static void __cdecl reimpl_CloseAssault_HandlePlayerMeleeInput(int8_t is_attack)
             int32_t rem = G_I32(0x0049D478u) - G_I32(0x0049D440u);
             int32_t win = ((st_flags & 8u) != 0) ? G_I32(0x0049D3FCu) : G_I32(0x0049D3ACu);
             if (rem > 3 && rem < win) {
-                tbl = (uint8_t **)(uintptr_t)0x00473370u;
+                tbl = (const uint32_t *)(uintptr_t)0x00473370u;
                 G_U8(0x0049D4B8u) = 1;
                 variant = (uint32_t)(8 - rem);
             }
@@ -368,20 +369,20 @@ static void __cdecl reimpl_CloseAssault_HandlePlayerMeleeInput(int8_t is_attack)
     }
 
     if (do_r) {
-        uint8_t *anim = tbl[player[8]];
-        G_PTR(0x00472938u) = anim;
+        uint8_t *anim = (uint8_t *)(uintptr_t)tbl[player[8]];
+        G_SET_PTR(0x00472938u, anim);
         if (anim != NULL) {
-            G_PTR(0x00472938u) = anim + variant * 0x0Cu;
+            G_SET_PTR(0x00472938u, anim + variant * 0x0Cu);
             if ((((const uint8_t *)(uintptr_t)0x0045C7A8u)[player[8] * 0x18u] & 1u) != 0) {
                 G_I32(0x0049D47Cu) = CALL_SFX_PLAY(0x12, 0x78, 0, 0, 0x6C00);
             }
         }
     }
     if (do_l) {
-        uint8_t *anim = tbl[player[9]];
-        G_PTR(0x00472934u) = anim;
+        uint8_t *anim = (uint8_t *)(uintptr_t)tbl[player[9]];
+        G_SET_PTR(0x00472934u, anim);
         if (anim != NULL) {
-            G_PTR(0x00472934u) = anim + variant * 0x0Cu;
+            G_SET_PTR(0x00472934u, anim + variant * 0x0Cu);
             if ((((const uint8_t *)(uintptr_t)0x0045C7A8u)[player[9] * 0x18u] & 1u) != 0) {
                 G_I32(0x0049D4D0u) = CALL_SFX_PLAY(0x16, 0x78, 0, 0, 0x6C00);
             }
@@ -396,7 +397,7 @@ AB_WRAP_V1(0x00424460u, CloseAssault_HandlePlayerMeleeInput, int8_t)
 static void __cdecl reimpl_CloseAssault_TriggerDoorBashSwing(void *term) {
     if (term == G_PTR(0x0047A9A4u) && G_PTR(0x00472934u) == NULL && G_PTR(0x00472938u) == NULL) {
         uint32_t r = CALL_RAND_FAST();
-        G_PTR(0x00472934u) = (uint8_t *)G_PTR(0x00473388u) + (r & 3u) * 0x0Cu;
+        G_SET_PTR(0x00472934u, (uint8_t *)G_PTR(0x00473388u) + (r & 3u) * 0x0Cu);
         if (G_I32(0x0049D4D0u) == 0) {
             G_I32(0x0049D4D0u) = CALL_SFX_PLAY(0x16, 0x78, 0, 0, 0x6C00);
         }
@@ -430,7 +431,7 @@ static void __cdecl reimpl_Draw_FirstPerson_CloseCombat_Weapons(void) {
             CALL_DRAW_CEL(cel, 1, 0);
             if (adv != 0) {
                 anim_l = reimpl_CloseAssault_AdvanceWeaponAnim(anim_l);
-                G_PTR(0x00472934u) = anim_l;
+                G_SET_PTR(0x00472934u, anim_l);
             }
         }
     }
@@ -454,7 +455,7 @@ static void __cdecl reimpl_Draw_FirstPerson_CloseCombat_Weapons(void) {
             CALL_DRAW_CEL(cel, 1, 0);
             if (adv != 0) {
                 anim_r = reimpl_CloseAssault_AdvanceWeaponAnim(anim_r);
-                G_PTR(0x00472938u) = anim_r;
+                G_SET_PTR(0x00472938u, anim_r);
             }
         }
     }
@@ -596,7 +597,7 @@ static void __cdecl reimpl_CloseAssault_UpdateFSM(void) {
 
     if (G_I32(0x0049D4A8u) > 0) G_I32(0x0049D4ECu) = G_I32(0x0049D4A8u);
     int32_t st = G_I32(0x0049D4ECu);
-    G_PTR(0x0049D498u) = fsm + st * 0x10 + 0x38;
+    G_SET_PTR(0x0049D498u, fsm + st * 0x10 + 0x38);
     uint8_t sf = fsm[st * 0x10 + 0x3C];
     G_U32(0x0049D4C4u) = sf;
     G_I32(0x0049D440u) = 0;
@@ -730,7 +731,7 @@ static uint32_t __cdecl reimpl_CloseAssault_StartEngagement(uint32_t *term, uint
         uint8_t *fsm = (uint8_t *)G_PTR(0x00472D38u);
         int32_t st = G_I32(0x0049D4ECu);
         G_I32(0x0049D4A8u) = 0;
-        G_PTR(0x0049D498u) = fsm + st * 0x10 + 0x38;
+        G_SET_PTR(0x0049D498u, fsm + st * 0x10 + 0x38);
         G_U32(0x0049D4C4u) = fsm[st * 0x10 + 0x3C];
         G_I32(0x0049D440u) = 0;
         G_U8(0x0049D3BCu) = 0;
@@ -750,11 +751,11 @@ static uint32_t __cdecl reimpl_CloseAssault_StartEngagement(uint32_t *term, uint
         G_U8(0x0049D4E8u) = 1;
         G_I32(0x0049D3B0u) = CALL_GUEST_CLOCK();
         if (G_PTR(0x00472934u) == NULL && term[9] == 5u) {
-            G_PTR(0x00472934u) = (void *)0x00472DD8u;
+            G_SET_PTR(0x00472934u, (void *)0x00472DD8u);
             G_I32(0x0049D4D0u) = CALL_SFX_PLAY(0x16, 0x78, 0, 0, 0x6C00);
         }
         if (G_PTR(0x00472938u) == NULL && term[8] == 5u) {
-            G_PTR(0x00472938u) = (void *)0x00472DD8u;
+            G_SET_PTR(0x00472938u, (void *)0x00472DD8u);
             G_I32(0x0049D47Cu) = CALL_SFX_PLAY(0x12, 0x78, 0, 0, 0x6C00);
         }
     } else {
