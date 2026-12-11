@@ -19,6 +19,10 @@ static uint8_t *s_snap_pre;
 static uint8_t *s_snap_orig;
 static uint32_t s_holdrand_pre;
 static uint32_t s_holdrand_orig;
+static void    *s_mut_ptr;
+static size_t   s_mut_size;
+static uint8_t  s_mut_pre[512];
+static uint8_t  s_mut_orig[512];
 
 /* Guest MSVC 4.x CRT _getptd() at 0x0044D2B0; holdrand is at ptd + 0x14. */
 static uint32_t *guest_holdrand_ptr(void) {
@@ -52,9 +56,8 @@ typedef struct AbRegion {
 } AbRegion;
 
 static const AbRegion k_regions[] = {
-    { 0x0045BBF0u, 0x0045D700u - 0x0045BBF0u }, /* projectiles, flames, mission clock/freeze/state */
-    { 0x00460500u, 0x0047A9F0u - 0x00460500u }, /* 74,796 B .MIS image, RNG tables/state, active term */
-    { 0x0049C4E0u, 0x0049D600u - 0x0049C4E0u }, /* RNG counter, Close Assault FSM, term inputs */
+    { 0x0045B700u, 0x0047A9F0u - 0x0045B700u }, /* all mission/sim .data: flags, projectiles, flames, 74KB .MIS, RNG */
+    { 0x0049C4E0u, 0x0049E3B0u - 0x0049C4E0u }, /* RNG counter, Close Assault FSM, term inputs, nav/LOS globals */
 };
 #define NUM_REGIONS (sizeof(k_regions) / sizeof(k_regions[0]))
 
@@ -88,9 +91,14 @@ void ab_install_all(void) {
         s_snap_orig = (uint8_t *)malloc(sz);
         if (!s_snap_pre || !s_snap_orig) hl_fatal("ab_verify: out of memory");
     }
+    int ab_limit = s_slot_count;
+    char lim_env[32];
+    if (GetEnvironmentVariableA("HULKHOST_AB_LIMIT", lim_env, sizeof(lim_env)) > 0) {
+        ab_limit = atoi(lim_env);
+    }
     for (int i = 0; i < s_slot_count; ++i) {
         AbSlot *s = &s_slots[i];
-        void *target = g_host.ab_verify ? s->ab_wrapper_fn : s->reimpl_fn;
+        void *target = (g_host.ab_verify && i < ab_limit) ? s->ab_wrapper_fn : s->reimpl_fn;
         memcpy(s->orig5, (const void *)(uintptr_t)s->va, 5);
         int32_t rel = (int32_t)((uintptr_t)target - (uintptr_t)(s->va + 5u));
         s->jmp5[0] = 0xE9;
@@ -106,6 +114,8 @@ int ab_enter(AbSlot *slot, int *out_full_mem) {
         return 0; /* run replacement directly */
     }
     s_in_ab = 1;
+    s_mut_ptr = NULL;
+    s_mut_size = 0;
     slot->calls++;
     int full = (!slot->pure_fn) || (slot->full_mem_checks < 64);
     if (full) slot->full_mem_checks++;
@@ -113,8 +123,15 @@ int ab_enter(AbSlot *slot, int *out_full_mem) {
     return 1;
 }
 
+void ab_track_ptr(void *ptr, size_t size) {
+    if (!ptr || size == 0 || size > sizeof(s_mut_pre)) return;
+    s_mut_ptr = ptr;
+    s_mut_size = size;
+}
+
 void ab_before_orig(AbSlot *slot, int full_mem) {
     s_holdrand_pre = *guest_holdrand_ptr();
+    if (s_mut_ptr) memcpy(s_mut_pre, s_mut_ptr, s_mut_size);
     if (full_mem) {
         regions_save(s_snap_pre);
     }
@@ -123,10 +140,12 @@ void ab_before_orig(AbSlot *slot, int full_mem) {
 
 void ab_after_orig(AbSlot *slot, int full_mem) {
     s_holdrand_orig = *guest_holdrand_ptr();
+    if (s_mut_ptr) memcpy(s_mut_orig, s_mut_ptr, s_mut_size);
     if (full_mem) {
         regions_save(s_snap_orig);
         regions_restore(s_snap_pre);
     }
+    if (s_mut_ptr) memcpy(s_mut_ptr, s_mut_pre, s_mut_size);
     *guest_holdrand_ptr() = s_holdrand_pre;
     write_patch5(slot->va, slot->jmp5);
 }
@@ -140,6 +159,15 @@ void ab_after_reimpl(AbSlot *slot, int full_mem, uint32_t ret_orig, uint32_t ret
     if (s_holdrand_orig != holdrand_reimpl) {
         hl_fatal("ab_verify: MISMATCH in %s (0x%08X) call #%llu: CRT holdrand orig=0x%08X reimpl=0x%08X",
                  slot->name, slot->va, (unsigned long long)slot->calls, s_holdrand_orig, holdrand_reimpl);
+    }
+    if (s_mut_ptr && memcmp(s_mut_orig, s_mut_ptr, s_mut_size) != 0) {
+        for (size_t i = 0; i < s_mut_size; ++i) {
+            uint8_t cv = ((const uint8_t *)s_mut_ptr)[i];
+            if (s_mut_orig[i] != cv) {
+                hl_fatal("ab_verify: MISMATCH in %s (0x%08X) call #%llu arg+0x%X: orig=0x%02X reimpl=0x%02X",
+                         slot->name, slot->va, (unsigned long long)slot->calls, (unsigned)i, s_mut_orig[i], cv);
+            }
+        }
     }
     if (full_mem) {
         size_t off = 0;
