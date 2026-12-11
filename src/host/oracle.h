@@ -60,7 +60,11 @@ int  oracle_timer_kill(UINT timer_id);
 uint64_t fnv1a_update(uint64_t h, const void *data, size_t len);
 #define FNV1A_OFFSET 0xCBF29CE484222325ull
 
-/* Entry point used by reimpl_MissionFrameLoop so oracle input recording/replay stays active. */
-void oracle_sample_input(void);
+/* Entry points used by reimpl_MissionFrameLoop and reimpl_MainGame so oracle hooks stay active. */
+void     oracle_sample_input(void);
+void     oracle_play_intro_tgv(const char *name, char flag);
+uint32_t oracle_hall_menu(void);
+uint32_t oracle_start_mission(void);
+uint32_t oracle_mission_frame_loop(void);
 
 #endif

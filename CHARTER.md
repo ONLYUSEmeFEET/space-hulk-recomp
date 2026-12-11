@@ -39,4 +39,7 @@ Ship an **accurate** Windows 11 port of *Space Hulk: Vengeance of the Blood Ange
   - Deterministic mode virtualizes `GetTickCount`, `QueryPerformanceCounter/Frequency`, `GetLocalTime` (`_clock`), `Sleep`, and the async WinMM mission/motion-tracker timers (`0x00404810`, `0x0042B0D0`), and seeds both CRT `_srand` and custom RNG `0x00477CD8` at `StartMission`.
   - `.shrec` recorder/replayer captures per-frame inputs plus 64-bit FNV-1a hashes of the mission simulation state (`sim_hash`) and 320×240 front buffer + palette (`fb_hash`).
   - Determinism gate (`tools/test_p1_determinism.ps1`) verified **0 mismatches** across 2 independent replays each of `TUT1`, `TUT3` (including Close Assault slow-motion), and `CMP01` (500 frames each; 3,000/3,000 frames bit-exact).
-- **Next (P2):** install A/B per-call detour verification harness and begin replacing leaf functions (math, RNG `0x00429C10`, grid/HulkPtr helpers) verified against the `.shrec` corpus.
+- **P2 (Replace & verify):** complete (tag `phase2-reimpl-complete`).
+  - All **642 / 642 `LIFT_1TO1` functions** (214,860 / 214,860 bytes, 100.00%) replaced in C11 under `src/reimpl/` across 29 modules (11 batches), tracked in `docs/REIMPL_STATUS.md`.
+  - Verified with `tools/build.ps1 -VerifyOracle -VerifyAB`: 0 compiler warnings, 0 A/B mismatches across `cmp01_500.shrec`, `tut1_500.shrec`, and `tut3_500.shrec` (1,500/1,500 frames bit-exact on both `sim_hash` and `fb_hash`).
+- **Next (P3):** drop the guest EXE runtime dependency (standalone i686, then x64 with 32-bit canonical offsets).

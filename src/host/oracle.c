@@ -416,6 +416,35 @@ void oracle_sample_input(void) {
     }
 }
 
+void oracle_play_intro_tgv(const char *name, char flag) {
+    if (orig_PlayIntroTgv) {
+        hk_PlayIntroTgv(name, flag);
+    } else {
+        ((void (__cdecl *)(const char *, char))0x00408B70u)(name, flag);
+    }
+}
+
+uint32_t oracle_hall_menu(void) {
+    if (orig_HallMenu) {
+        return hk_HallMenu();
+    }
+    return ((uint32_t (__cdecl *)(void))0x0040FC90u)();
+}
+
+uint32_t oracle_start_mission(void) {
+    if (orig_StartMission) {
+        return hk_StartMission();
+    }
+    return ((uint32_t (__cdecl *)(void))0x00414930u)();
+}
+
+uint32_t oracle_mission_frame_loop(void) {
+    if (orig_MissionFrameLoop) {
+        return hk_MissionFrameLoop();
+    }
+    return ((uint32_t (__cdecl *)(void))0x0042A830u)();
+}
+
 void oracle_install_hooks(void) {
     if (g_host.is_setup) return;
     if (!g_host.deterministic && !g_host.mission[0] && !g_host.record_path[0] && !g_host.replay_path[0]) {

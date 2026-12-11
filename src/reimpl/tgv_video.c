@@ -27,6 +27,7 @@ typedef int32_t (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, in
 typedef void    (__cdecl *fn_str_t)(const char *s);
 typedef uint32_t (__cdecl *fn_str_r_u32_t)(const char *s);
 typedef void    (__cdecl *fn_ptr_t)(void *p);
+typedef void    (__cdecl *fn_i32_t)(int32_t a);
 typedef void    (__cdecl *fn_i32_i32_t)(int32_t a, int32_t b);
 typedef uint32_t (__cdecl *fn_decomp_t)(const char *src, uint8_t *dst);
 typedef void   *(__cdecl *fn_load_alloc_t)(const char *path, size_t *out_sz, uint32_t flags);
@@ -45,7 +46,7 @@ typedef void   *(__cdecl *fn_load_alloc_t)(const char *path, size_t *out_sz, uin
 #define CALL_TGV_BLIT_SURF  ((fn_ptr_t)0x00408CB0u)
 #define CALL_DDRAW_FLIP     ((fn_void_t)0x00404300u)
 #define CALL_PAL_FADE       ((fn_i32_i32_t)0x004174B0u)
-#define CALL_TGV_PRESENT    ((fn_void_t)0x00408E50u)
+#define CALL_TGV_PRESENT    ((fn_i32_t)0x00408E50u)
 #define CALL_DECOMPRESS     ((fn_decomp_t)0x004068C0u)
 #define CALL_LOAD_ALLOC     ((fn_load_alloc_t)0x00429780u)
 
@@ -377,7 +378,7 @@ static uint8_t __cdecl reimpl_TGV_PlayNamedMovie(const char *name, int8_t fade_o
         CALL_TGV_BLIT_SURF(surf);
         CALL_DDRAW_FLIP();
         CALL_PAL_FADE(0, 0x1F);
-        CALL_TGV_PRESENT();
+        CALL_TGV_PRESENT(1);
     }
     uint8_t skipped = G_U8(0x0045B1E4u);
     G_U8(0x0045D4A4u) = 1;
