@@ -94,20 +94,56 @@ static int find_root(char *out) {
     return -1;
 }
 
+static char s_crash_log_path[MAX_PATH];
+
 static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep) {
     const EXCEPTION_RECORD *er = ep->ExceptionRecord;
     const CONTEXT *c = ep->ContextRecord;
+    uintptr_t img_base = (uintptr_t)GetModuleHandleA(NULL);
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    FILE *cf = fopen(s_crash_log_path[0] ? s_crash_log_path : "crashes.log", "a");
 #ifdef _WIN64
-    hl_log("UNHANDLED EXCEPTION 0x%08lX at RIP=0x%016llX (access %s 0x%016llX)", (unsigned long)er->ExceptionCode,
-           (unsigned long long)c->Rip, er->NumberParameters >= 2 ? (er->ExceptionInformation[0] ? "write" : "read") : "?",
+    uintptr_t rva = (c->Rip >= img_base && c->Rip < img_base + 0x02000000u) ? (uintptr_t)(c->Rip - img_base) : 0u;
+    hl_log("UNHANDLED EXCEPTION 0x%08lX at RIP=0x%016llX (RVA=0x%08llX, access %s 0x%016llX)",
+           (unsigned long)er->ExceptionCode, (unsigned long long)c->Rip, (unsigned long long)rva,
+           er->NumberParameters >= 2 ? (er->ExceptionInformation[0] ? "write" : "read") : "?",
            er->NumberParameters >= 2 ? (unsigned long long)er->ExceptionInformation[1] : 0ull);
     hl_log("  RAX=%016llX RBX=%016llX RCX=%016llX RDX=%016llX RSI=%016llX RDI=%016llX RBP=%016llX RSP=%016llX",
            (unsigned long long)c->Rax, (unsigned long long)c->Rbx, (unsigned long long)c->Rcx,
            (unsigned long long)c->Rdx, (unsigned long long)c->Rsi, (unsigned long long)c->Rdi,
            (unsigned long long)c->Rbp, (unsigned long long)c->Rsp);
+    if (cf) {
+        fprintf(cf, "=== %04u-%02u-%02u %02u:%02u:%02u [x64] ===\n",
+                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        fprintf(cf, "EXCEPTION 0x%08lX at RIP=0x%016llX (base=0x%016llX RVA=0x%08llX, access %s 0x%016llX)\n",
+                (unsigned long)er->ExceptionCode, (unsigned long long)c->Rip, (unsigned long long)img_base,
+                (unsigned long long)rva,
+                er->NumberParameters >= 2 ? (er->ExceptionInformation[0] ? "write" : "read") : "?",
+                er->NumberParameters >= 2 ? (unsigned long long)er->ExceptionInformation[1] : 0ull);
+        fprintf(cf, "  RAX=%016llX RBX=%016llX RCX=%016llX RDX=%016llX\n",
+                (unsigned long long)c->Rax, (unsigned long long)c->Rbx, (unsigned long long)c->Rcx, (unsigned long long)c->Rdx);
+        fprintf(cf, "  RSI=%016llX RDI=%016llX RBP=%016llX RSP=%016llX\n",
+                (unsigned long long)c->Rsi, (unsigned long long)c->Rdi, (unsigned long long)c->Rbp, (unsigned long long)c->Rsp);
+        fprintf(cf, "  R8 =%016llX R9 =%016llX R10=%016llX R11=%016llX\n",
+                (unsigned long long)c->R8, (unsigned long long)c->R9, (unsigned long long)c->R10, (unsigned long long)c->R11);
+        fprintf(cf, "  R12=%016llX R13=%016llX R14=%016llX R15=%016llX\n",
+                (unsigned long long)c->R12, (unsigned long long)c->R13, (unsigned long long)c->R14, (unsigned long long)c->R15);
+        const uint64_t *sp = (const uint64_t *)(uintptr_t)c->Rsp;
+        for (int i = 0; i < 32 && !IsBadReadPtr(sp + i, 8); ++i) {
+            uint64_t v = sp[i];
+            if (v >= img_base && v < img_base + 0x00100000u) {
+                fprintf(cf, "  stack[%2d] = RVA 0x%08llX\n", i, (unsigned long long)(v - img_base));
+            }
+        }
+        fflush(cf);
+        fclose(cf);
+    }
 #else
-    hl_log("UNHANDLED EXCEPTION 0x%08lX at EIP=0x%08lX (access %s 0x%08lX)", (unsigned long)er->ExceptionCode,
-           (unsigned long)c->Eip, er->NumberParameters >= 2 ? (er->ExceptionInformation[0] ? "write" : "read") : "?",
+    uintptr_t rva = (c->Eip >= img_base && c->Eip < img_base + 0x02000000u) ? (uintptr_t)(c->Eip - img_base) : 0u;
+    hl_log("UNHANDLED EXCEPTION 0x%08lX at EIP=0x%08lX (RVA=0x%08lX, access %s 0x%08lX)",
+           (unsigned long)er->ExceptionCode, (unsigned long)c->Eip, (unsigned long)rva,
+           er->NumberParameters >= 2 ? (er->ExceptionInformation[0] ? "write" : "read") : "?",
            er->NumberParameters >= 2 ? (unsigned long)er->ExceptionInformation[1] : 0ul);
     hl_log("  EAX=%08lX EBX=%08lX ECX=%08lX EDX=%08lX ESI=%08lX EDI=%08lX EBP=%08lX ESP=%08lX",
            (unsigned long)c->Eax, (unsigned long)c->Ebx, (unsigned long)c->Ecx, (unsigned long)c->Edx,
@@ -116,6 +152,16 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep) {
     for (int i = 0; i < 16 && !IsBadReadPtr(sp + i, 4); ++i) {
         uint32_t v = sp[i];
         if (v >= 0x00401000u && v < 0x00459000u) hl_log("  stack[%2d] = 0x%08X (guest .text)", i, v);
+    }
+    if (cf) {
+        fprintf(cf, "=== %04u-%02u-%02u %02u:%02u:%02u [i686] ===\n",
+                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        fprintf(cf, "EXCEPTION 0x%08lX at EIP=0x%08lX (RVA=0x%08lX, access %s 0x%08lX)\n",
+                (unsigned long)er->ExceptionCode, (unsigned long)c->Eip, (unsigned long)rva,
+                er->NumberParameters >= 2 ? (er->ExceptionInformation[0] ? "write" : "read") : "?",
+                er->NumberParameters >= 2 ? (unsigned long)er->ExceptionInformation[1] : 0ul);
+        fflush(cf);
+        fclose(cf);
     }
 #endif
     hl_close();
@@ -287,6 +333,7 @@ int main(int argc, char **argv) {
     char user_dir[MAX_PATH];
     snprintf(user_dir, sizeof(user_dir), "%s\\user", host_dir);
     _mkdir(user_dir);
+    snprintf(s_crash_log_path, sizeof(s_crash_log_path), "%s\\crashes.log", user_dir);
     snprintf(g_host.shot_dir, sizeof(g_host.shot_dir), "%s\\shots", user_dir);
     if (g_host.shot_every) _mkdir(g_host.shot_dir);
     if (!log_path[0]) snprintf(log_path, sizeof(log_path), "%s\\%s", user_dir,
