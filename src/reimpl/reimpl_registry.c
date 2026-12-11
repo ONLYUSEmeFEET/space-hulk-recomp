@@ -22,6 +22,11 @@ void reimpl_register_wall_init(void);
 void reimpl_register_sprites_parts(void);
 void reimpl_register_renderer_3d(void);
 void reimpl_register_raster_asm(void);
+void reimpl_register_font_text(void);
+void reimpl_register_tactical_ui_a(void);
+void reimpl_register_tactical_ui_b(void);
+void reimpl_register_scanner_a(void);
+void reimpl_register_scanner_b(void);
 
 void reimpl_register_all(void) {
     reimpl_register_math_rng_grid();
@@ -43,4 +48,9 @@ void reimpl_register_all(void) {
     reimpl_register_sprites_parts();
     reimpl_register_renderer_3d();
     reimpl_register_raster_asm();
+    reimpl_register_font_text();
+    reimpl_register_tactical_ui_a();
+    reimpl_register_tactical_ui_b();
+    reimpl_register_scanner_a();
+    reimpl_register_scanner_b();
 }

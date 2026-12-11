@@ -55,7 +55,12 @@ HOST_SRCS := \
 	src/reimpl/wall_init.c \
 	src/reimpl/sprites_parts.c \
 	src/reimpl/renderer_3d.c \
-	src/reimpl/raster_asm.c
+	src/reimpl/raster_asm.c \
+	src/reimpl/font_text.c \
+	src/reimpl/tactical_ui_a.c \
+	src/reimpl/tactical_ui_b.c \
+	src/reimpl/scanner_a.c \
+	src/reimpl/scanner_b.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 
