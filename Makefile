@@ -69,7 +69,8 @@ HOST_SRCS := \
 	src/reimpl/frontend_b.c \
 	src/reimpl/hal_system_crt.c \
 	src/reimpl/hal_ddraw_input.c \
-	src/reimpl/hal_audio_media.c
+	src/reimpl/hal_audio_media.c \
+	src/reimpl/hal_netplay_entry.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 
