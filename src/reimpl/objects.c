@@ -67,7 +67,7 @@ typedef void      (__cdecl *fn_obj_tick_cb_t)(uint32_t *obj, void *desc);
 
 static void      __cdecl reimpl_Objects_StampTileFlags(void);
 static uint8_t   __cdecl reimpl_Object_ApplyDamage(uint32_t *obj, int32_t dmg);
-static uint8_t   __cdecl reimpl_Object_DropAtUnit(uint32_t *obj, int32_t ent, int8_t drop_dmg);
+static uint8_t   __cdecl reimpl_Object_DropAtUnit(uint32_t *obj, const void *ent, int8_t drop_dmg);
 static uint32_t *__cdecl reimpl_Object_FindFirstOnTile(uint32_t tile, uint32_t type, int8_t unseen_only);
 static uint32_t *__cdecl reimpl_Object_FindNextOnTile(int32_t prev_obj, uint32_t tile, uint32_t type);
 static uint8_t   __cdecl reimpl_Object_PickupOrActivate(uint8_t *term, uint32_t *obj);
@@ -261,19 +261,20 @@ AB_WRAP_V2(0x00409D10u, Object_DamageAllOnTile, uint32_t, int32_t)
 /* =========================================================================
  * @va 0x00409D70 @name Object_DropAtUnit @status VERIFIED_AB
  * ========================================================================= */
-static uint8_t __cdecl reimpl_Object_DropAtUnit(uint32_t *obj, int32_t ent, int8_t drop_dmg) {
+static uint8_t __cdecl reimpl_Object_DropAtUnit(uint32_t *obj, const void *ent_p, int8_t drop_dmg) {
+    const uint8_t *ent = (const uint8_t *)ent_p;
     uint32_t otype = ((uint8_t *)obj)[0x21];
     *obj &= 0xFFBFDCFFu;
     uint8_t sfx = *(const uint8_t *)(uintptr_t)(0x0045B44Au + otype * 0x1Cu);
     if (sfx != 0) {
-        CALL_AUDIO_PLAY3D((int32_t)sfx, 0x14, *(uint32_t *)(uintptr_t)(ent + 4),
-                          *(uint32_t *)(uintptr_t)(ent + 8), 0x7200);
+        CALL_AUDIO_PLAY3D((int32_t)sfx, 0x14, *(const uint32_t *)(ent + 4),
+                          *(const uint32_t *)(ent + 8), 0x7200);
     }
-    uint32_t *tile = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(ent + 0x0C));
+    uint32_t *tile = (uint32_t *)(uintptr_t)(*(const uint32_t *)(ent + 0x0C));
     *tile |= 0x20u;
     obj[3] = (uint32_t)(uintptr_t)tile;
-    obj[1] = *(uint32_t *)(uintptr_t)(ent + 4);
-    obj[2] = *(uint32_t *)(uintptr_t)(ent + 8);
+    obj[1] = *(const uint32_t *)(ent + 4);
+    obj[2] = *(const uint32_t *)(ent + 8);
 
     if (drop_dmg == 0) {
         *obj |= 0x200u;
@@ -296,7 +297,7 @@ static uint8_t __cdecl reimpl_Object_DropAtUnit(uint32_t *obj, int32_t ent, int8
     *tile |= 0xC0u;
     return 1;
 }
-AB_WRAP_R3(0x00409D70u, Object_DropAtUnit, uint8_t, uint32_t *, int32_t, int8_t)
+AB_WRAP_R3(0x00409D70u, Object_DropAtUnit, uint8_t, uint32_t *, const void *, int8_t)
 
 /* =========================================================================
  * @va 0x00409E50 @name Object_FindVisibleToUnit @status VERIFIED_AB
@@ -680,7 +681,7 @@ static uint8_t __cdecl reimpl_Object_DropCarried(uint32_t *term, uint32_t drop_x
         reimpl_Object_FindFirstOnTile((uint32_t)(uintptr_t)tile, otype, 0) != NULL) {
         return 0;
     }
-    if (reimpl_Object_DropAtUnit(obj, (int32_t)(uintptr_t)tmp, 0) != 0) {
+    if (reimpl_Object_DropAtUnit(obj, tmp, 0) != 0) {
         term[0x0B] = 0xFFFFFFFFu;
     }
     CALL_OBJ_MOVED(term);

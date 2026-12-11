@@ -25,7 +25,7 @@ typedef void      (__cdecl *fn_scanner_follow_t)(void *ent);
 typedef void      (__cdecl *fn_script_ff_t)(int32_t track);
 typedef void      (__cdecl *fn_script_assign_t)(uint32_t *term, int8_t arg2);
 typedef void      (__cdecl *fn_tact_clear_order_t)(int32_t slot, int32_t idx);
-typedef uint8_t   (__cdecl *fn_obj_drop_at_t)(uint32_t *obj, int32_t ent, int8_t dmg);
+typedef uint8_t   (__cdecl *fn_obj_drop_at_t)(uint32_t *obj, const void *ent, int8_t dmg);
 typedef void      (__cdecl *fn_audio_stop_t)(uint32_t handle);
 typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, uint32_t x, uint32_t y, int32_t vol);
 typedef void      (__cdecl *fn_stealer_release_t)(uint32_t term);
@@ -497,7 +497,7 @@ static uint8_t __cdecl reimpl_Term_Kill(uint32_t *term, uint32_t cause) {
     CALL_STEALER_RELEASE((uint32_t)(uintptr_t)term);
     if (term[0x0B] != 0xFFFFFFFFu) {
         uint32_t oi = term[0x0B];
-        CALL_OBJ_DROP_AT((uint32_t *)(uintptr_t)0x00472740u + oi * 10u, (int32_t)(uintptr_t)term, 1);
+        CALL_OBJ_DROP_AT((uint32_t *)(uintptr_t)0x00472740u + oi * 10u, term, 1);
         drop_type = *(uint8_t *)(uintptr_t)(0x00472761u + oi * 0x28u);
         term[0x0B] = 0xFFFFFFFFu;
     }

@@ -5,6 +5,7 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#include "host/low_alloc.h"
 #include "host/shims.h"
 
 #include <windows.h>
@@ -930,7 +931,9 @@ static int32_t __cdecl reimpl_Campaign_RunBriefingScreen(uint32_t roster_va, cha
     G_U32(0x0049EA38u) = 0;
 
     uint32_t clips[2] = { 0x0045FE00u, 0 };
-    char bank_path[80];
+    static char *s_bank_path = NULL;
+    if (!s_bank_path) s_bank_path = (char *)sh_low_malloc(80);
+    char *bank_path = s_bank_path;
     memcpy(bank_path, (const void *)(uintptr_t)0x0045FE88u, 24);
     strcat(bank_path, (const char *)(uintptr_t)0x0045FE7Cu);
 

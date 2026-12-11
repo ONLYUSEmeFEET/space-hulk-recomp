@@ -89,7 +89,7 @@ static void     __cdecl reimpl_Renderer_ResetLocalVisGrid(uint32_t cam_va);
 static void     __cdecl reimpl_Renderer_CastVisibilityRays(uint32_t *cam_unit);
 static void     __cdecl reimpl_Renderer_WalkRayTiles(int32_t tx, int32_t ty);
 static void     __cdecl reimpl_Renderer_EmitWallOrDoor(uint32_t gx, uint32_t gy, uint32_t *meta, uint32_t dir_flags, uint32_t depth);
-static void     __cdecl reimpl_Renderer_InsertSortedSprite(uint32_t ent_va, uint32_t cel_va, uint32_t aux, uint32_t z_off, uint32_t scale, uint32_t flags, uint32_t depth4);
+static void     __cdecl reimpl_Renderer_InsertSortedSprite(const void *ent, uint32_t cel_va, uint32_t aux, uint32_t z_off, uint32_t scale, uint32_t flags, uint32_t depth4);
 static void     __cdecl reimpl_Renderer_EmitTileContents(uint32_t gx, uint32_t gy, uint32_t *meta, uint32_t dir_idx, uint32_t depth);
 static void     __cdecl reimpl_Renderer_TransformVertices(void);
 static void     __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, int32_t vcnt);
@@ -678,12 +678,13 @@ AB_WRAP_V5(0x0042C510u, Renderer_EmitWallOrDoor, uint32_t, uint32_t, uint32_t *,
  * @va 0x0042CCE0 @name Renderer_InsertSortedSprite @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Renderer_InsertSortedSprite(
-    uint32_t ent_va, uint32_t cel_va, uint32_t aux, uint32_t z_off,
+    const void *ent_p, uint32_t cel_va, uint32_t aux, uint32_t z_off,
     uint32_t scale, uint32_t flags, uint32_t depth4)
 {
+    const uint8_t *ent = (const uint8_t *)ent_p;
     uint32_t *cam = (uint32_t *)G_PTR(0x0049CEE4u);
-    int32_t ex = *(int32_t *)(uintptr_t)(ent_va + 4u);
-    int32_t ey = *(int32_t *)(uintptr_t)(ent_va + 8u);
+    int32_t ex = *(const int32_t *)(ent + 4u);
+    int32_t ey = *(const int32_t *)(ent + 8u);
     int32_t dist = CALL_ABS(ex - (int32_t)cam[1]) + CALL_ABS(ey - (int32_t)cam[2]);
 
     uint32_t *ins = (uint32_t *)G_PTR(0x00492894u);
@@ -712,15 +713,15 @@ static void __cdecl reimpl_Renderer_InsertSortedSprite(
 }
 static AbSlot *s_ab_Renderer_InsertSortedSprite;
 static void __cdecl ab_Renderer_InsertSortedSprite(
-    uint32_t ent_va, uint32_t cel_va, uint32_t aux, uint32_t z_off,
+    const void *ent_p, uint32_t cel_va, uint32_t aux, uint32_t z_off,
     uint32_t scale, uint32_t flags, uint32_t depth4)
 {
     int full = 0;
     if (!ab_enter(s_ab_Renderer_InsertSortedSprite, &full)) {
-        reimpl_Renderer_InsertSortedSprite(ent_va, cel_va, aux, z_off, scale, flags, depth4);
+        reimpl_Renderer_InsertSortedSprite(ent_p, cel_va, aux, z_off, scale, flags, depth4);
         return;
     }
-    reimpl_Renderer_InsertSortedSprite(ent_va, cel_va, aux, z_off, scale, flags, depth4);
+    reimpl_Renderer_InsertSortedSprite(ent_p, cel_va, aux, z_off, scale, flags, depth4);
 }
 
 /* =========================================================================
@@ -907,7 +908,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
         tmp_ent[1] = tx_fp + 0x8000;
         tmp_ent[2] = ty_fp + 0x8000;
         uint32_t fidx = (G_U32(0x0047A994u) + (uint32_t)ty + (uint32_t)tx + (uint32_t)(uintptr_t)tile) & 3u;
-        reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)tmp_ent,
+        reimpl_Renderer_InsertSortedSprite(tmp_ent,
             ((const uint32_t *)0x0049D390u)[fidx], 0, 0, G_U32(0x0049D3A0u), 0x24000u, (uint32_t)(sdepth * 4));
     }
 
@@ -919,7 +920,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
             uint32_t oi = (thash + k) & 7u;
             tmp_ent[1] = ((const int32_t *)0x0045AEB0u)[oi] + tx_fp;
             tmp_ent[2] = ((const int32_t *)0x0045AF30u)[oi] + ty_fp;
-            reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)tmp_ent,
+            reimpl_Renderer_InsertSortedSprite(tmp_ent,
                 ((const uint32_t *)0x0049CBC0u)[gi], 0, 0, ((const uint32_t *)0x0045AFB0u)[gi] << 16, 0, (uint32_t)(sdepth * 4));
         }
     }
@@ -930,7 +931,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
         tmp_ent[2] = ((const int32_t *)0x0045AF30u)[(-thash - 1u) & 0x0Fu] + ty_fp;
         uint32_t cel = ((const uint32_t *)0x0049CC00u)[gh];
         if (cel != 0) {
-            reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)tmp_ent,
+            reimpl_Renderer_InsertSortedSprite(tmp_ent,
                 cel, 0, 0, ((const uint32_t *)0x0045AFF0u)[gh] << 16, 0, (uint32_t)(sdepth * 4));
         }
     }
@@ -938,7 +939,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
     if ((mv & 0x100000u) != 0) {
         for (uint32_t *cp = (uint32_t *)0x0045A910u; cp < (uint32_t *)0x0045AEB0u; cp += 0x12) {
             if ((((uint8_t *)cp)[3] & 0xC0u) != 0 && (uint32_t *)(uintptr_t)cp[3] == tile) {
-                reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)cp,
+                reimpl_Renderer_InsertSortedSprite(cp,
                     ((const uint32_t *)0x0049CBC0u)[cp[8]], 0, cp[7],
                     ((const uint32_t *)0x0045AFB0u)[cp[8]] << 16, 0, (uint32_t)(sdepth * 4));
             }
@@ -951,7 +952,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                 uint32_t cel, sc;
                 if ((*pr & 0x800000u) == 0) { cel = G_U32(0x0049CAD8u); sc = 0x140000u; }
                 else { cel = ((const uint32_t *)0x0049CAA0u)[((uint8_t *)pr)[0x32]]; sc = 0x320000u; }
-                reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)pr, cel, 0, pr[7], sc, 0x20000u, (uint32_t)(sdepth * 4));
+                reimpl_Renderer_InsertSortedSprite(pr, cel, 0, pr[7], sc, 0x20000u, (uint32_t)(sdepth * 4));
             }
         }
     }
@@ -965,14 +966,14 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                 if (ot == 6u)      cel = G_U32(0x0049CD20u);
                 else if (ot == 2u) cel = ((const uint32_t *)0x0049CCC0u)[(((*o & 0x200u) == 0) ? 9u : 8u)];
                 else               cel = ((const uint32_t *)0x0049CCC0u)[(uint32_t)(uint8_t)o[8] + (uint32_t)ot * 4u];
-                reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)o, cel, 0, o[7],
+                reimpl_Renderer_InsertSortedSprite(o, cel, 0, o[7],
                     ((const uint32_t *)0x004790D4u)[ot], 0, (uint32_t)(sdepth * 4));
                 if (ot == 6u && (uint8_t)o[8] != 0) {
-                    reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)o,
+                    reimpl_Renderer_InsertSortedSprite(o,
                         ((const uint32_t *)0x0049CD20u)[(uint8_t)o[8]], 0, 0x3800u, 0x1000000u, 0, (uint32_t)(sdepth * 4));
                 }
             } else {
-                reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)o,
+                reimpl_Renderer_InsertSortedSprite(o,
                     ((const uint32_t *)0x0049CAA0u)[(uint8_t)o[8]], 0, o[7], 0x320000u, 0x20000u, (uint32_t)(sdepth * 4));
             }
         }
@@ -994,7 +995,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                     uint32_t af = ((*t & 0x10000u) == 0)
                                   ? (uint32_t)(int32_t)((const int8_t *)0x004790B0u)[oct]
                                   : (uint32_t)((uint8_t)t[0x0C] & 7u);
-                    reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)t,
+                    reimpl_Renderer_InsertSortedSprite(t,
                         0x00476290u + oct * 0x30u, 0x00473570u + oct * 4u, 0,
                         (t[9] + ca_l + 0xC800u) * 0x100u + t[8] + ca_r, af | 0x10000u, (uint32_t)(sdepth * 4));
                 }
@@ -1009,13 +1010,13 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                 uint32_t oct = (((*t - h) + 0x10u) & 0xE0u) >> 5;
                 uint8_t df = (uint8_t)t[0x0C] >> 1;
                 if (df < 3u) {
-                    reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)t,
+                    reimpl_Renderer_InsertSortedSprite(t,
                         0x00476290u + oct * 0x30u, 0x00473570u + oct * 4u, 0,
                         (t[9] + 0xC800u) * 0x100u + t[8], ((uint32_t)(df + 1u) & 7u) | 0x18000u, (uint32_t)(sdepth * 4));
                 } else {
                     int32_t di = (int32_t)df - 3;
                     if (di > 3) di = 3;
-                    reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)t,
+                    reimpl_Renderer_InsertSortedSprite(t,
                         ((const uint32_t *)0x0049CA60u)[di], 0, 0, ((const uint32_t *)0x00479120u)[di], 0, (uint32_t)(sdepth * 4));
                 }
             }
@@ -1041,7 +1042,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                     sc = 0xAA0000u;
                     cel = ((const uint32_t *)0x0049CA80u)[(int32_t)st[9] / 2];
                 }
-                reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)st, cel, 0, 0, sc, 0, (uint32_t)(sdepth * 4));
+                reimpl_Renderer_InsertSortedSprite(st, cel, 0, 0, sc, 0, (uint32_t)(sdepth * 4));
             }
 
             sf = st[0x0B];
@@ -1063,7 +1064,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                         pfl = tv & 0x400u;
                     }
                     if (pf > 6) pf = 6;
-                    reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)st,
+                    reimpl_Renderer_InsertSortedSprite(st,
                         ((const uint32_t *)0x0049CDE0u)[pf], 0, 0, 0x12C0000u, pfl, (uint32_t)(sdepth * 4));
                 } else {
                     uint32_t pfl = 0, cel;
@@ -1077,9 +1078,9 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                         pfl = tv & 0x400u;
                         cel = ((const uint32_t *)0x0049CDE0u)[tv & 3u];
                     }
-                    reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)st, cel, 0, 0, 0x12C0000u, pfl, (uint32_t)(sdepth * 4));
+                    reimpl_Renderer_InsertSortedSprite(st, cel, 0, 0, 0x12C0000u, pfl, (uint32_t)(sdepth * 4));
                     if ((int32_t)st[9] >= 1 && (int32_t)st[9] <= 6) {
-                        reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)st,
+                        reimpl_Renderer_InsertSortedSprite(st,
                             ((const uint32_t *)0x0049CA80u)[(int32_t)st[9] / 2], 0, 0, 0xC80000u, 0, (uint32_t)(sdepth * 4));
                     }
                 }
@@ -1099,20 +1100,20 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                         CALL_CEL_SHADE8((uint8_t *)G_PTR(0x0049D114u), shl);
                         shield_sc = (st[0x0E] + 900u) * 0x4000u;
                         if ((int32_t)shield_sc > 0x1450000) shield_sc = 0x1450000u;
-                        reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)st, G_U32(0x0049D114u), 0, 0, shield_sc, 0, (uint32_t)(sdepth * 4));
+                        reimpl_Renderer_InsertSortedSprite(st, G_U32(0x0049D114u), 0, 0, shield_sc, 0, (uint32_t)(sdepth * 4));
                     }
                     if ((st[9] & 3u) == 0) st[0x0B] &= 0xFBFFFFFFu;
-                    reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)st,
+                    reimpl_Renderer_InsertSortedSprite(st,
                         ((const uint32_t *)0x0049D100u)[mf], 0, 0, 0xE10000u, 0, (uint32_t)(sdepth * 4));
                     if ((((uint8_t *)st)[0x2E] & 2u) != 0) {
-                        reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)st,
+                        reimpl_Renderer_InsertSortedSprite(st,
                             G_U32(0x0049D118u), 0, 0, shield_sc, 0, (uint32_t)(sdepth * 4));
                     }
                 } else if ((int32_t)s9 < 8) {
-                    reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)st,
+                    reimpl_Renderer_InsertSortedSprite(st,
                         ((const uint32_t *)0x0049CA80u)[(int32_t)s9 / 2], 0, 0, 0xAA0000u, 0, (uint32_t)(sdepth * 4));
                 } else {
-                    reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)st,
+                    reimpl_Renderer_InsertSortedSprite(st,
                         G_U32(0x0049D100u), 0, 0, 0xE10000u, 0, (uint32_t)(sdepth * 4));
                 }
             }
@@ -1147,7 +1148,7 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                     zoff = st[0x15]; fl = 0; sc = 0xAA0000u; aux = 0;
                     cel = ((const uint32_t *)0x0049CA80u)[(int32_t)st[9] / 2];
                 }
-                reimpl_Renderer_InsertSortedSprite((uint32_t)(uintptr_t)st, cel, aux, zoff, sc, fl, (uint32_t)(sdepth * 4));
+                reimpl_Renderer_InsertSortedSprite(st, cel, aux, zoff, sc, fl, (uint32_t)(sdepth * 4));
             }
         }
     }
