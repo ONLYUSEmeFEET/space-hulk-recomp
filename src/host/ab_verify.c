@@ -11,6 +11,8 @@
 #include <string.h>
 
 #define MAX_AB_SLOTS 1024
+#define AB_MAX_TRACK 4
+#define AB_MAX_TRACK_SIZE 0x8000u
 
 static AbSlot   s_slots[MAX_AB_SLOTS];
 static int      s_slot_count;
@@ -19,10 +21,11 @@ static uint8_t *s_snap_pre;
 static uint8_t *s_snap_orig;
 static uint32_t s_holdrand_pre;
 static uint32_t s_holdrand_orig;
-static void    *s_mut_ptr;
-static size_t   s_mut_size;
-static uint8_t  s_mut_pre[512];
-static uint8_t  s_mut_orig[512];
+static int      s_mut_count;
+static void    *s_mut_ptr[AB_MAX_TRACK];
+static size_t   s_mut_size[AB_MAX_TRACK];
+static uint8_t *s_mut_pre[AB_MAX_TRACK];
+static uint8_t *s_mut_orig[AB_MAX_TRACK];
 
 /* Guest MSVC 4.x CRT _getptd() at 0x0044D2B0; holdrand is at ptd + 0x14. */
 static uint32_t *guest_holdrand_ptr(void) {
@@ -56,8 +59,8 @@ typedef struct AbRegion {
 } AbRegion;
 
 static const AbRegion k_regions[] = {
-    { 0x0045B700u, 0x0047A9F0u - 0x0045B700u }, /* all mission/sim .data: flags, projectiles, flames, 74KB .MIS, RNG */
-    { 0x0049C4E0u, 0x0049E3B0u - 0x0049C4E0u }, /* RNG counter, Close Assault FSM, term inputs, nav/LOS globals */
+    { 0x0045B700u, 0x0049BA80u - 0x0045B700u }, /* mission/sim .data + .bss (up to async voice stream struct) */
+    { 0x0049BC80u, 0x0049E3F0u - 0x0049BC80u }, /* trig tables, RNG counter, Close Assault, term inputs, nav/LOS */
 };
 #define NUM_REGIONS (sizeof(k_regions) / sizeof(k_regions[0]))
 
@@ -90,6 +93,11 @@ void ab_install_all(void) {
         s_snap_pre = (uint8_t *)malloc(sz);
         s_snap_orig = (uint8_t *)malloc(sz);
         if (!s_snap_pre || !s_snap_orig) hl_fatal("ab_verify: out of memory");
+        for (int t = 0; t < AB_MAX_TRACK; ++t) {
+            s_mut_pre[t] = (uint8_t *)malloc(AB_MAX_TRACK_SIZE);
+            s_mut_orig[t] = (uint8_t *)malloc(AB_MAX_TRACK_SIZE);
+            if (!s_mut_pre[t] || !s_mut_orig[t]) hl_fatal("ab_verify: out of memory (track)");
+        }
     }
     int ab_limit = s_slot_count;
     char lim_env[32];
@@ -113,9 +121,12 @@ int ab_enter(AbSlot *slot, int *out_full_mem) {
     if (!g_host.ab_verify || s_in_ab || GetCurrentThreadId() != g_host.guest_tid) {
         return 0; /* run replacement directly */
     }
+    if (slot->pure_fn == 2) {
+        slot->calls++;
+        return 0; /* allocator / non-idempotent init: run replacement directly, verified by replay */
+    }
     s_in_ab = 1;
-    s_mut_ptr = NULL;
-    s_mut_size = 0;
+    s_mut_count = 0;
     slot->calls++;
     int full = (!slot->pure_fn) || (slot->full_mem_checks < 64);
     if (full) slot->full_mem_checks++;
@@ -124,14 +135,17 @@ int ab_enter(AbSlot *slot, int *out_full_mem) {
 }
 
 void ab_track_ptr(void *ptr, size_t size) {
-    if (!ptr || size == 0 || size > sizeof(s_mut_pre)) return;
-    s_mut_ptr = ptr;
-    s_mut_size = size;
+    if (!ptr || size == 0 || size > AB_MAX_TRACK_SIZE || s_mut_count >= AB_MAX_TRACK) return;
+    s_mut_ptr[s_mut_count] = ptr;
+    s_mut_size[s_mut_count] = size;
+    s_mut_count++;
 }
 
 void ab_before_orig(AbSlot *slot, int full_mem) {
     s_holdrand_pre = *guest_holdrand_ptr();
-    if (s_mut_ptr) memcpy(s_mut_pre, s_mut_ptr, s_mut_size);
+    for (int t = 0; t < s_mut_count; ++t) {
+        memcpy(s_mut_pre[t], s_mut_ptr[t], s_mut_size[t]);
+    }
     if (full_mem) {
         regions_save(s_snap_pre);
     }
@@ -140,12 +154,16 @@ void ab_before_orig(AbSlot *slot, int full_mem) {
 
 void ab_after_orig(AbSlot *slot, int full_mem) {
     s_holdrand_orig = *guest_holdrand_ptr();
-    if (s_mut_ptr) memcpy(s_mut_orig, s_mut_ptr, s_mut_size);
+    for (int t = 0; t < s_mut_count; ++t) {
+        memcpy(s_mut_orig[t], s_mut_ptr[t], s_mut_size[t]);
+    }
     if (full_mem) {
         regions_save(s_snap_orig);
         regions_restore(s_snap_pre);
     }
-    if (s_mut_ptr) memcpy(s_mut_ptr, s_mut_pre, s_mut_size);
+    for (int t = 0; t < s_mut_count; ++t) {
+        memcpy(s_mut_ptr[t], s_mut_pre[t], s_mut_size[t]);
+    }
     *guest_holdrand_ptr() = s_holdrand_pre;
     write_patch5(slot->va, slot->jmp5);
 }
@@ -160,12 +178,14 @@ void ab_after_reimpl(AbSlot *slot, int full_mem, uint32_t ret_orig, uint32_t ret
         hl_fatal("ab_verify: MISMATCH in %s (0x%08X) call #%llu: CRT holdrand orig=0x%08X reimpl=0x%08X",
                  slot->name, slot->va, (unsigned long long)slot->calls, s_holdrand_orig, holdrand_reimpl);
     }
-    if (s_mut_ptr && memcmp(s_mut_orig, s_mut_ptr, s_mut_size) != 0) {
-        for (size_t i = 0; i < s_mut_size; ++i) {
-            uint8_t cv = ((const uint8_t *)s_mut_ptr)[i];
-            if (s_mut_orig[i] != cv) {
-                hl_fatal("ab_verify: MISMATCH in %s (0x%08X) call #%llu arg+0x%X: orig=0x%02X reimpl=0x%02X",
-                         slot->name, slot->va, (unsigned long long)slot->calls, (unsigned)i, s_mut_orig[i], cv);
+    for (int t = 0; t < s_mut_count; ++t) {
+        if (memcmp(s_mut_orig[t], s_mut_ptr[t], s_mut_size[t]) != 0) {
+            for (size_t i = 0; i < s_mut_size[t]; ++i) {
+                uint8_t cv = ((const uint8_t *)s_mut_ptr[t])[i];
+                if (s_mut_orig[t][i] != cv) {
+                    hl_fatal("ab_verify: MISMATCH in %s (0x%08X) call #%llu arg[%d]+0x%X: orig=0x%02X reimpl=0x%02X",
+                             slot->name, slot->va, (unsigned long long)slot->calls, t, (unsigned)i, s_mut_orig[t][i], cv);
+                }
             }
         }
     }
