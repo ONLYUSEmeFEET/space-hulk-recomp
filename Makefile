@@ -47,7 +47,9 @@ HOST_SRCS := \
 	src/reimpl/terminator.c \
 	src/reimpl/orders_ai.c \
 	src/reimpl/training_script.c \
-	src/reimpl/mission.c
+	src/reimpl/mission.c \
+	src/reimpl/stealer_ai_a.c \
+	src/reimpl/stealer_ai_b.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 
