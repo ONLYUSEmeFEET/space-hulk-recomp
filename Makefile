@@ -51,7 +51,11 @@ HOST_SRCS := \
 	src/reimpl/stealer_ai_a.c \
 	src/reimpl/stealer_ai_b.c \
 	src/reimpl/combat_weapons.c \
-	src/reimpl/close_assault.c
+	src/reimpl/close_assault.c \
+	src/reimpl/wall_init.c \
+	src/reimpl/sprites_parts.c \
+	src/reimpl/renderer_3d.c \
+	src/reimpl/raster_asm.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 

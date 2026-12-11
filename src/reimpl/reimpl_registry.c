@@ -18,6 +18,10 @@ void reimpl_register_stealer_ai_a(void);
 void reimpl_register_stealer_ai_b(void);
 void reimpl_register_combat_weapons(void);
 void reimpl_register_close_assault(void);
+void reimpl_register_wall_init(void);
+void reimpl_register_sprites_parts(void);
+void reimpl_register_renderer_3d(void);
+void reimpl_register_raster_asm(void);
 
 void reimpl_register_all(void) {
     reimpl_register_math_rng_grid();
@@ -35,4 +39,8 @@ void reimpl_register_all(void) {
     reimpl_register_stealer_ai_b();
     reimpl_register_combat_weapons();
     reimpl_register_close_assault();
+    reimpl_register_wall_init();
+    reimpl_register_sprites_parts();
+    reimpl_register_renderer_3d();
+    reimpl_register_raster_asm();
 }
