@@ -380,7 +380,7 @@ static int32_t __cdecl reimpl_Frontend_RunMenu(
         }
 
         CALL_DDRAW_PRESENT(G_PTR(0x0045F280u));
-        CALL_DDRAW_SYNC(1);
+        CALL_DDRAW_SYNC(4);
         G_U32(0x0047A994u) += 1u;
     } while (running);
 
@@ -464,7 +464,7 @@ static void __cdecl reimpl_Frontend_ShowPromptAndWait(const uint8_t *msg, int32_
 
     do {
         CALL_DDRAW_PRESENT(G_PTR(0x0045F284u));
-        CALL_DDRAW_SYNC(1);
+        CALL_DDRAW_SYNC(2);
     } while (G_U32(0x004734B8u) == 0);
     CALL_INPUT_CLEAR();
 }
@@ -878,7 +878,7 @@ static uint32_t __cdecl reimpl_Frontend_HallLoop(void) {
         CALL_PAL_FADE(G_I32(0x004A2DE4u), fade_lvl);
         CALL_DDRAW_PRESENT(surf);
         G_U32(0x0045DF54u) = 1;
-        CALL_DDRAW_SYNC(1);
+        CALL_DDRAW_SYNC(3);
 
         if (idle_cnt == 0 && fade_lvl == 0) {
             CALL_MUSIC_STOP();
@@ -945,7 +945,7 @@ static uint32_t __cdecl reimpl_Frontend_HallLoop(void) {
                 CALL_LBM_DECODE(G_PTR(0x004A30BCu), (void *)(uintptr_t)ddsd[9]);
                 CALL_DDRAW_UNLOCK(G_PTR(0x0045F288u), ddsd);
                 CALL_DDRAW_PRESENT(G_PTR(0x0045F288u));
-                CALL_DDRAW_SYNC(1);
+                CALL_DDRAW_SYNC(0);
                 CALL_PAL_FADE(G_I32(0x004A2DE4u), 0x1F);
             }
             return (uint32_t)G_U8(0x0045C9C8u);
