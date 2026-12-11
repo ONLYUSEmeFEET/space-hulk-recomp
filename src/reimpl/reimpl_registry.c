@@ -9,6 +9,8 @@ void reimpl_register_math_grid_b2b(void);
 void reimpl_register_doors(void);
 void reimpl_register_flames_fx(void);
 void reimpl_register_objects(void);
+void reimpl_register_objectives(void);
+void reimpl_register_terminator(void);
 
 void reimpl_register_all(void) {
     reimpl_register_math_rng_grid();
@@ -17,4 +19,6 @@ void reimpl_register_all(void) {
     reimpl_register_doors();
     reimpl_register_flames_fx();
     reimpl_register_objects();
+    reimpl_register_objectives();
+    reimpl_register_terminator();
 }

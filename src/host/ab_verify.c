@@ -59,7 +59,9 @@ typedef struct AbRegion {
 } AbRegion;
 
 static const AbRegion k_regions[] = {
-    { 0x0045B700u, 0x0049BA80u - 0x0045B700u }, /* mission/sim .data + .bss (up to async voice stream struct) */
+    { 0x0045B700u, 0x004600A0u - 0x0045B700u }, /* mission/sim .data before voice phrase scratch */
+    { 0x00460160u, 0x004784E0u - 0x00460160u }, /* grid, entities, doors, objectives, terminators, objects */
+    { 0x00479000u, 0x0049BA80u - 0x00479000u }, /* post-voice-events .data + .bss (up to async voice stream) */
     { 0x0049BC80u, 0x0049E3F0u - 0x0049BC80u }, /* trig tables, RNG counter, Close Assault, term inputs, nav/LOS */
 };
 #define NUM_REGIONS (sizeof(k_regions) / sizeof(k_regions[0]))

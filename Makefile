@@ -42,7 +42,9 @@ HOST_SRCS := \
 	src/reimpl/math_grid_b2b.c \
 	src/reimpl/doors.c \
 	src/reimpl/flames_fx.c \
-	src/reimpl/objects.c
+	src/reimpl/objects.c \
+	src/reimpl/objectives.c \
+	src/reimpl/terminator.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 
