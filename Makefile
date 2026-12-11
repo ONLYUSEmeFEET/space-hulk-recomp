@@ -60,7 +60,11 @@ HOST_SRCS := \
 	src/reimpl/tactical_ui_a.c \
 	src/reimpl/tactical_ui_b.c \
 	src/reimpl/scanner_a.c \
-	src/reimpl/scanner_b.c
+	src/reimpl/scanner_b.c \
+	src/reimpl/hal_audio_sfx.c \
+	src/reimpl/voice_speech.c \
+	src/reimpl/fastfile.c \
+	src/reimpl/tgv_video.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 

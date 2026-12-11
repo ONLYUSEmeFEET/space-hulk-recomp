@@ -155,6 +155,32 @@ void reimpl_register_all(void);
         return rr; \
     }
 
+#define AB_WRAP_R8(va, sym, rty, t1, t2, t3, t4, t5, t6, t7, t8) \
+    static AbSlot *s_ab_##sym; \
+    static rty __cdecl ab_##sym(t1 a1, t2 a2, t3 a3, t4 a4, t5 a5, t6 a6, t7 a7, t8 a8) { \
+        int full = 0; \
+        if (!ab_enter(s_ab_##sym, &full)) return reimpl_##sym(a1, a2, a3, a4, a5, a6, a7, a8); \
+        ab_before_orig(s_ab_##sym, full); \
+        rty ro = ((rty (__cdecl *)(t1, t2, t3, t4, t5, t6, t7, t8))(uintptr_t)(va))(a1, a2, a3, a4, a5, a6, a7, a8); \
+        ab_after_orig(s_ab_##sym, full); \
+        rty rr = reimpl_##sym(a1, a2, a3, a4, a5, a6, a7, a8); \
+        ab_after_reimpl(s_ab_##sym, full, (uint32_t)(uintptr_t)ro, (uint32_t)(uintptr_t)rr); \
+        return rr; \
+    }
+
+#define AB_WRAP_R9(va, sym, rty, t1, t2, t3, t4, t5, t6, t7, t8, t9) \
+    static AbSlot *s_ab_##sym; \
+    static rty __cdecl ab_##sym(t1 a1, t2 a2, t3 a3, t4 a4, t5 a5, t6 a6, t7 a7, t8 a8, t9 a9) { \
+        int full = 0; \
+        if (!ab_enter(s_ab_##sym, &full)) return reimpl_##sym(a1, a2, a3, a4, a5, a6, a7, a8, a9); \
+        ab_before_orig(s_ab_##sym, full); \
+        rty ro = ((rty (__cdecl *)(t1, t2, t3, t4, t5, t6, t7, t8, t9))(uintptr_t)(va))(a1, a2, a3, a4, a5, a6, a7, a8, a9); \
+        ab_after_orig(s_ab_##sym, full); \
+        rty rr = reimpl_##sym(a1, a2, a3, a4, a5, a6, a7, a8, a9); \
+        ab_after_reimpl(s_ab_##sym, full, (uint32_t)(uintptr_t)ro, (uint32_t)(uintptr_t)rr); \
+        return rr; \
+    }
+
 #define AB_WRAP_V0(va, sym) \
     static AbSlot *s_ab_##sym; \
     static void __cdecl ab_##sym(void) { \

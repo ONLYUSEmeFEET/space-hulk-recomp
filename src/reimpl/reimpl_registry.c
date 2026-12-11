@@ -27,6 +27,10 @@ void reimpl_register_tactical_ui_a(void);
 void reimpl_register_tactical_ui_b(void);
 void reimpl_register_scanner_a(void);
 void reimpl_register_scanner_b(void);
+void reimpl_register_hal_audio_sfx(void);
+void reimpl_register_voice_speech(void);
+void reimpl_register_fastfile(void);
+void reimpl_register_tgv_video(void);
 
 void reimpl_register_all(void) {
     reimpl_register_math_rng_grid();
@@ -53,4 +57,8 @@ void reimpl_register_all(void) {
     reimpl_register_tactical_ui_b();
     reimpl_register_scanner_a();
     reimpl_register_scanner_b();
+    reimpl_register_hal_audio_sfx();
+    reimpl_register_voice_speech();
+    reimpl_register_fastfile();
+    reimpl_register_tgv_video();
 }
