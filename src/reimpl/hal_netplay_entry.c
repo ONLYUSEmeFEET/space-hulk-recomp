@@ -81,8 +81,9 @@ typedef LSTATUS (WINAPI *fn_reg_close_t)(HKEY);
 #define CALL_SCRDESC_INIT(s,w,h,p)    ((void (__cdecl *)(void *, int32_t, int32_t, int32_t))SH_FN(0x00433B00u))((s), (w), (h), (p))
 #define CALL_SCANNER_PAN(dx, dy)      ((void (__cdecl *)(int32_t, int32_t))SH_FN(0x00437370u))((dx), (dy))
 #define CALL_SCANNER_RECENTER()       ((void (__cdecl *)(void))SH_FN(0x00437440u))()
-#define CALL_RASTER_SET_DESC(a,b,c)   ((uint64_t (__cdecl *)(uint32_t, uint32_t, void *))SH_FN(0x00438540u))((a), (b), (c))
-#define CALL_DRAW_CEL(a,b,c,d,e)      ((void (__cdecl *)(void *, uint32_t, void *, uint32_t, uint32_t))SH_FN(0x004460ACu))((a), (b), (c), (d), (e))
+#define CALL_RASTER_SET_DESC(d)       ((void (__cdecl *)(const void *))SH_FN(0x00438540u))(d)
+#define CALL_DRAW_CEL(c)              ((void (__cdecl *)(const uint32_t *))SH_FN(0x004460ACu))(c)
+#define CALL_MENU_SET_SLOT_LABEL(s,t,i) ((void (__cdecl *)(uint32_t *, const uint8_t *, int32_t))SH_FN(0x00413B50u))((s), (t), (i))
 #define CALL_CRT_EXIT(code)           ((void (__cdecl *)(int32_t))SH_FN(0x00447260u))(code)
 
 /* Forward declarations */
@@ -95,7 +96,6 @@ static uint32_t __cdecl reimpl_AudioStream_CloseWav(uint32_t *ph, uint32_t *pwfx
 static uint32_t __cdecl reimpl_Netplay_SyncTurn(uint32_t mask, int32_t retries);
 static uint32_t __cdecl reimpl_Netplay_DestroyPlayer(void);
 static uint32_t __cdecl reimpl_Netplay_CloseSession(void);
-static void __cdecl reimpl_Netplay_SetLobbySlotLabel(uint32_t *slot, const uint8_t *text, int32_t cel_idx);
 static uint32_t __cdecl reimpl_HalDDraw_CreatePrimaryAndBack(void);
 static void * __cdecl reimpl_HalDDraw_CreateOffscreenSurface(uint32_t w, uint32_t h, int32_t sysmem);
 static void __cdecl reimpl_HalDDraw_ParsePixelFormatMasks(const uint8_t *ddpf);
@@ -259,7 +259,11 @@ static uint32_t __cdecl reimpl_AudioStream_Poll(uint8_t *st) {
     uint32_t next_off = *(uint32_t *)(st + 0x1CC);
     uint32_t chunk_sz = *(uint32_t *)(st + 0x1C8);
     uint32_t buf_sz   = *(uint32_t *)(st + 0x1C4);
-    if (play_pos > next_off && play_pos < next_off + chunk_sz) return 2u;
+    /* Retail HULKW95.EXE (VA 0x0042A055, file off 0x00029455) used strict '>'
+     * (cmp/jbe), which spins in the caller's while (poll == 1) loop and drains
+     * the entire WAV to EOF whenever play_pos lands exactly on next_off. Wait
+     * whenever play_pos is anywhere inside [next_off, next_off + chunk_sz). */
+    if (play_pos >= next_off && play_pos < next_off + chunk_sz) return 2u;
 
     if (*(int32_t *)(st + 0x1EC) != 0 && *(int32_t *)(st + 0x1F0) == 0) {
         if (*(int32_t *)(st + 0x1E4) == 0) *(int32_t *)(st + 0x1E4) = 1;
@@ -495,26 +499,13 @@ static uint32_t __cdecl reimpl_Netplay_CheckSessionListChanged(int32_t lo, int32
 }
 AB_WRAP_R2(0x00413A30u, Netplay_CheckSessionListChanged, uint32_t, int32_t, int32_t)
 
-/* @phase P3 @va 0x00413B50 Netplay_SetLobbySlotLabel */
-static void __cdecl reimpl_Netplay_SetLobbySlotLabel(uint32_t *slot, const uint8_t *text, int32_t cel_idx) {
-    if (G_I32(0x0045C9D4u) == 0) {
-        CALL_MENU_SET_TEXT(slot, 1, text);
-        slot[1] = 0;
-    } else if (G_I32(0x0045C9D4u) == 1) {
-        uint32_t cel = ((const uint32_t *)(uintptr_t)0x004A3440u)[cel_idx];
-        slot[1] = cel;
-        *(uint32_t *)(uintptr_t)(cel + 0x54u) = 0;
-    }
-}
-AB_WRAP_V3(0x00413B50u, Netplay_SetLobbySlotLabel, uint32_t *, const uint8_t *, int32_t)
-
 /* @phase P3 @va 0x00413A90 Netplay_PopulateSessionMenu */
 static void __cdecl reimpl_Netplay_PopulateSessionMenu(int32_t lo, int32_t hi) {
     (void)lo; (void)hi;
     G_I32(0x004A2D40u) = 0;
     G_I32(0x004A2C60u) = 0;
     G_I32(0x004A2D00u) = 0x0E;
-    reimpl_Netplay_SetLobbySlotLabel((uint32_t *)G_PTR(0x0049EA50u), (const uint8_t *)(uintptr_t)0x0045D490u, 0x8F);
+    CALL_MENU_SET_SLOT_LABEL((uint32_t *)G_PTR(0x0049EA50u), (const uint8_t *)(uintptr_t)0x0045D490u, 0x8F);
     G_I32(0x004A2CF4u) = 1;
     ((int32_t *)(uintptr_t)0x004A2C60u)[1] = 0;
 }
@@ -554,8 +545,8 @@ static void __cdecl reimpl_Netplay_TickWaitPause(void) {
     uint32_t desc[27];
     CALL_DD_LOCK(G_PTR(0x0045F280u), desc);
     G_U32(0x0049CA20u) = desc[9];
-    uint64_t r = CALL_RASTER_SET_DESC(desc[9], 0, (void *)(uintptr_t)0x0049CA20u);
-    CALL_DRAW_CEL(G_PTR(0x00483F8Cu), (uint32_t)(r >> 32), G_PTR(0x00483F8Cu), 2u, 0u);
+    CALL_RASTER_SET_DESC((const void *)(uintptr_t)0x0049CA20u);
+    CALL_DRAW_CEL((const uint32_t *)G_PTR(0x00483F8Cu));
     CALL_DD_UNLOCK(G_PTR(0x0045F280u), desc);
 }
 AB_WRAP_V0(0x00416150u, Netplay_TickWaitPause)
@@ -824,7 +815,7 @@ static void __cdecl reimpl_HalInput_InitCursorScale(void) {
 }
 AB_WRAP_V0(0x00419510u, HalInput_InitCursorScale)
 
-/* @phase P3 @va 0x00404DE0 HalInput_HitTestRadarCircle */
+/* @va 0x00404DE0 @name HalInput_HitTestRadarCircle @status REIMPL */
 static uint32_t __cdecl reimpl_HalInput_HitTestRadarCircle(void) {
     int32_t r = G_I32(0x0047AFA4u) >> 16;
     const int32_t *rect = (const int32_t *)G_PTR(0x004A2728u);
@@ -1108,14 +1099,20 @@ AB_WRAP_V2(0x00417220u, HalDDraw_InitRenderBuffers, void *, void *)
 static uint32_t __cdecl reimpl_Game_InitAll(void) {
     memset((void *)(uintptr_t)0x004A2E50u, 0, 0x26Cu);
     if ((uint8_t)reimpl_Game_LoadRegistryConfig() == 0) {
+        typedef BOOL (WINAPI *fn_create_proc_a_t)(LPCSTR, LPSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES,
+                                                  BOOL, DWORD, LPVOID, LPCSTR, LPSTARTUPINFOA, LPPROCESS_INFORMATION);
+        static fn_create_proc_a_t s_create_proc = NULL;
+        if (!s_create_proc) s_create_proc = (fn_create_proc_a_t)shim_resolve("KERNEL32.dll", "CreateProcessA", 0, NULL);
         STARTUPINFOA si;
         PROCESS_INFORMATION pi;
         memset(&si, 0, sizeof(si));
         si.cb = sizeof(si);
-        if (!CreateProcessA((LPCSTR)(uintptr_t)0x0045CD00u, NULL, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        if (!s_create_proc((LPCSTR)(uintptr_t)0x0045CD00u, NULL, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
             return 0u;
         }
         WaitForSingleObject(pi.hProcess, INFINITE);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
         if ((uint8_t)reimpl_Game_LoadRegistryConfig() == 0) {
             CALL_CRT_EXIT(0x100F);
             return 0u;
@@ -1212,7 +1209,6 @@ void reimpl_register_hal_netplay_entry(void) {
     AB_REG(0x00407510u, Netplay_StartEnumThread, 2);
     AB_REG(0x00407560u, Netplay_StopEnumThread, 2);
     AB_REG(0x00413A30u, Netplay_CheckSessionListChanged, 2);
-    AB_REG(0x00413B50u, Netplay_SetLobbySlotLabel, 2);
     AB_REG(0x00413A90u, Netplay_PopulateSessionMenu, 2);
     AB_REG(0x00416110u, Netplay_EnterWaitPause, 2);
     AB_REG(0x00416150u, Netplay_TickWaitPause, 2);

@@ -24,7 +24,7 @@ typedef void    (__cdecl *fn_mem_free_t)(void *p);
 typedef void    (__cdecl *fn_audio_push_t)(const void *buf, uint32_t size);
 typedef void    (__cdecl *fn_adpcm_mono_t)(uint32_t idx, const uint8_t *src, int16_t *dst, int32_t count, int32_t *pred, int32_t *step);
 typedef void    (__cdecl *fn_adpcm_stereo_t)(uint32_t idx, const uint8_t *src, int16_t *dst, int32_t count, uint32_t *pred, uint32_t *step);
-typedef int32_t (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
+typedef int32_t (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol, int32_t group_id);
 typedef void    (__cdecl *fn_str_t)(const char *s);
 typedef uint32_t (__cdecl *fn_str_r_u32_t)(const char *s);
 typedef void    (__cdecl *fn_ptr_t)(void *p);
@@ -274,7 +274,7 @@ static uint8_t __cdecl reimpl_TGV_CheckSkipInput(void) {
     if ((in_mask & 0x601u) != 0) {
         G_U32(0x004A4264u) = in_mask;
         CALL_INPUT_FLUSH();
-        CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000);
+        CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000, 0);
         G_U32(0x0045B1E4u) = 1;
         return 1;
     }
@@ -379,7 +379,7 @@ static uint8_t __cdecl reimpl_TGV_PlayNamedMovie(const char *name, int8_t fade_o
         CALL_TGV_BLIT_SURF(surf);
         CALL_DDRAW_FLIP();
         CALL_PAL_FADE(0, 0x1F);
-        CALL_TGV_PRESENT(1);
+        CALL_TGV_PRESENT(0);
     }
     uint8_t skipped = G_U8(0x0045B1E4u);
     G_U8(0x0045D4A4u) = 1;

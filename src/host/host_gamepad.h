@@ -1,0 +1,20 @@
+#ifndef SH_HOST_GAMEPAD_H
+#define SH_HOST_GAMEPAD_H
+
+#include <stdint.h>
+
+/* Initialize SDL2 GameController subsystem (no-op in deterministic/replay mode). */
+void host_gamepad_init(void);
+
+/* Close active controller on shutdown. */
+void host_gamepad_shutdown(void);
+
+/* Non-zero if an SDL2 GameController is currently connected and active. */
+int host_gamepad_is_active(void);
+
+/* Poll active controller, update Right Stick virtual mouse cursor if enabled,
+ * and return the 11-bit retail Space Hulk digital input mask. Returns 0 in
+ * deterministic/replay mode or when disabled. */
+uint32_t host_gamepad_poll_bits(void);
+
+#endif /* SH_HOST_GAMEPAD_H */

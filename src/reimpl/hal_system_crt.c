@@ -330,8 +330,8 @@ static DWORD WINAPI reimpl_Mission_PreloadThreadProc(LPVOID param) {
 /* @phase P3 @va 0x0040BF90 Mission_StartPreloadThread */
 static int32_t __cdecl reimpl_Mission_StartPreloadThread(void) {
     G_U32(0x004A3E00u) = 0;
-    HANDLE h = CreateThread(NULL, 10000, reimpl_Mission_PreloadThreadProc, NULL, 0,
-                            (LPDWORD)(uintptr_t)0x004A3E10u);
+    HANDLE h = CreateThread(NULL, 0x100000u, reimpl_Mission_PreloadThreadProc, NULL,
+                            STACK_SIZE_PARAM_IS_A_RESERVATION, (LPDWORD)(uintptr_t)0x004A3E10u);
     G_SET_PTR(0x004A3E04u, h);
     SetThreadPriority(h, THREAD_PRIORITY_LOWEST);
     return 0;
@@ -361,7 +361,10 @@ static void __cdecl reimpl_Game_Shutdown(void) {
     reimpl_Mission_StopPreloadThread();
     CALL_TGV_STOP();
     while (G_U8(0x0045B32Cu) != 0) {
-        Sleep(1);
+        typedef VOID (WINAPI *fn_sleep_t)(DWORD);
+        static fn_sleep_t s_sleep = NULL;
+        if (!s_sleep) s_sleep = (fn_sleep_t)shim_resolve("KERNEL32.dll", "Sleep", 0, NULL);
+        s_sleep(1);
     }
     CALL_MUSIC_SHUTDOWN();
     CALL_TGV_SHUTDOWN();
@@ -660,13 +663,29 @@ AB_WRAP_R5(0x004474F0u, CRT_bsearch, void *, const void *, const void *, size_t,
 
 /* @phase P3 @va 0x00447260 CRT_exit */
 static void __cdecl reimpl_CRT_exit(int32_t code) {
-    ExitProcess((UINT)code);
+    typedef VOID (WINAPI *fn_exit_proc_t)(UINT);
+    static fn_exit_proc_t s_exit = NULL;
+    if (!s_exit) s_exit = (fn_exit_proc_t)shim_resolve("KERNEL32.dll", "ExitProcess", 0, NULL);
+    s_exit((UINT)code);
 }
 AB_WRAP_V1(0x00447260u, CRT_exit, int32_t)
 
-/* Low-level POSIX fd table backed by shimmed CreateFileA so HULKDATA\ path rewriting works. */
+/* Low-level POSIX fd table backed by shimmed CreateFileA so HULKDATA\ path rewriting works.
+ * Guarded by a critical section because main, TGV reader, and audio threads share it. */
 #define MAX_SH_FDS 64
-static HANDLE s_fds[MAX_SH_FDS];
+static HANDLE           s_fds[MAX_SH_FDS];
+static CRITICAL_SECTION s_fd_cs;
+static volatile LONG    s_fd_cs_init;
+
+static void fd_lock(void) {
+    if (InterlockedCompareExchange(&s_fd_cs_init, 1, 0) == 0) {
+        InitializeCriticalSection(&s_fd_cs);
+        InterlockedExchange(&s_fd_cs_init, 2);
+    }
+    while (s_fd_cs_init != 2) { SwitchToThread(); }
+    EnterCriticalSection(&s_fd_cs);
+}
+static void fd_unlock(void) { LeaveCriticalSection(&s_fd_cs); }
 
 /* @phase P3 @va 0x00457080 CRT_open */
 static int32_t __cdecl reimpl_CRT_open(const char *path, int32_t oflag, int32_t pmode) {
@@ -683,12 +702,15 @@ static int32_t __cdecl reimpl_CRT_open(const char *path, int32_t oflag, int32_t 
     HANDLE h = s_create(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, disp, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE || h == NULL) return -1;
 
+    fd_lock();
     for (int32_t i = 3; i < MAX_SH_FDS; i++) {
         if (s_fds[i] == NULL) {
             s_fds[i] = h;
+            fd_unlock();
             return i;
         }
     }
+    fd_unlock();
     CloseHandle(h);
     return -1;
 }
@@ -696,36 +718,48 @@ AB_WRAP_R3(0x00457080u, CRT_open, int32_t, const char *, int32_t, int32_t)
 
 /* @phase P3 @va 0x00455F30 CRT_close */
 static int32_t __cdecl reimpl_CRT_close(int32_t fd) {
-    if (fd < 3 || fd >= MAX_SH_FDS || s_fds[fd] == NULL) return -1;
-    CloseHandle(s_fds[fd]);
+    fd_lock();
+    if (fd < 3 || fd >= MAX_SH_FDS || s_fds[fd] == NULL) { fd_unlock(); return -1; }
+    HANDLE h = s_fds[fd];
     s_fds[fd] = NULL;
+    fd_unlock();
+    CloseHandle(h);
     return 0;
 }
 AB_WRAP_R1(0x00455F30u, CRT_close, int32_t, int32_t)
 
 /* @phase P3 @va 0x00451E40 CRT_lseek */
 static int32_t __cdecl reimpl_CRT_lseek(int32_t fd, int32_t off, int32_t origin) {
-    if (fd < 3 || fd >= MAX_SH_FDS || s_fds[fd] == NULL) return -1;
+    fd_lock();
+    HANDLE h = (fd >= 3 && fd < MAX_SH_FDS) ? s_fds[fd] : NULL;
+    fd_unlock();
+    if (h == NULL) return -1;
     DWORD method = (origin == 1) ? FILE_CURRENT : (origin == 2) ? FILE_END : FILE_BEGIN;
-    DWORD pos = SetFilePointer(s_fds[fd], off, NULL, method);
+    DWORD pos = SetFilePointer(h, off, NULL, method);
     return (pos == INVALID_SET_FILE_POINTER) ? -1 : (int32_t)pos;
 }
 AB_WRAP_R3(0x00451E40u, CRT_lseek, int32_t, int32_t, int32_t, int32_t)
 
 /* @phase P3 @va 0x00457710 CRT_read */
 static int32_t __cdecl reimpl_CRT_read(int32_t fd, void *buf, uint32_t count) {
-    if (fd < 3 || fd >= MAX_SH_FDS || s_fds[fd] == NULL) return -1;
+    fd_lock();
+    HANDLE h = (fd >= 3 && fd < MAX_SH_FDS) ? s_fds[fd] : NULL;
+    fd_unlock();
+    if (h == NULL) return -1;
     DWORD nread = 0;
-    if (!ReadFile(s_fds[fd], buf, count, &nread, NULL)) return -1;
+    if (!ReadFile(h, buf, count, &nread, NULL)) return -1;
     return (int32_t)nread;
 }
 AB_WRAP_R3(0x00457710u, CRT_read, int32_t, int32_t, void *, uint32_t)
 
 /* @phase P3 @va 0x00451A70 CRT_write */
 static int32_t __cdecl reimpl_CRT_write(int32_t fd, const void *buf, uint32_t count) {
-    if (fd < 3 || fd >= MAX_SH_FDS || s_fds[fd] == NULL) return -1;
+    fd_lock();
+    HANDLE h = (fd >= 3 && fd < MAX_SH_FDS) ? s_fds[fd] : NULL;
+    fd_unlock();
+    if (h == NULL) return -1;
     DWORD nwritten = 0;
-    if (!WriteFile(s_fds[fd], buf, count, &nwritten, NULL)) return -1;
+    if (!WriteFile(h, buf, count, &nwritten, NULL)) return -1;
     return (int32_t)nwritten;
 }
 AB_WRAP_R3(0x00451A70u, CRT_write, int32_t, int32_t, const void *, uint32_t)

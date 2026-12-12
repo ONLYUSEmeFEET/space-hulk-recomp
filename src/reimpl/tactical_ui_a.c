@@ -39,7 +39,7 @@ typedef void      (__cdecl *fn_voice8_t)(void *a, void *b, uint32_t c, uint32_t 
 typedef void      (__cdecl *fn_voice9_t)(void *a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, void *g, uint32_t h, uint32_t i);
 typedef void     *(__cdecl *fn_term_voice_t)(void *unit);
 typedef void      (__cdecl *fn_begin_ord_t)(uint32_t *unit, int32_t *ord, int8_t fl);
-typedef void      (__cdecl *fn_announce_t)(uint32_t u_va, uint32_t ord_va, uint32_t q_va, int8_t a, int8_t b, uint32_t *c, int32_t d);
+typedef void      (__cdecl *fn_announce_t)(uint32_t u_va, int32_t *ord, int32_t *base_ord, int8_t a, int8_t b, uint32_t *c, uint32_t d);
 typedef uint32_t *(__cdecl *fn_hit_term_t)(uint32_t *excl);
 typedef uint32_t *(__cdecl *fn_hit_obj_t)(void);
 typedef void      (__cdecl *fn_scr2wld_t)(int32_t sx, int32_t sy);
@@ -494,7 +494,7 @@ static void __cdecl reimpl_Tact_Update(void) {
                 else                                     G_I32(0x004A5050u) = G_I32(0x004A5050u) - 1;
             }
         } else if (hovered[4] != 0) {
-            ((fn_widget_cb_t)(uintptr_t)hovered[4])(hovered);
+            ((fn_widget_cb_t)SH_FN((uint32_t)hovered[4]))(hovered);
         }
     }
 
@@ -556,7 +556,7 @@ static void __cdecl reimpl_Tact_Update(void) {
                 if (G_U8(0x0045D4D4u) == 0) reimpl_Tact_ApplyPendingOrder((int32_t *)0x004A4F60u);
             }
         } else if (hovered[3] != 0) {
-            ((fn_widget_cb_t)(uintptr_t)hovered[3])(hovered);
+            ((fn_widget_cb_t)SH_FN((uint32_t)hovered[3]))(hovered);
             G_I32(0x004A504Cu) = 0;
         }
         CALL_SFX_CLICK(G_I32(0x004A504Cu));
@@ -637,7 +637,7 @@ static void __cdecl reimpl_Tact_ApplyPendingOrder(int32_t *pkt) {
         reimpl_Tact_RebuildOrderQueueUI();
         if (added) {
             uint32_t qv = G_U32(0x004A505Cu);
-            CALL_SCRIPT_ANNOUNCE((uint32_t)(uintptr_t)unit, qv + (uint32_t)cnt * 0x10u, qv, 0, 1, NULL, 0);
+            CALL_SCRIPT_ANNOUNCE((uint32_t)(uintptr_t)unit, (int32_t *)(uintptr_t)(qv + (uint32_t)cnt * 0x10u), (int32_t *)(uintptr_t)qv, 0, 1, NULL, 0u);
         }
     }
     if (cnt == 0 && added) CALL_ORDERS_BEGIN(unit, q, 0);
@@ -950,6 +950,70 @@ static void __cdecl reimpl_Tact_SetIconPaletteColors(uint32_t *sheet, int8_t c0,
 }
 AB_WRAP_V5(0x00405330u, Tact_SetIconPaletteColors, uint32_t *, int8_t, int8_t, int8_t, int8_t)
 
+/* =========================================================================
+ * @va 0x00403DC0 @name Tact_WidgetCb_ToggleGuard @status REIMPL
+ * File offset 0x000031C0 (unlisted .data callback in 0x0045A428 widget table).
+ * ========================================================================= */
+static void __cdecl reimpl_Tact_WidgetCb_ToggleGuard(int32_t *widget) {
+    ((uint8_t *)widget)[9] ^= 2u;
+    uint32_t *term = (uint32_t *)G_PTR(0x0045C9DCu);
+    term[10] ^= 0x80000000u;
+}
+AB_WRAP_V1(0x00403DC0u, Tact_WidgetCb_ToggleGuard, int32_t *)
+
+/* =========================================================================
+ * @va 0x00403DE0 @name Tact_WidgetCb_ToggleOrderBit0 @status REIMPL
+ * File offset 0x000031E0 (unlisted .data callback for order slot left-click).
+ * ========================================================================= */
+static void __cdecl reimpl_Tact_WidgetCb_ToggleOrderBit0(int32_t *widget) {
+    uint8_t *w = (uint8_t *)widget;
+    uint8_t fl = w[9];
+    if ((fl & 4u) != 0) {
+        w[9] = (uint8_t)(fl ^ 1u);
+        uint32_t idx = w[10];
+        uint32_t *ord = (uint32_t *)G_PTR(0x004A505Cu);
+        ord[3u + idx] ^= 1u;
+    }
+}
+AB_WRAP_V1(0x00403DE0u, Tact_WidgetCb_ToggleOrderBit0, int32_t *)
+
+/* =========================================================================
+ * @va 0x00403E10 @name Tact_WidgetCb_ToggleOrderBit1 @status REIMPL
+ * File offset 0x00003210 (unlisted .data callback for order slot right-click).
+ * ========================================================================= */
+static void __cdecl reimpl_Tact_WidgetCb_ToggleOrderBit1(int32_t *widget) {
+    uint8_t *w = (uint8_t *)widget;
+    if (w[8] == 5u) return;
+    uint8_t fl = w[9];
+    if ((fl & 8u) != 0) {
+        w[9] = (uint8_t)(fl ^ 2u);
+        uint32_t idx = w[10];
+        uint32_t *ord = (uint32_t *)G_PTR(0x004A505Cu);
+        ord[3u + idx] ^= 2u;
+    }
+}
+AB_WRAP_V1(0x00403E10u, Tact_WidgetCb_ToggleOrderBit1, int32_t *)
+
+/* =========================================================================
+ * @va 0x00403E40 @name Tact_WidgetCb_AnnounceOrder @status REIMPL
+ * File offset 0x00003240 (unlisted .data callback for widget 19 left-click).
+ * ========================================================================= */
+static void __cdecl reimpl_Tact_WidgetCb_AnnounceOrder(int32_t *widget) {
+    (void)widget;
+    uint32_t term_va = G_U32(0x0045C9E0u);
+    uint8_t *term = (uint8_t *)(uintptr_t)term_va;
+    if ((term[0x2B] & 0x20u) != 0) {
+        uint32_t idx = *(const uint32_t *)(term + 0x48);
+        int32_t *ord = (int32_t *)(uintptr_t)((const uint32_t *)(uintptr_t)0x0047177Cu)[idx * 2u];
+        CALL_SCRIPT_ANNOUNCE(term_va, ord, ord, 1, 1, NULL, 0u);
+    } else {
+        uint32_t slot = term[0x86];
+        int32_t *ord = (int32_t *)(uintptr_t)(0x0047A9B0u + slot * 0x50u);
+        CALL_SCRIPT_ANNOUNCE(term_va, ord, ord, 1, 1, NULL, 0u);
+    }
+}
+AB_WRAP_V1(0x00403E40u, Tact_WidgetCb_AnnounceOrder, int32_t *)
+
 void reimpl_register_tactical_ui_a(void) {
     AB_REG(0x00402470u, Tact_Init, 0);
     AB_REG(0x00402490u, Tact_OpenScreen, 0);
@@ -975,6 +1039,10 @@ void reimpl_register_tactical_ui_a(void) {
     AB_REG(0x00403B10u, Tact_CycleSelectedUnit, 2);
     AB_REG(0x00403BC0u, Tact_DrawWidgets, 2);
     AB_REG(0x00403CB0u, Tact_ValidateTileNoOtherUnit, 0);
+    AB_REG(0x00403DC0u, Tact_WidgetCb_ToggleGuard, 0);
+    AB_REG(0x00403DE0u, Tact_WidgetCb_ToggleOrderBit0, 0);
+    AB_REG(0x00403E10u, Tact_WidgetCb_ToggleOrderBit1, 0);
+    AB_REG(0x00403E40u, Tact_WidgetCb_AnnounceOrder, 0);
     AB_REG(0x00403EB0u, Tact_OpenHelpOverlay, 2);
     AB_REG(0x00405170u, Tact_InitIconCels, 2);
     AB_REG(0x004051B0u, Tact_InitIconSheet, 2);

@@ -26,14 +26,14 @@ typedef int32_t   (__cdecl *fn_mulsf16_t)(int32_t a, int32_t b);
 typedef int32_t   (__cdecl *fn_divsf16_t)(int32_t a, int32_t b);
 typedef uint32_t *(__cdecl *fn_door_between_t)(uint32_t t1, uint32_t t2);
 typedef uint32_t  (__cdecl *fn_burn_vis_t)(void);
-typedef int32_t   (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
+typedef int32_t   (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol, int32_t group_id);
 typedef uint32_t  (__cdecl *fn_term_kill_t)(uint32_t *term, uint32_t killer_mask);
 typedef uint32_t  (__cdecl *fn_rand_tracked_t)(int32_t tag);
 typedef uint32_t  (__cdecl *fn_voice_kill_t)(uint32_t *term, uint32_t wpn);
 typedef uint32_t  (__cdecl *fn_voice_down_t)(uint32_t *term);
 typedef int32_t   (__cdecl *fn_atan2_t)(int32_t dx, int32_t dy);
 typedef uint32_t  (__cdecl *fn_obj_dmg_t)(uint32_t *obj, uint32_t dmg);
-typedef uint32_t  (__cdecl *fn_st_kill_t)(uint32_t *st, uint32_t killer_mask, int32_t cause);
+typedef uint8_t   (__cdecl *fn_st_kill_t)(uint32_t *st, uint32_t killer_mask, int32_t cause);
 typedef void      (__cdecl *fn_st_dmg_boss_t)(uint32_t *st, uint32_t dmg, uint32_t killer_mask);
 typedef uint32_t  (__cdecl *fn_term_hp_t)(uint32_t *term, uint32_t dmg, uint32_t killer_mask);
 typedef uint32_t  (__cdecl *fn_door_dmg_t)(uint32_t door_va, uint32_t dmg);
@@ -86,7 +86,7 @@ static uint32_t  __cdecl reimpl_Weapon_Fire(uint32_t *term, int8_t hand, int8_t 
 static uint32_t  __cdecl reimpl_Proj_Spawn(uint32_t x, uint32_t y, uint32_t z, uint32_t hdg, uint8_t wpn, uint8_t dmg_idx, int32_t spread, int8_t fast, uint32_t owner_mask);
 static uint32_t *__cdecl reimpl_Proj_AllocSlot(void);
 static uint32_t  __cdecl reimpl_Combat_ResolveImpact(int32_t wpn, int32_t dmg_idx, int32_t x, int32_t y, uint32_t hit_mask, uint32_t *target, uint32_t owner_mask);
-static uint32_t  __cdecl reimpl_Combat_ApplyDirectDamage(int32_t dmg_idx, uint32_t hit_mask, uint32_t *target, uint32_t owner_mask);
+static uint8_t   __cdecl reimpl_Combat_ApplyDirectDamage(int32_t dmg_idx, uint32_t hit_mask, uint32_t *target, uint32_t owner_mask);
 static void      __cdecl reimpl_Combat_ApplySplashDamage(int32_t dmg_idx, int32_t x, int32_t y, int8_t is_flame, uint32_t owner_mask);
 static void      __cdecl reimpl_Combat_PropagateSplashDir(int32_t dmg_idx, uint32_t *tile, int32_t step, int32_t s1, int32_t m1, int32_t s2, int32_t m2, int8_t is_flame, uint32_t owner_mask, int8_t recurse_fwd);
 static void      __cdecl reimpl_Combat_DamageTileContents(int32_t dmg_idx, uint32_t *tile, int8_t is_flame, uint32_t owner_mask);
@@ -554,7 +554,7 @@ static uint32_t __cdecl reimpl_Weapon_Fire(uint32_t *term, int8_t hand, int8_t p
 
     if (ammo_cost != 0 && (int32_t)ammo < 1) {
         if (is_ai == 0 && term == (uint32_t *)G_PTR(0x0047A9A4u)) {
-            CALL_SFX_PLAY(0x1A, 0x6E, (int32_t)term[1], (int32_t)term[2], 0x7700);
+            CALL_SFX_PLAY(0x1A, 0x6E, (int32_t)term[1], (int32_t)term[2], 0x7700, (int32_t)(uintptr_t)term);
         }
         return 0;
     }
@@ -566,7 +566,7 @@ static uint32_t __cdecl reimpl_Weapon_Fire(uint32_t *term, int8_t hand, int8_t p
             if ((int32_t)term[0x10] > cool_heat && (G_U8(0x004A2849u) & 1u) == 0) {
                 if ((wflags & 0x80u) == 0) {
                     if (is_ai == 0 && term == (uint32_t *)G_PTR(0x0047A9A4u)) {
-                        CALL_SFX_PLAY(0x1A, 0x6E, (int32_t)term[1], (int32_t)term[2], 0x7700);
+                        CALL_SFX_PLAY(0x1A, 0x6E, (int32_t)term[1], (int32_t)term[2], 0x7700, (int32_t)(uintptr_t)term);
                     }
                     return 0;
                 }
@@ -635,7 +635,7 @@ static uint32_t __cdecl reimpl_Weapon_Fire(uint32_t *term, int8_t hand, int8_t p
         if ((reimpl_Proj_Spawn(mx, my, mz, hdg_word & 0xFFu, (uint8_t)wpn, (uint8_t)dmg_idx,
                                base_spread, fast, term[7]) & 0xFFu) != 0) {
             int32_t prio = (term == (uint32_t *)G_PTR(0x0047A9A4u)) ? 0x82 : 0x6E;
-            CALL_SFX_PLAY(*(const uint8_t *)(uintptr_t)(0x0045C7BCu + off), prio, (int32_t)mx, (int32_t)my, 0x7200);
+            CALL_SFX_PLAY(*(const uint8_t *)(uintptr_t)(0x0045C7BCu + off), prio, (int32_t)mx, (int32_t)my, 0x7200, (int32_t)(uintptr_t)term);
             if (has_target != 0) CALL_VOICE_KILL(term, wpn);
             return 1;
         }
@@ -691,7 +691,7 @@ static uint32_t __cdecl reimpl_Weapon_Fire(uint32_t *term, int8_t hand, int8_t p
 
     int32_t vol = (term == (uint32_t *)G_PTR(0x0047A9A4u)) ? 0x7700 : 0x7200;
     int32_t prio = (term == (uint32_t *)G_PTR(0x0047A9A4u)) ? 0x82 : 0x6E;
-    CALL_SFX_PLAY(*(const uint8_t *)(uintptr_t)(0x0045C7BCu + off), prio, (int32_t)mx, (int32_t)my, vol);
+    CALL_SFX_PLAY(*(const uint8_t *)(uintptr_t)(0x0045C7BCu + off), prio, (int32_t)mx, (int32_t)my, vol, (int32_t)(uintptr_t)term);
     if (has_target != 0) CALL_VOICE_KILL(term, wpn);
     return 0;
 }
@@ -722,7 +722,7 @@ static uint32_t __cdecl reimpl_Weapon_HybridFire(uint32_t *st, uint32_t tgt_va, 
     uint32_t mx = (uint32_t)CALL_MULSF16(mr, sin_tbl[mang]) + st[1];
     uint32_t my = st[2] - (uint32_t)CALL_MULSF16(mr, sin_tbl[(mang + 0x40u) & 0xFFu]);
     if ((reimpl_Proj_Spawn(mx, my, 0x6000u, hdg & 0xFFu, (uint8_t)wpn, dmg_idx, 0, 0, 0x200000u) & 0xFFu) != 0) {
-        CALL_SFX_PLAY(*(const uint8_t *)(uintptr_t)(0x0045C7BCu + off), 0x6E, (int32_t)mx, (int32_t)my, 0x7200);
+        CALL_SFX_PLAY(*(const uint8_t *)(uintptr_t)(0x0045C7BCu + off), 0x6E, (int32_t)mx, (int32_t)my, 0x7200, (int32_t)(uintptr_t)st);
         return 1;
     }
     return 0;
@@ -817,7 +817,7 @@ static uint32_t __cdecl reimpl_Combat_ResolveImpact(
     int32_t wpn, int32_t dmg_idx, int32_t x, int32_t y,
     uint32_t hit_mask, uint32_t *target, uint32_t owner_mask)
 {
-    CALL_SFX_PLAY(*(const uint8_t *)(uintptr_t)(0x0045C7BDu + (uint32_t)wpn * 0x18u), 100, x, y, 0x7FFF);
+    CALL_SFX_PLAY(*(const uint8_t *)(uintptr_t)(0x0045C7BDu + (uint32_t)wpn * 0x18u), 100, x, y, 0x7FFF, 0);
     switch (wpn) {
     case 1:
     case 2:
@@ -866,7 +866,7 @@ static uint32_t __cdecl ab_Combat_ResolveImpact(
 /* =========================================================================
  * @va 0x0040E0D0 @name Combat_ApplyDirectDamage @status VERIFIED_AB
  * ========================================================================= */
-static uint32_t __cdecl reimpl_Combat_ApplyDirectDamage(int32_t dmg_idx, uint32_t hit_mask, uint32_t *target, uint32_t owner_mask) {
+static uint8_t __cdecl reimpl_Combat_ApplyDirectDamage(int32_t dmg_idx, uint32_t hit_mask, uint32_t *target, uint32_t owner_mask) {
     if (hit_mask == 0 || target == NULL) return 0;
     uint32_t row = (uint32_t)dmg_idx * 7u;
     switch (hit_mask) {
@@ -896,7 +896,7 @@ static uint32_t __cdecl reimpl_Combat_ApplyDirectDamage(int32_t dmg_idx, uint32_
         else if (dt == 0x600u || dt == 0x700u) dd = *(const uint8_t *)(uintptr_t)(0x0045C92Bu + row);
         else                               dd = *(const uint8_t *)(uintptr_t)(0x0045C92Au + row);
         if ((CALL_DOOR_DMG((uint32_t)(uintptr_t)target, dd) & 0xFFu) != 0) {
-            return CALL_DOOR_DESTROY(target, owner_mask);
+            return (uint8_t)CALL_DOOR_DESTROY(target, owner_mask);
         }
         return 0;
     }
@@ -904,11 +904,11 @@ static uint32_t __cdecl reimpl_Combat_ApplyDirectDamage(int32_t dmg_idx, uint32_
         CALL_TERM_HP(target, *(const uint8_t *)(uintptr_t)(0x0045C929u + row), owner_mask);
         return 0;
     case 0x20u:
-        return CALL_OBJ_DMG(target, *(const uint8_t *)(uintptr_t)(0x0045C92Eu + row));
+        return (uint8_t)CALL_OBJ_DMG(target, *(const uint8_t *)(uintptr_t)(0x0045C92Eu + row));
     }
     return 0;
 }
-AB_WRAP_R4(0x0040E0D0u, Combat_ApplyDirectDamage, uint32_t, int32_t, uint32_t, uint32_t *, uint32_t)
+AB_WRAP_R4(0x0040E0D0u, Combat_ApplyDirectDamage, uint8_t, int32_t, uint32_t, uint32_t *, uint32_t)
 
 /* =========================================================================
  * @va 0x0040E310 @name Combat_ApplySplashDamage @status VERIFIED_AB

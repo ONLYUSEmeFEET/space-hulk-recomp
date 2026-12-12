@@ -16,7 +16,7 @@
 
 typedef int32_t   (__cdecl *fn_set_hulk_ptr_t)(int32_t ent);
 typedef uint32_t  (__cdecl *fn_rand_tracked_t)(uint32_t tag);
-typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, uint32_t x, uint32_t y, int32_t vol);
+typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, uint32_t x, uint32_t y, int32_t vol, int32_t group_id);
 typedef uint8_t   (__cdecl *fn_audio_setpos_t)(uint32_t handle, uint32_t x, uint32_t y);
 typedef void      (__cdecl *fn_audio_stop_t)(uint32_t handle);
 typedef void      (__cdecl *fn_fx_flash_t)(uint32_t tile_ptr);
@@ -37,6 +37,8 @@ typedef int32_t   (__cdecl *fn_abs_t)(int32_t v);
 typedef void      (__cdecl *fn_door_op_t)(uint32_t *door, uint32_t unit_id);
 typedef void      (__cdecl *fn_move_project_t)(void *ent, int32_t dist);
 typedef uint32_t  (__cdecl *fn_weapon_reload_t)(void *term, int8_t primary);
+typedef int32_t   (__cdecl *fn_move_step_t)(uint32_t *ent, int32_t step, int32_t rad, int32_t crad,
+                                            uint32_t unit_id, uint32_t block_mask, int8_t check_units, int8_t check_overwatch);
 typedef void      (__cdecl *fn_obj_tick_cb_t)(uint32_t *obj, void *desc);
 
 #define CALL_SET_HULK_PTR       ((fn_set_hulk_ptr_t)SH_FN(0x0041C6E0u))
@@ -63,6 +65,7 @@ typedef void      (__cdecl *fn_obj_tick_cb_t)(uint32_t *obj, void *desc);
 #define CALL_DOOR_OPEN          ((fn_door_op_t)SH_FN(0x004332C0u))
 #define CALL_DOOR_CLOSE         ((fn_door_op_t)SH_FN(0x00433630u))
 #define CALL_MOVE_PROJECT       ((fn_move_project_t)SH_FN(0x00420EE0u))
+#define CALL_MOVE_STEP          ((fn_move_step_t)SH_FN(0x00421020u))
 #define CALL_WEAPON_RELOAD      ((fn_weapon_reload_t)SH_FN(0x0040E950u))
 
 static void      __cdecl reimpl_Objects_StampTileFlags(void);
@@ -185,9 +188,9 @@ static void __cdecl reimpl_Handle_Objects(void) {
     while (o < (uint32_t *)(uintptr_t)0x004728D0u) {
         if ((*o & 0x80000100u) == 0x80000000u) {
             uint32_t off = (uint32_t)((uint8_t *)o)[0x21] * 0x1Cu;
-            fn_obj_tick_cb_t cb = *(fn_obj_tick_cb_t *)(uintptr_t)(0x0045B434u + off);
-            if (cb != NULL) {
-                cb(o, (void *)(uintptr_t)(0x0045B430u + off));
+            uint32_t cb_va = *(const uint32_t *)(uintptr_t)(0x0045B434u + off);
+            if (cb_va != 0u) {
+                ((fn_obj_tick_cb_t)SH_FN(cb_va))(o, (void *)(uintptr_t)(0x0045B430u + off));
             }
         }
         o += 10;
@@ -196,13 +199,85 @@ static void __cdecl reimpl_Handle_Objects(void) {
 AB_WRAP_V0(0x004099E0u, Handle_Objects)
 
 /* =========================================================================
+ * @va 0x00409A30 @name Object_TickGeneric @status REIMPL
+ * File offset 0x00008E30 (unlisted .data callback in 0x0045B434 table).
+ * ========================================================================= */
+static void __cdecl reimpl_Object_TickGeneric(uint32_t *obj, void *desc) {
+    (void)desc;
+    uint32_t f = *obj;
+    if ((f & 0x800000u) != 0) {
+        uint8_t cnt = ((uint8_t *)obj)[0x20];
+        if (cnt != 0) {
+            ((uint8_t *)obj)[0x20] = (uint8_t)(cnt - 1u);
+        } else {
+            *obj = f & 0x7FFFFFFFu;
+        }
+    }
+}
+AB_WRAP_V2(0x00409A30u, Object_TickGeneric, uint32_t *, void *)
+
+/* =========================================================================
+ * @va 0x00409B60 @name Object_BobHeight @status REIMPL
+ * File offset 0x00008F60 (helper for Object_TickHovering).
+ * ========================================================================= */
+static int32_t __cdecl reimpl_Object_BobHeight(int32_t z) {
+    if ((z & 1) != 0) {
+        int32_t step = (int32_t)((CALL_RAND_TRACKED(0x1Du) & 0x1FEu) + 0x200u);
+        z += step;
+        if (z > 0x4000) z = 0x4000;
+    } else {
+        int32_t step = (int32_t)((CALL_RAND_TRACKED(0x1Eu) & 0x1FEu) + 0x200u);
+        z -= step;
+        if (z < 0x2000) z = 0x1FFF;
+    }
+    return z;
+}
+AB_WRAP_R1(0x00409B60u, Object_BobHeight, int32_t, int32_t)
+
+/* =========================================================================
+ * @va 0x00409A60 @name Object_TickHovering @status REIMPL
+ * File offset 0x00008E60 (unlisted .data callback for object type 1).
+ * ========================================================================= */
+static void __cdecl reimpl_Object_TickHovering(uint32_t *obj, void *desc) {
+    (void)desc;
+    uint32_t f = *obj;
+    uint8_t frame = ((uint8_t *)obj)[0x20];
+    if ((f & 0x800000u) != 0) {
+        if (frame != 0) {
+            ((uint8_t *)obj)[0x20] = (uint8_t)(frame - 1u);
+        } else {
+            *obj = f & 0x7FFFFFFFu;
+        }
+        return;
+    }
+    ((uint8_t *)obj)[0x20] = (frame < 2u) ? (uint8_t)(frame + 1u) : 0u;
+    obj[7] = (uint32_t)reimpl_Object_BobHeight((int32_t)obj[7]);
+
+    uint32_t hdg = f & 0xFFu;
+    int32_t res = CALL_MOVE_STEP(obj, 0x1000, G_I32(0x0045B454u), G_I32(0x0045B45Cu),
+                                 0x100000u, 5u, 1, 0);
+    if (res >= 3 && res <= 4) {
+        hdg = CALL_RAND_TRACKED(0x1Au) & 0xFFu;
+    } else if ((G_U8(0x0047A994u) & 7u) == 0 && (CALL_RAND_TRACKED(0x1Bu) & 3u) == 0) {
+        hdg = CALL_RAND_TRACKED(0x1Cu) & 0xFFu;
+    }
+    f = (f & 0xFFFFFF00u) | (hdg & 0xFFu);
+
+    if (CALL_AUDIO_SETPOS(obj[9], obj[1], obj[2]) == 0) {
+        obj[9] = (uint32_t)CALL_AUDIO_PLAY3D(0x28, 0x46, obj[1], obj[2], 0x7200, (int32_t)(uintptr_t)obj);
+    }
+    *obj = f;
+}
+AB_WRAP_V2(0x00409A60u, Object_TickHovering, uint32_t *, void *)
+
+/* =========================================================================
  * @va 0x00409BC0 @name Object_TickForceField @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Object_TickForceField(uint32_t *obj) {
     if ((G_U8(0x0047A994u) & 1u) == 0) return;
     if ((*obj & 0x200u) != 0) {
         if (CALL_AUDIO_SETPOS(obj[9], obj[1], obj[2]) == 0) {
-            obj[9] = (uint32_t)CALL_AUDIO_PLAY3D(0x29, 0x46, obj[1], obj[2], 0x7200);
+            obj[9] = (uint32_t)CALL_AUDIO_PLAY3D(0x29, 0x46, obj[1], obj[2], 0x7200, (int32_t)(uintptr_t)obj);
         }
         uint8_t frame = ((uint8_t *)obj)[0x20];
         ((uint8_t *)obj)[0x20] = (frame < 3u) ? (uint8_t)(frame + 1u) : 1u;
@@ -239,7 +314,7 @@ static uint8_t __cdecl reimpl_Object_ApplyDamage(uint32_t *obj, int32_t dmg) {
     }
     if ((desc_flags & 0x400u) != 0) {
         CALL_FX_FLASH(obj[3]);
-        CALL_AUDIO_PLAY3D(0, 200, obj[1], obj[2], 0x7700);
+        CALL_AUDIO_PLAY3D(0, 200, obj[1], obj[2], 0x7700, 0);
     }
     return 1;
 }
@@ -268,7 +343,7 @@ static uint8_t __cdecl reimpl_Object_DropAtUnit(uint32_t *obj, const void *ent_p
     uint8_t sfx = *(const uint8_t *)(uintptr_t)(0x0045B44Au + otype * 0x1Cu);
     if (sfx != 0) {
         CALL_AUDIO_PLAY3D((int32_t)sfx, 0x14, *(const uint32_t *)(ent + 4),
-                          *(const uint32_t *)(ent + 8), 0x7200);
+                          *(const uint32_t *)(ent + 8), 0x7200, 0);
     }
     uint32_t *tile = (uint32_t *)(uintptr_t)(*(const uint32_t *)(ent + 0x0C));
     *tile |= 0x20u;
@@ -585,7 +660,7 @@ static uint8_t __cdecl reimpl_Object_PickupOrActivate(uint8_t *term, uint32_t *o
     uint32_t desc_flags = *(uint32_t *)(uintptr_t)(0x0045B430u + (uint32_t)((uint8_t *)obj)[0x21] * 0x1Cu);
     if ((desc_flags & 4u) == 0) {
         if ((desc_flags & 8u) != 0) {
-            CALL_AUDIO_PLAY3D(0x2A, 0x46, *(uint32_t *)(term + 4), *(uint32_t *)(term + 8), 0x7200);
+            CALL_AUDIO_PLAY3D(0x2A, 0x46, *(uint32_t *)(term + 4), *(uint32_t *)(term + 8), 0x7200, (int32_t)(uintptr_t)obj);
             if ((G_U8(0x0047292Au) & 4u) == 0) {
                 *obj |= 0x200u;
                 CALL_OBJ_SWITCH(term, obj);
@@ -742,6 +817,9 @@ void reimpl_register_objects(void) {
     AB_REG(0x004097B0u, Objects_InitMission, 0);
     AB_REG(0x00409970u, Objects_StampTileFlags, 0);
     AB_REG(0x004099E0u, Handle_Objects, 0);
+    AB_REG(0x00409A30u, Object_TickGeneric, 0);
+    AB_REG(0x00409A60u, Object_TickHovering, 0);
+    AB_REG(0x00409B60u, Object_BobHeight, 0);
     AB_REG(0x00409BC0u, Object_TickForceField, 0);
     AB_REG(0x00409C30u, Object_ApplyDamage, 0);
     AB_REG(0x00409D10u, Object_DamageAllOnTile, 0);

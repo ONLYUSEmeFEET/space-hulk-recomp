@@ -22,7 +22,7 @@ typedef int32_t  (__cdecl *fn_abs_t)(int32_t x);
 typedef uint32_t (__cdecl *fn_roll_enemy_t)(void);
 typedef void     (__cdecl *fn_set_target_t)(uint32_t *st, uint32_t unit_va, uint32_t tile_va);
 typedef void     (__cdecl *fn_corpse_spawn_t)(uint32_t *ent, int8_t kind);
-typedef int32_t  (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
+typedef int32_t  (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol, int32_t group_id);
 typedef int32_t  (__cdecl *fn_obj_st_kill_t)(uint32_t st_va, uint32_t mask);
 typedef void     (__cdecl *fn_end_freeze_t)(uint32_t st_va);
 typedef uint32_t (__cdecl *fn_voice_evt_t)(void *evt, void *a2, uint32_t a3, uint32_t a4,
@@ -426,7 +426,7 @@ AB_WRAP_V1(0x00410BC0u, Stealer_DespawnToEntryPoint, uint32_t *)
 /* =========================================================================
  * @va 0x00410BE0 @name Stealer_Kill @status VERIFIED_AB
  * ========================================================================= */
-static int32_t __cdecl reimpl_Stealer_Kill(uint32_t *st, uint32_t killer_mask, int32_t cause) {
+static uint8_t __cdecl reimpl_Stealer_Kill(uint32_t *st, uint32_t killer_mask, int32_t cause) {
     uint32_t flags = st[0x0B];
     uint32_t *killer = NULL;
     if ((killer_mask & 0xFFC00000u) != 0) {
@@ -515,11 +515,11 @@ static int32_t __cdecl reimpl_Stealer_Kill(uint32_t *st, uint32_t killer_mask, i
         G_U32(0x0045D110u) = G_U32(0x0045D110u) + 1u;
     }
 
-    if (sfx_id != 0) CALL_SFX_PLAY(sfx_id, 0x78, (int32_t)st[1], (int32_t)st[2], vol);
+    if (sfx_id != 0) CALL_SFX_PLAY(sfx_id, 0x78, (int32_t)st[1], (int32_t)st[2], vol, (int32_t)(uintptr_t)st);
     CALL_OBJ_ST_KILL((uint32_t)(uintptr_t)st, killer_mask);
     return 1;
 }
-AB_WRAP_R3(0x00410BE0u, Stealer_Kill, int32_t, uint32_t *, uint32_t, int32_t)
+AB_WRAP_R3(0x00410BE0u, Stealer_Kill, uint8_t, uint32_t *, uint32_t, int32_t)
 
 /* =========================================================================
  * @va 0x00410E40 @name Stealer_ReleaseAllTargetingUnit @status VERIFIED_AB
@@ -704,12 +704,12 @@ static void __cdecl reimpl_Handle_Single_Stealer(uint32_t *st) {
                 (--((int8_t *)(st + 0x19))[0]) == 0) {
                 flags &= ~0x40u;
             }
-            if ((flags & 0x440u) == 0x400u) CALL_SFX_PLAY(0x1F, 0x12, (int32_t)st[1], (int32_t)st[2], 0x7200);
+            if ((flags & 0x440u) == 0x400u) CALL_SFX_PLAY(0x1F, 0x12, (int32_t)st[1], (int32_t)st[2], 0x7200, (int32_t)(uintptr_t)st);
             break;
         case 4:
             if ((*(uint8_t *)(uintptr_t)(st[3] + 3u + G_U32(0x0049DBB4u) * 4u) & 0x10u) != 0) flags &= ~0x40u;
             if (blk == NULL || (blk[G_U32(0x0049DBB4u) * 4u + 3u] & 0x10u) == 0) flags &= ~0x40u;
-            if ((flags & 0x440u) == 0x400u) CALL_SFX_PLAY(0x1E, 0x12, (int32_t)st[1], (int32_t)st[2], 0x7200);
+            if ((flags & 0x440u) == 0x400u) CALL_SFX_PLAY(0x1E, 0x12, (int32_t)st[1], (int32_t)st[2], 0x7200, (int32_t)(uintptr_t)st);
             break;
         case 5: {
             int8_t tidx = ((int8_t *)st)[0x65];
@@ -1186,7 +1186,7 @@ static void __cdecl reimpl_Stealer_EnterWaitOrActionState(uint32_t *st, uint32_t
     }
 
     if (eff_mode == 3) {
-        CALL_SFX_PLAY(0x20, 0x12, (int32_t)st[1], (int32_t)st[2], 0x6C00);
+        CALL_SFX_PLAY(0x20, 0x12, (int32_t)st[1], (int32_t)st[2], 0x6C00, (int32_t)(uintptr_t)st);
         if ((G_U8(0x0047A994u) & 0x24u) != 0) {
             CALL_VOICE_EVT((void *)0x00478AE8u, G_PTR(0x004A2D64u), 0, 0, 0, 0, 0, 0);
         }

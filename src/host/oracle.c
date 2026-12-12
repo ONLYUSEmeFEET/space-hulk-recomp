@@ -48,6 +48,20 @@ static VTimer s_timers[MAX_VTIMERS];
 static UINT   s_next_tid = 0x7000;
 static int    s_pumping_timers;
 
+/* Deterministic VoiceSpeech virtual player (only active in --deterministic mode).
+ * 40,000 ms clip / 30,000 ms fade durations exceed the 36-38 s vclock span of all
+ * existing 200-500 frame Phase-1 replays (100% backward-compatible with untouched
+ * .shrec baselines, where an 800 ms real fade spans the < 0.5 s wall-clock run)
+ * while still completing clips and fades deterministically across 10,000-frame
+ * steady-state soaks with zero background-thread races. */
+#define VVOICE_DURATION_MS 40000ull
+#define VVOICE_FADE_MS     30000ull
+static void           *s_voice_thread_proc;
+static int             s_vvoice_enabled;
+static int             s_vvoice_exiting;
+static OracleVoiceSnap s_vvoice;
+static int             s_mission_active;
+
 uint64_t oracle_vclock_ms(void) { return s_vclock_ms; }
 
 static void pump_timers(void) {
@@ -71,6 +85,18 @@ static void pump_timers(void) {
         }
         LPTIMECALLBACK fn = (LPTIMECALLBACK)t.cb;
         fn(t.id, 0, t.user, 0, 0);
+    }
+    if (s_vvoice_enabled && s_vvoice.active && s_vclock_ms >= s_vvoice.fire_ms) {
+        uint32_t done_va  = s_vvoice.done_ptr_va;
+        uint32_t done_bit = s_vvoice.done_bit;
+        s_vvoice.active = 0;
+        s_vvoice.done_ptr_va = 0;
+        s_vvoice.done_bit = 0;
+        s_vvoice.fire_ms = 0;
+        if (done_va != 0) {
+            *(volatile uint32_t *)(uintptr_t)done_va |= done_bit;
+        }
+        *(volatile uint8_t *)(uintptr_t)0x0045B184u = 0;
     }
     s_pumping_timers = 0;
 }
@@ -109,7 +135,7 @@ void oracle_register_sim_timer_cb(void *cb_proc) {
 
 static int is_sim_timer_cb(void *cb_proc) {
     uintptr_t va = (uintptr_t)cb_proc;
-    if (va == 0x00404810u || va == 0x0042B0D0u) return 1;
+    if (va == 0x00404810u || va == 0x0042B0D0u || va == 0x0042B1D0u || va == 0x0042B260u) return 1;
     for (int i = 0; i < s_sim_timer_cb_count; ++i) {
         if (s_sim_timer_cbs[i] == cb_proc) return 1;
     }
@@ -147,6 +173,99 @@ int oracle_timer_kill(UINT timer_id) {
     return 0;
 }
 
+void oracle_register_voice_thread_proc(void *proc) {
+    s_voice_thread_proc = proc;
+}
+
+int oracle_voice_virtualize_thread(void *proc) {
+    if (!g_host.deterministic) return 0;
+    uintptr_t va = (uintptr_t)proc;
+    if (va != 0x00407BE0u && !(s_voice_thread_proc && proc == s_voice_thread_proc)) {
+        return 0;
+    }
+    /* Initialize the 4 Win32 event handles exactly like VoiceSpeech_ThreadProc (0x00407BE0),
+     * then run clip completion synchronously via oracle_vclock_ms instead of an OS thread. */
+    *(volatile uint32_t *)(uintptr_t)0x0045B174u = (uint32_t)(uintptr_t)CreateEventA(NULL, FALSE, FALSE, NULL);
+    *(volatile uint32_t *)(uintptr_t)0x0045B178u = (uint32_t)(uintptr_t)CreateEventA(NULL, FALSE, FALSE, NULL);
+    *(volatile uint32_t *)(uintptr_t)0x0045B17Cu = (uint32_t)(uintptr_t)CreateEventA(NULL, FALSE, FALSE, NULL);
+    *(volatile uint32_t *)(uintptr_t)0x0045B180u = (uint32_t)(uintptr_t)CreateEventA(NULL, FALSE, FALSE, NULL);
+    *(volatile uint8_t  *)(uintptr_t)0x0045B184u = 0;
+    s_vvoice_enabled = 1;
+    s_vvoice_exiting = 0;
+    memset(&s_vvoice, 0, sizeof(s_vvoice));
+    hl_log("oracle: virtualized VoiceSpeech thread on deterministic vclock (%llu ms clip duration)",
+           (unsigned long long)VVOICE_DURATION_MS);
+    return 1;
+}
+
+int oracle_voice_on_set_event(HANDLE h) {
+    if (!g_host.deterministic || !s_vvoice_enabled || h == NULL) return 0;
+    HANDLE h_wake  = (HANDLE)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)0x0045B174u);
+    HANDLE h_fade  = (HANDLE)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)0x0045B178u);
+    HANDLE h_abort = (HANDLE)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)0x0045B17Cu);
+    HANDLE h_exit  = (HANDLE)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)0x0045B180u);
+
+    if (h == h_exit) {
+        s_vvoice_exiting = 1;
+        memset(&s_vvoice, 0, sizeof(s_vvoice));
+        *(volatile uint8_t *)(uintptr_t)0x0045B184u = 0;
+        return 1;
+    }
+    if (h == h_abort) {
+        /* Immediate abort (used by VoiceSpeech_StopThread) cancels without setting *done_ptr. */
+        memset(&s_vvoice, 0, sizeof(s_vvoice));
+        *(volatile uint8_t *)(uintptr_t)0x0045B184u = 0;
+        return 1;
+    }
+    if (h == h_fade) {
+        /* Retail VoiceSpeech_FadeOut keeps 0x0045B184=1 while fading and suppresses *done_ptr.
+         * Outside active missions, clear immediately so shutdown loops never stall. */
+        if (!s_mission_active || *(volatile uint8_t *)(uintptr_t)0x0045F29Cu != 0) {
+            memset(&s_vvoice, 0, sizeof(s_vvoice));
+            *(volatile uint8_t *)(uintptr_t)0x0045B184u = 0;
+        } else {
+            s_vvoice.active = 1;
+            s_vvoice.done_ptr_va = 0;
+            s_vvoice.done_bit = 0;
+            s_vvoice.fire_ms = s_vclock_ms + VVOICE_FADE_MS;
+            *(volatile uint8_t *)(uintptr_t)0x0045B184u = 1;
+        }
+        return 1;
+    }
+    if (h == h_wake) {
+        if (s_vvoice_exiting) {
+            return 1;
+        }
+        uint32_t done_va  = *(volatile uint32_t *)(uintptr_t)0x0045FEE0u;
+        uint32_t done_bit = *(volatile uint32_t *)(uintptr_t)0x0049E6A0u;
+        if (!s_mission_active || *(volatile uint8_t *)(uintptr_t)0x0045F29Cu != 0) {
+            /* Outside active mission ticks (e.g., briefing/debrief), complete immediately
+             * so busy-wait loops never stall. */
+            memset(&s_vvoice, 0, sizeof(s_vvoice));
+            if (done_va != 0) {
+                *(volatile uint32_t *)(uintptr_t)done_va |= done_bit;
+            }
+            *(volatile uint8_t *)(uintptr_t)0x0045B184u = 0;
+        } else {
+            s_vvoice.active = 1;
+            s_vvoice.done_ptr_va = done_va;
+            s_vvoice.done_bit = done_bit;
+            s_vvoice.fire_ms = s_vclock_ms + VVOICE_DURATION_MS;
+            *(volatile uint8_t *)(uintptr_t)0x0045B184u = 1;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+void oracle_voice_save(OracleVoiceSnap *out) {
+    if (out) *out = s_vvoice;
+}
+
+void oracle_voice_restore(const OracleVoiceSnap *in) {
+    if (in) s_vvoice = *in;
+}
+
 /* ------------------------------------------------------------------------- */
 /* Recorder / Replayer state                                                 */
 /* ------------------------------------------------------------------------- */
@@ -158,8 +277,9 @@ static uint32_t    s_frame_cap;
 static uint32_t    s_replay_idx;
 static uint32_t    s_mismatches;
 static ShrecFrame  s_cur_frame;
-static int         s_mission_active;
 static int         s_mission_started_once;
+
+int oracle_is_mission_active(void) { return s_mission_active; }
 
 /* Original guest function pointers returned by hook_call. */
 static uint32_t (__cdecl *orig_StartMission)(void);
@@ -311,14 +431,62 @@ static uint32_t __cdecl hk_StartMission(void) {
          * Use vclock >= 10000 so Hal_GetTickMs() (elapsed since startup QPC at 1000 ms) is
          * 9000 ms >= 0xD8, avoiding unsigned underflow in StartMission's frame-stamp ring. */
         memset(s_timers, 0, sizeof(s_timers));
+        memset(&s_vvoice, 0, sizeof(s_vvoice));
+        if (s_vvoice_enabled) {
+            *(volatile uint8_t *)(uintptr_t)0x0045B184u = 0;
+        }
         s_vclock_ms = 10000;
         ((void (__cdecl *)(uint32_t))SH_FN(0x00447FD0u))(g_host.rng_seed); /* CRT _srand */
         *(uint32_t *)0x00477CD8u = g_host.rng_seed;                 /* custom RNG */
         hl_log("oracle: StartMission (deterministic seed=0x%08X, vclock=%llu)", g_host.rng_seed,
                (unsigned long long)s_vclock_ms);
     }
+    /* For direct --mission CLI jumps to the 6 multiplayer-only deathmatch maps (idx 44..49:
+     * SFICE, BAPTISM, HUNT, MAYHEM, CHAOS, PUNISH), StartMission clears every Terminator whose
+     * netplay lobby slot (0x0048485C + i*0x24) lacks bit 0x40. Seed the lobby presence bits so
+     * those 6 maps can boot cleanly without a live DirectPlay lobby. */
+    if (g_host.mission[0] && !g_host.replay_path[0]) {
+        uint8_t midx_pre = *(uint8_t *)0x004A2F6Cu;
+        if (midx_pre >= 44u && midx_pre <= 49u) {
+            int any_slot = 0;
+            for (uint32_t i = 0; i < 10u; ++i) {
+                if (((*(volatile uint8_t *)(uintptr_t)(0x0048485Cu + i * 0x24u)) & 0x40u) != 0) {
+                    any_slot = 1;
+                    break;
+                }
+            }
+            if (!any_slot) {
+                for (uint32_t i = 0; i < 10u; ++i) {
+                    *(volatile uint8_t *)(uintptr_t)(0x0048485Cu + i * 0x24u) |= 0x40u;
+                }
+                hl_log("oracle: seeded multiplayer lobby presence bits for direct jump to %s (idx=%u)",
+                       g_host.mission, (unsigned)midx_pre);
+            }
+        }
+    }
     uint32_t r = orig_StartMission();
     if (r) {
+        /* For direct --mission jumps (not replays), if slot 0 is inactive in a multiplayer/special
+         * .mis file (e.g. CHAOS), select the first active Terminator so rendering does not fault. */
+        if (g_host.mission[0] && !g_host.replay_path[0]) {
+            uint32_t *active = (uint32_t *)(uintptr_t)(*(volatile uint32_t *)(uintptr_t)0x0047A9A4u);
+            if (!active || active[3] == 0) {
+                for (uint32_t i = 0; i < 10u; ++i) {
+                    uint32_t *t = (uint32_t *)(uintptr_t)(0x00472008u + i * 0xB8u);
+                    if ((t[0] & 0x80000000u) != 0 && t[3] != 0) {
+                        *(volatile uint32_t *)(uintptr_t)0x0047A98Cu = i;
+                        *(volatile uint32_t *)(uintptr_t)0x0047A9A4u = (uint32_t)(uintptr_t)t;
+                        *(volatile uint8_t *)(uintptr_t)0x004A2F6Du = (uint8_t)i;
+                        t[10] |= 0x5000020u;
+                        ((uint8_t *)t)[0x87] = 1;
+                        ((uint8_t *)t)[0x88] = 1;
+                        hl_log("oracle: slot 0 inactive in %s; selected active Terminator slot %u",
+                               g_host.mission, i);
+                        break;
+                    }
+                }
+            }
+        }
         s_mission_active = 1;
         uint8_t midx = *(uint8_t *)0x004A2F6Cu;
         const char *mname = (const char *)(uintptr_t)(0x0045FA10u + (uint32_t)midx * 9u);

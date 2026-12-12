@@ -5,6 +5,7 @@
  */
 #include "host/ab_verify.h"
 #include "host/low_alloc.h"
+#include "host/shims.h"
 
 #include <windows.h>
 #include <stdint.h>
@@ -23,8 +24,15 @@ typedef void      (__cdecl *fn_void_t)(void);
 typedef uint32_t *(__cdecl *fn_obj_lookup_t)(uint32_t *p);
 typedef uint32_t  (__cdecl *fn_obj_type_t)(uint32_t *p);
 typedef void     *(__cdecl *fn_ff_open_t)(const char *path, int32_t max_entries);
-typedef int32_t   (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
+typedef int32_t   (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol, int32_t group_id);
 typedef int32_t   (__cdecl *fn_sfx_setvol_t)(int32_t handle, int32_t vol);
+typedef BOOL      (WINAPI *fn_set_event_t)(HANDLE);
+
+static fn_set_event_t get_shimmed_set_event(void) {
+    static fn_set_event_t s_fn = NULL;
+    if (!s_fn) s_fn = (fn_set_event_t)shim_resolve("KERNEL32.dll", "SetEvent", 0, NULL);
+    return s_fn;
+}
 
 #define CALL_RNG            ((fn_rng_t)SH_FN(0x00429C10u))
 #define CALL_VOICE_DRV_INIT ((fn_u32_r_u32_t)SH_FN(0x00407B30u))
@@ -169,7 +177,7 @@ static uint8_t __cdecl reimpl_Voice_QueueClips(
     reimpl_Voice_CopyClipList(clips, (char *)(uintptr_t)0x0049E770u, (uint32_t *)(uintptr_t)0x0049E7C0u);
     ReleaseSemaphore((HANDLE)G_PTR(0x004A4278u), 1, NULL);
     G_U8(0x0045B184u) = 1;
-    SetEvent((HANDLE)G_PTR(0x0045B174u));
+    get_shimmed_set_event()((HANDLE)G_PTR(0x0045B174u));
     return 1;
 }
 AB_WRAP_R7(0x0041AB30u, Voice_QueueClips, uint8_t, const uint32_t *, int32_t, uint32_t, uint32_t, uint32_t, uint32_t, int32_t)
@@ -679,7 +687,7 @@ static void __cdecl reimpl_Audio_UpdateAmbientAndVoiceMonitor(void) {
             G_I32(0x00483C94u) = 0x4A00;
             G_I32(0x00483C8Cu) = 0;
             uint8_t sfx = ((const uint8_t *)(uintptr_t)0x00478F98u)[(r & 0x7000u) >> 12];
-            G_I32(0x00478F88u) = CALL_SFX_PLAY((int32_t)sfx, 8, 0, 0, 0x4A00);
+            G_I32(0x00478F88u) = CALL_SFX_PLAY((int32_t)sfx, 8, 0, 0, 0x4A00, 0);
         }
 
         if ((r & 0xA00u) == 0) {
@@ -694,7 +702,7 @@ static void __cdecl reimpl_Audio_UpdateAmbientAndVoiceMonitor(void) {
                     uint32_t r2 = CALL_RNG();
                     vol = 0x6600 - (int32_t)(r2 & 0xFFFu);
                 }
-                CALL_SFX_PLAY((int32_t)sfx, 8, 0, 0, vol);
+                CALL_SFX_PLAY((int32_t)sfx, 8, 0, 0, vol, 0);
             }
         }
     }

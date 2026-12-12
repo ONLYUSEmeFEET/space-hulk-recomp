@@ -23,6 +23,8 @@ SDL2_DLL := C:/msys64/mingw32/bin/SDL2.dll
 HOST_SRCS := \
 	src/host/main.c \
 	src/host/hostlog.c \
+	src/host/host_config.c \
+	src/host/host_gamepad.c \
 	src/host/low_alloc.c \
 	src/host/pe_loader.c \
 	src/host/shim_resolve.c \
@@ -80,12 +82,15 @@ STND_LDFLAGS := -static-libgcc -Wl,--image-base,0x20000000 -Wl,--disable-dynamic
                 -Wl,--stack=0x20000 -Wl,--heap=0x20000
 
 X64_CC      ?= C:/msys64/ucrt64/bin/gcc.exe
+X64_WINDRES ?= C:/msys64/ucrt64/bin/windres.exe
 X64_CFLAGS  := -std=c11 -O2 -g -Wall -Wextra -Wno-format-truncation -Werror=implicit-function-declaration -Isrc \
                -DWIN32_LEAN_AND_MEAN -D_WIN32_WINNT=0x0601 -DSDL_MAIN_HANDLED -DSH_STANDALONE \
                -IC:/msys64/ucrt64/include/SDL2 -MMD -MP
-X64_LDFLAGS := -static-libgcc -Wl,--image-base,0x140000000 -Wl,--stack=0x20000 -Wl,--heap=0x20000
+X64_LDFLAGS := -static-libgcc -Wl,--image-base,0x140000000 -Wl,--dynamicbase -Wl,--nxcompat \
+               -Wl,--stack=0x20000 -Wl,--heap=0x20000
 X64_LIBS    := -LC:/msys64/ucrt64/lib -lSDL2 -lbcrypt -lgdi32 -lwinmm -lole32 -lm
 X64_SDL2    := C:/msys64/ucrt64/bin/SDL2.dll
+X64_RES     := $(BUILD)/x64/host/hulk_x64.res
 
 .PHONY: all standalone x64 clean
 
@@ -103,9 +108,13 @@ $(BUILD)/hulk_standalone.exe: $(STND_OBJS)
 	$(CC) -o $@ $^ $(STND_LDFLAGS) $(LIBS)
 	@copy /Y "$(subst /,\,$(SDL2_DLL))" "$(BUILD)\SDL2.dll" >nul
 
-$(BUILD)/x64/hulk_x64.exe: $(X64_OBJS)
+$(BUILD)/x64/hulk_x64.exe: $(X64_OBJS) $(X64_RES)
 	$(X64_CC) -o $@ $^ $(X64_LDFLAGS) $(X64_LIBS)
 	@copy /Y "$(subst /,\,$(X64_SDL2))" "$(BUILD)\x64\SDL2.dll" >nul
+
+$(X64_RES): src/host/hulk_x64.rc src/host/hulk_x64.manifest
+	@if not exist "$(BUILD)\x64\host" mkdir "$(BUILD)\x64\host"
+	$(X64_WINDRES) -I src/host -i $< -O coff -o $@
 
 $(BUILD)/host/%.o: src/host/%.c
 	@if not exist "$(BUILD)\host" mkdir "$(BUILD)\host"
@@ -135,3 +144,5 @@ clean:
 	@if exist "$(BUILD)" rmdir /s /q "$(BUILD)"
 
 -include $(HOST_OBJS:.o=.d)
+-include $(STND_OBJS:.o=.d)
+-include $(X64_OBJS:.o=.d)

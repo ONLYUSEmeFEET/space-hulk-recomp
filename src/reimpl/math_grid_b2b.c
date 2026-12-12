@@ -85,11 +85,11 @@ static uint8_t __cdecl reimpl_Grid_BuildMapAndNavGraph(void) {
         G_U32(0x00460174u) = 0x100001u;
         xor_mask = 0x100000u;
         if ((mflags_hi & 0x20u) != 0) {
-            G_U32(0x00460168u) = 1u;
+            G_U8(0x00460168u) = 1u;
         }
     }
-    if ((mflags_lo & 0x40u) != 0) G_U32(0x00460170u) = 1u;
-    if ((mflags_lo & 0x80u) != 0) G_U32(0x0046016Cu) = 1u;
+    if ((mflags_lo & 0x40u) != 0) G_U8(0x00460170u) = 1u;
+    if ((mflags_lo & 0x80u) != 0) G_U8(0x0046016Cu) = 1u;
 
     int32_t *wp = nav_base;
     G_I32(0x0049DBB4u) = 0x1D4C;

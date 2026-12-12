@@ -24,7 +24,7 @@ typedef void     (__cdecl *fn_apply_order_t)(int32_t *pkt);
 typedef void     (__cdecl *fn_mem_free_t)(void *p);
 typedef void     (__stdcall *fn_timer_cb_t)(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e);
 
-typedef void     (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
+typedef void     (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol, int32_t group_id);
 #define CALL_INPUT_POLL     ((fn_input_poll_t)SH_FN(0x00427010u))
 #define CALL_NET_SYNC_RESET ((fn_void_t)SH_FN(0x00419D80u))
 #define CALL_APPLY_ORDER    ((fn_apply_order_t)SH_FN(0x00403570u))
@@ -35,109 +35,9 @@ typedef void     (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, i
 #define CALL_AUDIO_INIT_B   ((fn_timer_cb_t)SH_FN(0x0042B1D0u))
 
 /* =========================================================================
- * HalInput (3/3)
+ * HalInput (1/3 primary here; 0x00404BB0 in hal_ddraw_input.c,
+ * 0x00404DE0 in hal_netplay_entry.c)
  * ========================================================================= */
-
-/* @va 0x00404BB0 @name HalInput_DrawSoftwareCursor @status VERIFIED_AB */
-static void __cdecl reimpl_HalInput_DrawSoftwareCursor(
-    int32_t old_x, int32_t old_y, int32_t new_x, int32_t new_y, uint8_t *fb)
-{
-    const uint8_t *draw_rle = NULL;
-    const uint8_t *rest_rle = NULL;
-    const uint8_t *rle_base = (const uint8_t *)(uintptr_t)0x0045A8B8u;
-    const uint8_t *pal_base = (const uint8_t *)(uintptr_t)0x0045A8D8u;
-
-    if (fb == NULL) return;
-
-    int32_t y_cur, y_min, y_switch;
-    if (old_y < new_y || old_y == -1) {
-        y_cur = new_y + 6;
-        y_min = (old_y == -1) ? new_y : old_y;
-        draw_rle = rle_base;
-        y_switch = old_y + 6;
-    } else {
-        y_cur = old_y + 6;
-        y_min = new_y;
-        rest_rle = rle_base;
-        y_switch = new_y + 6;
-        if (new_y == old_y) {
-            draw_rle = rle_base;
-        }
-    }
-
-    uint8_t *row_ptr = fb + y_cur * 0x140;
-    uint8_t *old_98 = (uint8_t *)G_PTR(0x004A4E98u);
-    uint8_t *old_9c = (uint8_t *)G_PTR(0x004A4E9Cu);
-    uint8_t *restore_src = old_9c;
-    uint8_t *save_dst = old_98;
-
-    /* Original swaps DAT_004a4e98 and DAT_004a4e9c once before the loop test. */
-    G_SET_PTR(0x004A4E9Cu, old_98);
-    G_SET_PTR(0x004A4E98u, old_9c);
-
-    for (; y_min <= y_cur; y_cur--) {
-        if (rest_rle == NULL) {
-            if (y_switch == y_cur) rest_rle = rle_base;
-        } else if (y_cur < old_y) {
-            rest_rle = NULL;
-        }
-        if (rest_rle != NULL) {
-            uint8_t off = *rest_rle++;
-            while (off != 0xFFu) {
-                row_ptr[old_x + (int32_t)off] = *restore_src++;
-                off = rest_rle[1];
-                rest_rle += 2;
-            }
-        }
-
-        if (draw_rle == NULL) {
-            if (y_switch == y_cur) draw_rle = rle_base;
-        } else if (y_cur < new_y) {
-            draw_rle = NULL;
-        }
-        if (draw_rle != NULL) {
-            uint8_t off = *draw_rle++;
-            while (off != 0xFFu) {
-                uint8_t *dst = row_ptr + new_x + (int32_t)off;
-                *save_dst++ = *dst;
-                *dst = pal_base[*draw_rle];
-                off = draw_rle[1];
-                draw_rle += 2;
-            }
-        }
-
-        row_ptr -= 0x140;
-    }
-}
-AB_WRAP_V5(0x00404BB0u, HalInput_DrawSoftwareCursor, int32_t, int32_t, int32_t, int32_t, uint8_t *)
-
-/* @va 0x00404DE0 @name HalInput_HitTestScannerRegion @status VERIFIED_AB */
-static int32_t __cdecl reimpl_HalInput_HitTestScannerRegion(void) {
-    int32_t rad = G_I32(0x0047AFA4u) >> 16;
-    const int32_t *rect = (const int32_t *)G_PTR(0x004A2728u);
-    int32_t lx = (G_I32(0x0045A8DCu) >> 16) - (rect[0] >> 16);
-    int32_t max_dy, dy;
-
-    if (lx < 0 || lx > rad * 2) {
-        dy = 1;
-        max_dy = 0;
-    } else {
-        int32_t ly = (G_I32(0x0045A8E0u) >> 16) - (rect[1] >> 16);
-        int32_t dx = lx - rad;
-        max_dy = (int32_t)sqrt((double)(rad * rad - dx * dx));
-        dy = ly - rad;
-        if (dy < 0) dy = rad - ly;
-    }
-
-    if (max_dy < dy) {
-        if (G_I32(0x0045A8E0u) <= 0x780000) {
-            return (G_I32(0x0045A8DCu) <= 0xA00000) ? 1 : 2;
-        }
-        return (G_I32(0x0045A8DCu) <= 0xA00000) ? 3 : 4;
-    }
-    return 5;
-}
-AB_WRAP_R0(0x00404DE0u, HalInput_HitTestScannerRegion, int32_t)
 
 /* @va 0x00416390 @name Mission_PollAndSyncInput @status VERIFIED_AB */
 static void __cdecl reimpl_Mission_PollAndSyncInput(void) {
@@ -299,124 +199,13 @@ static void __cdecl reimpl_Mem_FreeIfNonNull(void *ptr) {
 AB_WRAP_V1(0x00432890u, Mem_FreeIfNonNull, void *)
 
 /* =========================================================================
- * AudioSFX (6/6)
+ * AudioSFX (4/6 primary here; 0x0040A840 & 0x0040AF30 in hal_audio_media.c)
  * ========================================================================= */
-
-/* @va 0x0040A840 @name SFX_ParseWavChunks @status VERIFIED_AB */
-static int32_t __cdecl reimpl_SFX_ParseWavChunks(
-    const uint32_t *wav, uint32_t *out_fmt, uint32_t *out_data, uint32_t *out_size)
-{
-    if (out_fmt  != NULL) *out_fmt  = 0;
-    if (out_data != NULL) *out_data = 0;
-    if (out_size != NULL) *out_size = 0;
-
-    int32_t riff_size = (int32_t)wav[1];
-    const uint32_t *cur = wav + 3;
-    const uint8_t *end = (const uint8_t *)wav + riff_size + 8;
-
-    if (wav[0] == 0x46464952u && wav[2] == 0x45564157u) {
-        while ((const uint8_t *)cur < end) {
-            uint32_t chunk_id = cur[0];
-            uint32_t chunk_sz = cur[1];
-            const uint32_t *payload = cur + 2;
-
-            if (chunk_id == 0x20746D66u) {
-                if (out_fmt != NULL && *out_fmt == 0) {
-                    if (chunk_sz < 0x0Eu) return 0;
-                    *out_fmt = (uint32_t)(uintptr_t)payload;
-                    if ((out_data == NULL || *out_data != 0) &&
-                        (out_size == NULL || *out_size != 0)) {
-                        return 1;
-                    }
-                }
-            } else if (chunk_id == 0x61746164u &&
-                       ((out_data != NULL && *out_data == 0) ||
-                        (out_size != NULL && *out_size == 0))) {
-                if (out_data != NULL) *out_data = (uint32_t)(uintptr_t)payload;
-                if (out_size != NULL) *out_size = chunk_sz;
-                if (out_fmt == NULL || *out_fmt != 0) {
-                    return 1;
-                }
-            }
-            cur = (const uint32_t *)((const uint8_t *)payload + ((chunk_sz + 1u) & 0xFFFFFFFEu));
-        }
-    }
-    return 0;
-}
-AB_WRAP_R4(0x0040A840u, SFX_ParseWavChunks, int32_t, const uint32_t *, uint32_t *, uint32_t *, uint32_t *)
-
-/* @va 0x0040AF30 @name SFX_CalcSpatialVolume @status VERIFIED_AB */
-static uint8_t __cdecl reimpl_SFX_CalcSpatialVolume(
-    int32_t x, int32_t y, int32_t base_vol, int32_t *out_left, int32_t *out_right)
-{
-    if (x == 0 && y == 0) {
-        *out_left = base_vol;
-        *out_right = base_vol;
-        return 1;
-    }
-
-    const uint32_t *listener = (const uint32_t *)G_PTR(0x0047A9A4u);
-    if (listener == NULL) {
-        listener = (const uint32_t *)G_PTR(0x0045C9E0u);
-        if ((G_U8(0x00472929u) & 0x40u) != 0) {
-            listener = (const uint32_t *)G_PTR(0x0045C9DCu);
-        }
-    }
-
-    int32_t lx = (int32_t)listener[1];
-    int32_t ly = (int32_t)listener[2];
-    int32_t fwd = 0, side = 0;
-
-    switch (listener[0] & 0xC0u) {
-    case 0x00u:
-        fwd = ly - y;
-        side = x - lx;
-        break;
-    case 0x40u:
-        fwd = x - lx;
-        side = y - ly;
-        break;
-    case 0x80u:
-        fwd = y - ly;
-        side = lx - x;
-        break;
-    case 0xC0u:
-        fwd = lx - x;
-        side = ly - y;
-        break;
-    }
-
-    int32_t abs_side = (side < 0) ? -side : side;
-    if (abs_side > 0x80000) return 0;
-
-    int32_t abs_fwd = (fwd < 0) ? -fwd : fwd;
-    if (abs_fwd > 0x80000) return 0;
-
-    int32_t dist = (abs_fwd < abs_side) ? abs_side : abs_fwd;
-    int32_t pan = side >> 4;
-    int32_t atten = (0x80000 - (dist >> 1)) >> 3;
-    int32_t left_g, right_g;
-
-    if (pan < 0) {
-        left_g = atten + pan;
-        right_g = atten;
-        if (left_g < 0) left_g = 0;
-    } else {
-        right_g = atten - pan;
-        left_g = atten;
-        if (right_g < 0) right_g = 0;
-    }
-
-    *out_left = (left_g * base_vol) >> 16;
-    *out_right = (right_g * base_vol) >> 16;
-    return 1;
-}
-AB_WRAP_R5(0x0040AF30u, SFX_CalcSpatialVolume, uint8_t, int32_t, int32_t, int32_t, int32_t *, int32_t *)
 
 /* @va 0x0040B1E0 @name Sfx_PlayUIBeepWithDelay @status VERIFIED_AB */
 static void __cdecl reimpl_Sfx_PlayUIBeepWithDelay(int32_t delay) {
     G_I32(0x0045B8E0u) = G_I32(0x0045B8E4u) + delay;
-    CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6C00);
+    CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6C00, 0);
 }
 AB_WRAP_V1(0x0040B1E0u, Sfx_PlayUIBeepWithDelay, int32_t)
 
@@ -532,13 +321,11 @@ static void __cdecl reimpl_Audio_DecodeImaAdpcmStereo(
 AB_WRAP_V6(0x004383B5u, Audio_DecodeImaAdpcmStereo, uint32_t, const uint8_t *, int16_t *, int32_t, uint32_t *, uint32_t *)
 
 void reimpl_register_hal_audio_sfx(void) {
-    AB_REG(0x00404BB0u, HalInput_DrawSoftwareCursor, 2);
-    AB_REG(0x00404DE0u, HalInput_HitTestScannerRegion, 1);
+    /* Note: 0x00404BB0 (hal_ddraw_input.c), 0x00404DE0 (hal_netplay_entry.c),
+     * 0x0040A840 & 0x0040AF30 (hal_audio_media.c) are registered in their primary modules. */
     AB_REG(0x00416390u, Mission_PollAndSyncInput, 2);
     AB_REG(0x00428ED0u, Hal_InitViewportDescriptors, 0);
     AB_REG(0x00432890u, Mem_FreeIfNonNull, 2);
-    AB_REG(0x0040A840u, SFX_ParseWavChunks, 2);
-    AB_REG(0x0040AF30u, SFX_CalcSpatialVolume, 2);
     AB_REG(0x0040B1E0u, Sfx_PlayUIBeepWithDelay, 2);
     AB_REG(0x0042AA60u, Audio_InitAmbientAndTimers, 2);
     AB_REG(0x00438304u, Audio_DecodeImaAdpcmMono, 2);

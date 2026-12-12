@@ -51,11 +51,27 @@ void oracle_install_hooks(void);
 uint64_t oracle_vclock_ms(void);
 void     oracle_vclock_advance(uint32_t delta_ms);
 void     oracle_get_local_time(SYSTEMTIME *st);
+int      oracle_is_mission_active(void);
 
 /* Deterministic WinMM timer virtualization (returns 0 if timer should pass through to real winmm). */
 void oracle_register_sim_timer_cb(void *cb_proc);
 UINT oracle_timer_set(UINT delay_ms, void *cb_proc, DWORD_PTR user, UINT fuEvent);
 int  oracle_timer_kill(UINT timer_id);
+
+/* Deterministic VoiceSpeech virtualization (prevents background audio thread from
+ * racing on 0x0045B184 / *done_ptr and perturbing CRT rand() across CPU speeds). */
+typedef struct OracleVoiceSnap {
+    int      active;
+    uint32_t done_ptr_va;
+    uint32_t done_bit;
+    uint64_t fire_ms;
+} OracleVoiceSnap;
+
+void oracle_register_voice_thread_proc(void *proc);
+int  oracle_voice_virtualize_thread(void *proc);
+int  oracle_voice_on_set_event(HANDLE h);
+void oracle_voice_save(OracleVoiceSnap *out);
+void oracle_voice_restore(const OracleVoiceSnap *in);
 
 /* FNV-1a 64-bit helper shared with ddshim. */
 uint64_t fnv1a_update(uint64_t h, const void *data, size_t len);

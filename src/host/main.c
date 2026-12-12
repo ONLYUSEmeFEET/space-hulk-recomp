@@ -14,6 +14,8 @@
 #include "host/hostlog.h"
 #include "host/ab_verify.h"
 #include "host/ddshim.h"
+#include "host/host_config.h"
+#include "host/host_gamepad.h"
 #include "host/low_alloc.h"
 #include "host/oracle.h"
 #include "host/script.h"
@@ -242,33 +244,53 @@ static int launch_child_with_reservation(void) {
     const char *cmd = GetCommandLineA();
     char line[4096];
     snprintf(line, sizeof(line), "%s --child", cmd);
-    STARTUPINFOA si;
-    PROCESS_INFORMATION pi;
-    memset(&si, 0, sizeof(si));
-    si.cb = sizeof(si);
-    if (!CreateProcessA(self, line, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
-        fprintf(stderr, "hulkhost: CreateProcess(child) failed (%lu)\n", (unsigned long)GetLastError());
-        return 3;
+
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        STARTUPINFOA si;
+        PROCESS_INFORMATION pi;
+        memset(&si, 0, sizeof(si));
+        si.cb = sizeof(si);
+        if (!CreateProcessA(self, line, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
+            fprintf(stderr, "hulkhost: CreateProcess(child) failed (%lu)\n", (unsigned long)GetLastError());
+            return 3;
+        }
+        /* Attach child to a Job Object so killing the parent never leaves an orphaned --child process. */
+        HANDLE job = CreateJobObjectA(NULL, NULL);
+        if (job) {
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli;
+            memset(&jeli, 0, sizeof(jeli));
+            jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli))) {
+                AssignProcessToJobObject(job, pi.hProcess);
+            }
+        }
+        void *r = VirtualAllocEx(pi.hProcess, (void *)(uintptr_t)GUEST_RESERVE_BASE, GUEST_RESERVE_SIZE, MEM_RESERVE,
+                                 PAGE_NOACCESS);
+        if (!r) {
+            DWORD err = GetLastError();
+            MEMORY_BASIC_INFORMATION mbi;
+            int has_mbi = VirtualQueryEx(pi.hProcess, (void *)(uintptr_t)GUEST_RESERVE_BASE, &mbi, sizeof(mbi)) != 0;
+            TerminateProcess(pi.hProcess, 3);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            if (job) CloseHandle(job);
+            if (attempt + 1 < 4) continue;
+            fprintf(stderr, "hulkhost: cannot reserve 0x%08X in child (%lu)\n", GUEST_RESERVE_BASE, (unsigned long)err);
+            if (has_mbi)
+                fprintf(stderr, "  occupied by alloc=%p size=0x%lX type=0x%lX\n", mbi.AllocationBase,
+                        (unsigned long)mbi.RegionSize, (unsigned long)mbi.Type);
+            return 3;
+        }
+        ResumeThread(pi.hThread);
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD code = 0;
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        if (job) CloseHandle(job);
+        return (int)code;
     }
-    void *r = VirtualAllocEx(pi.hProcess, (void *)(uintptr_t)GUEST_RESERVE_BASE, GUEST_RESERVE_SIZE, MEM_RESERVE,
-                             PAGE_NOACCESS);
-    if (!r) {
-        MEMORY_BASIC_INFORMATION mbi;
-        fprintf(stderr, "hulkhost: cannot reserve 0x%08X in child (%lu)\n", GUEST_RESERVE_BASE,
-                (unsigned long)GetLastError());
-        if (VirtualQueryEx(pi.hProcess, (void *)(uintptr_t)GUEST_RESERVE_BASE, &mbi, sizeof(mbi)))
-            fprintf(stderr, "  occupied by alloc=%p size=0x%lX type=0x%lX\n", mbi.AllocationBase,
-                    (unsigned long)mbi.RegionSize, (unsigned long)mbi.Type);
-        TerminateProcess(pi.hProcess, 3);
-        return 3;
-    }
-    ResumeThread(pi.hThread);
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD code = 0;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return (int)code;
+    return 3;
 }
 
 int main(int argc, char **argv) {
@@ -282,7 +304,9 @@ int main(int argc, char **argv) {
     int reserved = VirtualQuery((void *)(uintptr_t)GUEST_RESERVE_BASE, &mbi0, sizeof(mbi0)) &&
                    mbi0.State == MEM_RESERVE && mbi0.AllocationBase == (void *)(uintptr_t)GUEST_RESERVE_BASE;
     char exe_arg[MAX_PATH] = "", root_arg[MAX_PATH] = "", log_path[MAX_PATH] = "", script_arg[MAX_PATH] = "";
+    char cfg_arg[MAX_PATH] = "";
     char guest_args[512] = "";
+    int cli_windowed = 0;
     memset(&g_host, 0, sizeof(g_host));
     g_host.win_scale = 3;
     g_host.rng_seed = 0x00125295u; /* original Hal_GetFixedRngSeed (0x00432880) */
@@ -292,6 +316,7 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[i], "--exe") && i + 1 < argc) snprintf(exe_arg, sizeof(exe_arg), "%s", argv[++i]);
         else if (!strcmp(argv[i], "--root") && i + 1 < argc) snprintf(root_arg, sizeof(root_arg), "%s", argv[++i]);
         else if (!strcmp(argv[i], "--log") && i + 1 < argc) snprintf(log_path, sizeof(log_path), "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--config") && i + 1 < argc) snprintf(cfg_arg, sizeof(cfg_arg), "%s", argv[++i]);
         else if (!strcmp(argv[i], "--setup")) g_host.is_setup = 1;
         else if (!strcmp(argv[i], "--child")) {}
         else if (!strcmp(argv[i], "--shot-every") && i + 1 < argc) g_host.shot_every = strtoul(argv[++i], NULL, 10);
@@ -308,7 +333,11 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--replay") && i + 1 < argc) abs_path(argv[++i], g_host.replay_path);
         else if (!strcmp(argv[i], "--windowed")) {
             g_host.windowed = 1;
+            cli_windowed = 1;
             if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') g_host.win_scale = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--fullscreen")) {
+            g_host.windowed = 0;
+            cli_windowed = 1;
         } else if (!strcmp(argv[i], "--")) {
             for (++i; i < argc; ++i) {
                 strncat(guest_args, " ", sizeof(guest_args) - strlen(guest_args) - 1);
@@ -354,6 +383,15 @@ int main(int argc, char **argv) {
     snprintf(g_host.exe_sha256, sizeof(g_host.exe_sha256), "%s", digest);
     oracle_init();
 
+    char cfg_path[MAX_PATH];
+    if (cfg_arg[0]) abs_path(cfg_arg, cfg_path);
+    else snprintf(cfg_path, sizeof(cfg_path), "%s\\hulk.ini", user_dir);
+    host_config_load(cfg_path);
+    if (!cli_windowed && !g_host.deterministic && !g_host.replay_path[0]) {
+        g_host.windowed = g_cfg.fullscreen ? 0 : 1;
+        g_host.win_scale = g_cfg.window_scale;
+    }
+
     if (!reserved) hl_log("hulkhost: WARNING guest range 0x%08X was not pre-reserved by the launcher",
                           GUEST_RESERVE_BASE);
     hl_log("hulkhost: root=%s", g_host.root);
@@ -362,6 +400,18 @@ int main(int argc, char **argv) {
     char reg_path[MAX_PATH];
     snprintf(reg_path, sizeof(reg_path), "%s\\registry.ini", user_dir);
     vreg_load(reg_path);
+    if (!g_host.is_setup) {
+        vreg_seed_defaults_if_missing();
+    }
+#ifdef SH_STANDALONE
+    if (g_host.is_setup) {
+        vreg_seed_defaults_if_missing();
+        hl_log("hulk_standalone: --setup seeded default portable config at %s (HULKSET.EXE requires hulkhost.exe)",
+               reg_path);
+        hl_close();
+        return 0;
+    }
+#endif
     if (script_arg[0]) {
         char sp[MAX_PATH];
         abs_path(script_arg, sp);
@@ -458,6 +508,7 @@ int main(int argc, char **argv) {
         }
         last_flips = f;
     }
+    host_gamepad_shutdown();
     hl_close();
     return 0;
 }

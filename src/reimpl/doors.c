@@ -20,7 +20,7 @@ typedef uint32_t *(__cdecl *fn_find_stealer_between_t)(uint32_t p1, uint32_t p2)
 typedef uint32_t *(__cdecl *fn_find_stealer_between2_t)(int32_t p1, int32_t p2);
 typedef void      (__cdecl *fn_stealer_kill_t)(uint32_t *stealer, uint32_t cause, int32_t arg3);
 typedef uint32_t  (__cdecl *fn_obj_door_changed_t)(uint32_t *door);
-typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, uint32_t x, uint32_t y, int32_t vol);
+typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, uint32_t x, uint32_t y, int32_t vol, int32_t group_id);
 typedef uint32_t *(__cdecl *fn_term_by_id_t)(uint32_t unit_id);
 typedef uint32_t  (__cdecl *fn_voice_queue_t)(void *msg, void *unit, uint32_t a3, uint32_t a4, int32_t a5, uint32_t a6, void *a7, uint32_t a8);
 typedef uint32_t  (__cdecl *fn_weapon_ai_fire_t)(int32_t mode, uint32_t *target, uint32_t *unit);
@@ -230,9 +230,9 @@ static void __cdecl reimpl_Door_Open(uint32_t *door, uint32_t unit_id) {
     *door = flags | 0x20000u;
     door[7] = unit_id;
     if ((flags & 0x800000u) != 0) {
-        CALL_AUDIO_PLAY3D(0x11, 0x14, door[1], door[2], 0x7FFF);
+        CALL_AUDIO_PLAY3D(0x11, 0x14, door[1], door[2], 0x7FFF, (int32_t)(uintptr_t)door);
     } else {
-        CALL_AUDIO_PLAY3D(0x0B, 0x14, door[1], door[2], 0x7700);
+        CALL_AUDIO_PLAY3D(0x0B, 0x14, door[1], door[2], 0x7700, (int32_t)(uintptr_t)door);
     }
 }
 AB_WRAP_V2(0x004332C0u, Door_Open, uint32_t *, uint32_t)
@@ -305,7 +305,7 @@ static uint8_t __cdecl reimpl_Door_TryBreach(uint32_t unit_id, int32_t door_type
         dmg = (int32_t)*(const uint8_t *)(uintptr_t)(0x0045C92Bu + diff_idx);
     }
     if (reimpl_Door_Damage((int32_t)(uintptr_t)door, dmg) != 0) {
-        CALL_AUDIO_PLAY3D(0x11, 0x14, door[1], door[2], 0x7FFF);
+        CALL_AUDIO_PLAY3D(0x11, 0x14, door[1], door[2], 0x7FFF, (int32_t)(uintptr_t)door);
         return 1;
     }
     return 0;
@@ -335,7 +335,7 @@ static void __cdecl reimpl_Door_Close(uint32_t *door, uint32_t unit_id) {
     uint32_t dtype = flags & 0xF00u;
     if ((flags & 0x3Fu) == 3u) flags -= 1u;
     *door = flags & 0xFFFDFFFFu;
-    CALL_AUDIO_PLAY3D(0x0B, 0x14, door[1], door[2], 0x7700);
+    CALL_AUDIO_PLAY3D(0x0B, 0x14, door[1], door[2], 0x7700, (int32_t)(uintptr_t)door);
     door[7] = unit_id;
     *(uint32_t *)(uintptr_t)door[3] |= 8u;
     *(uint32_t *)(uintptr_t)door[4] |= 8u;

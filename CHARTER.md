@@ -15,7 +15,7 @@ Ship an **accurate** Windows 11 port of *Space Hulk: Vengeance of the Blood Ange
 | **P0 Foundation** | git, pinned toolchain (`tools/build.ps1`), retail manifest, corrected docs | Clean clone builds; manifest verifies |
 | **P1 Oracle host** | `hulkhost` runs the unmodified EXE on shims; deterministic record/replay (`.shrec`): virtual clock, seeded RNG, serialized worker threads, per-frame input + globals + framebuffer hashes | Same replay twice gives identical per-frame hashes; feel/pacing signed off against real hardware or an 86Box Win98SE VM |
 | **P2 Replace & verify** | C reimplementations installed as detours at original VAs, each A/B-checked per call (snapshot, run original, restore, run replacement, compare bytes) across the replay corpus, ordered so callees come before their callers | 0 mismatches over the full corpus per subsystem; frame 10,000 identical in long sessions |
-| **P3 Standalone native** | Drop the EXE: i686 standalone, then x64 (canonical state keeps 32-bit offsets) | Full corpus exact on x64; all 69 missions completable; human sign-off |
+| **P3 Standalone native** | Native i686 (`hulk_standalone.exe`) and x64 (`hulk_x64.exe`) binaries executing 100% native C11 (zero guest `.text` mapped or executed; retail `HULKW95.EXE` used strictly as a data-only asset for `.rdata`/`.data` via `pe_load_data_only` under a Job-Object-managed reservation launcher). Legacy DirectPlay/serial/modem netplay (`SKIP_NETPLAY`) remains stubbed until P5 ENet. Full `.rdata`/`.data` extraction into a relocated C struct is deferred unless porting to non-Windows/ARM64 targets. | Full corpus + 10,000-frame steady-state exact on x64; all 69 missions boot & run cleanly on x64; bare-`PATH` first-run verified; human sign-off |
 
 ## Backlog (not started until P3 exits)
 
@@ -36,17 +36,17 @@ Ship an **accurate** Windows 11 port of *Space Hulk: Vengeance of the Blood Ange
 - **P0 (Foundation):** complete (git, tag `legacy-reimpl-2026-12-11`, retail SHA-256 manifest, pinned build script, docs).
 - **P1 (Oracle host & determinism gate):** complete.
   - `hulkhost` maps the unmodified `HULKW95.EXE` at `0x00400000`, runs `HULKSET.EXE` for portable config (`user\registry.ini`), virtualizes 320×240 mouse/cursor coordinates, and passes the startup SEH self-test.
-  - Deterministic mode virtualizes `GetTickCount`, `QueryPerformanceCounter/Frequency`, `GetLocalTime` (`_clock`), `Sleep`, and the async WinMM mission/motion-tracker timers (`0x00404810`, `0x0042B0D0`), and seeds both CRT `_srand` and custom RNG `0x00477CD8` at `StartMission`.
+  - Deterministic mode virtualizes `GetTickCount`, `QueryPerformanceCounter/Frequency`, `GetLocalTime` (`_clock`), `Sleep`, the async WinMM mission/motion-tracker/heartbeat timers (`0x00404810`, `0x0042B0D0`, `0x0042B1D0`, `0x0042B260`), and `VoiceSpeech` clip/fade completion (`0x00407BE0`), and seeds both CRT `_srand` and custom RNG `0x00477CD8` at `StartMission`.
   - `.shrec` recorder/replayer captures per-frame inputs plus 64-bit FNV-1a hashes of the mission simulation state (`sim_hash`) and 320×240 front buffer + palette (`fb_hash`).
   - Determinism gate (`tools/test_p1_determinism.ps1`) verified **0 mismatches** across 2 independent replays each of `TUT1`, `TUT3` (including Close Assault slow-motion), and `CMP01` (500 frames each; 3,000/3,000 frames bit-exact).
-- **P2 (Replace & verify):** complete (tag `phase2-reimpl-complete`).
+- **P2 (Replace & verify):** complete (tag `phase2-reimpl-complete` + pre-P4 audit remediation).
   - All **642 / 642 `LIFT_1TO1` functions** (214,860 / 214,860 bytes, 100.00%) replaced in C11 under `src/reimpl/` across 29 modules (11 batches), tracked in `docs/REIMPL_STATUS.md`.
-  - Verified with `tools/build.ps1 -VerifyOracle -VerifyAB`: 0 compiler warnings, 0 A/B mismatches across `cmp01_500.shrec`, `tut1_500.shrec`, and `tut3_500.shrec` (1,500/1,500 frames bit-exact on both `sim_hash` and `fb_hash`).
-- **P3 (Standalone native):** complete (tag `phase3-standalone-complete`).
-  - Replaced all remaining 187 non-`LIFT_1TO1` HAL/CRT/Audio/Netplay/Entry functions in C11 (`hal_system_crt.c`, `hal_ddraw_input.c`, `hal_audio_media.c`, `hal_netplay_entry.c`), bringing total registered reimpl coverage to **829 functions** with 0 missing `.text` VAs.
-  - Added O(1) `SH_FN(va)` dispatch table (`sh_fn_from_va`), data-only PE loader (`pe_load_data_only`, leaving guest `.text` `0x00401000` unmapped/`PAGE_NOACCESS`), and 256 MB low-4GB arena allocator (`src/host/low_alloc.c`) for native x64.
-  - Verified all three binaries with 0 compiler warnings:
-    - `build/hulkhost.exe` (i686 A/B host): retail manifest 331/331 OK, 6/6 determinism runs PASS, 829 functions / 0 A/B mismatches / 1,500/1,500 bit-exact frames.
-    - `build/hulk_standalone.exe` (i686 standalone, zero guest `.text`, native DEP): 1,500/1,500 bit-exact frames across `cmp01_500`, `tut1_500`, and `tut3_500`.
-    - `build/x64/hulk_x64.exe` (native 64-bit PE32+, zero guest `.text`, native DEP): 1,500/1,500 bit-exact frames across `cmp01_500`, `tut1_500`, and `tut3_500`.
-- **Next (P4):** opt-in modernization (widescreen/high-res, 60 fps interpolated presentation, modern controls, audio sliders) while keeping the Authentic preset permanently bit-exact against `.shrec`.
+  - Verified with `tools/build.ps1 -VerifyOracle -VerifyAB`: 0 compiler warnings, 0 A/B mismatches across all 7 `.shrec` replays (`cmp01_500`, `tut1_500`, `tut3_500`, `orig3_200`, `hist1_1_200`, `tact_ui_300`, `tut1_10000` – 12,200 total frames bit-exact on both `sim_hash` and `fb_hash`, 68 distinct A/B-compared functions / 2,308,917 per-call comparisons + 135 replay-only `pure=2` functions / 3,910,354 calls).
+- **P3 (Standalone native):** code-complete (pending human playtest feel/pacing sign-off).
+  - Replaced all remaining HAL/CRT/Audio/Netplay/Entry functions plus 7 unlisted `.data` callback functions (`Object_TickGeneric/Hovering/BobHeight` and `Tact_WidgetCb_*`) in C11, bringing total unique registered reimpl coverage to **831 functions** with 0 duplicate VAs and 0 missing `.text` VAs.
+  - Added O(1) `SH_FN(va)` dispatch table (`sh_fn_from_va`), data-only PE loader (`pe_load_data_only`, leaving guest `.text` `0x00401000` unmapped/`PAGE_NOACCESS`), Job-Object-managed reservation launcher (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`), coalescing 256 MB low-4GB arena allocator (`src/host/low_alloc.c`), and 1 MB worker-thread stack reservations (`STACK_SIZE_PARAM_IS_A_RESERVATION`) for native x64.
+  - Verified all three binaries with 0 compiler warnings via `tools/build.ps1 -VerifyOracle -VerifyAB -VerifyMissions`:
+    - `build/hulkhost.exe` (i686 A/B host): retail manifest 331/331 OK, 6/6 determinism runs PASS, 831 registered functions / 0 A/B mismatches / 12,200/12,200 bit-exact frames (including 10,000-frame `tut1_10000.shrec` steady-state soak).
+    - `build/hulk_standalone.exe` (i686 standalone, zero guest `.text`, native DEP): 12,200/12,200 bit-exact frames across all 7 replays; 69/69 missions PASS.
+    - `build/x64/hulk_x64.exe` (native 64-bit PE32+, zero guest `.text`, native DEP): 12,200/12,200 bit-exact frames across all 7 replays (including 2× consecutive 10,000-frame `tut1_10000` runs); 69/69 missions PASS (30 flips each, 0 crashes); bare-`PATH` first-run auto-seeds virtual registry defaults.
+- **Next (P4):** after human playtest feel/pacing sign-off closes P3, begin opt-in modernization (widescreen/high-res, 60 fps interpolated presentation, modern controls, audio sliders) while keeping the Authentic preset permanently bit-exact against `.shrec`.

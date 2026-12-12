@@ -61,12 +61,21 @@ void *sh_low_malloc(size_t size) {
     size_t hdr = (sizeof(LowBlock) + (LOW_ALIGN - 1u)) & ~(size_t)(LOW_ALIGN - 1u);
 
     EnterCriticalSection(&s_cs);
-    /* First-fit search in free list. */
+    /* First-fit search in address-ordered free list with block splitting. */
     LowBlock **pp = &s_free_list;
     while (*pp) {
         LowBlock *b = *pp;
         if (b->size >= size) {
-            *pp = b->next;
+            if (b->size >= size + hdr + 32u) {
+                LowBlock *rem = (LowBlock *)((uint8_t *)b + hdr + size);
+                rem->size = b->size - size - hdr;
+                rem->is_free = 1;
+                rem->next = b->next;
+                b->size = size;
+                *pp = rem;
+            } else {
+                *pp = b->next;
+            }
             b->is_free = 0;
             b->next = NULL;
             LeaveCriticalSection(&s_cs);
@@ -104,8 +113,25 @@ void sh_low_free(void *ptr) {
     EnterCriticalSection(&s_cs);
     if (!b->is_free) {
         b->is_free = 1;
-        b->next = s_free_list;
-        s_free_list = b;
+        /* Insert into address-ordered free list and coalesce adjacent blocks. */
+        LowBlock *prev = NULL;
+        LowBlock *cur = s_free_list;
+        while (cur && cur < b) {
+            prev = cur;
+            cur = cur->next;
+        }
+        b->next = cur;
+        if (prev) prev->next = b;
+        else s_free_list = b;
+
+        if (cur && (uint8_t *)b + hdr + b->size == (uint8_t *)cur) {
+            b->size += hdr + cur->size;
+            b->next = cur->next;
+        }
+        if (prev && (uint8_t *)prev + hdr + prev->size == (uint8_t *)b) {
+            prev->size += hdr + b->size;
+            prev->next = b->next;
+        }
     }
     LeaveCriticalSection(&s_cs);
 }

@@ -14,7 +14,7 @@
 
 typedef void      (__cdecl *fn_audio_stop_t)(int32_t handle);
 typedef int32_t   (__cdecl *fn_audio_setvol_t)(int32_t handle, int32_t vol);
-typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
+typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol, int32_t group_id);
 typedef uint32_t  (__cdecl *fn_voice_queue_t)(void *msg, void *unit, uint32_t a3, uint32_t a4, int32_t a5, uint32_t a6, void *a7, uint32_t a8);
 typedef uint32_t  (__cdecl *fn_rand_tracked_t)(uint32_t tag);
 typedef uint32_t *(__cdecl *fn_door_between_t)(int32_t p1, int32_t p2);
@@ -85,7 +85,7 @@ static void __cdecl reimpl_Flame_TickAll(void) {
             }
             if (CALL_AUDIO_SETVOL(fl[5], vol) == 0 && !played) {
                 played = 1;
-                fl[5] = CALL_AUDIO_PLAY3D(9, 0x14, fl[1], fl[2], vol);
+                fl[5] = CALL_AUDIO_PLAY3D(9, 0x14, fl[1], fl[2], vol, (int32_t)(uintptr_t)fl);
             }
         }
     }

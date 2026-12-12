@@ -26,7 +26,7 @@ typedef void    (__cdecl *fn_cel_setw_t)(uint32_t cel_va, int32_t w);
 typedef void    (__cdecl *fn_cel_shade_t)(uint32_t cel_va, int32_t lvl);
 typedef int32_t (__cdecl *fn_mulsf16_t)(int32_t a, int32_t b);
 typedef int32_t (__cdecl *fn_divsf16_t)(int32_t a, int32_t b);
-typedef void    (__cdecl *fn_sfx5_t)(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e);
+typedef void    (__cdecl *fn_sfx5_t)(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f);
 typedef void    (__cdecl *fn_font_fmt_t)(uint32_t x, uint32_t y, const uint8_t *str, uint32_t arg, uint32_t *font);
 typedef void    (__cdecl *fn_font_shade_t)(uint32_t *font, int32_t shade);
 typedef uint8_t (__cdecl *fn_pred_t)(uint32_t *mk);
@@ -395,7 +395,7 @@ static void __cdecl reimpl_Tact_ExitToFirstPerson(void) {
         G_I32(0x00483EA8u) = 0;
         if (G_U8(0x0045D4DCu) != 0) {
             G_U32(0x0045B8E0u) = G_U32(0x0045B8E4u);
-            CALL_SFX_PLAY(0x22, 0x82, 0, 0, 0x7FFF);
+            CALL_SFX_PLAY(0x22, 0x82, 0, 0, 0x7FFF, 0);
         }
     }
     if (G_I32(0x00483EA8u) < 7 || ((G_U8(0x00472929u) & 0x40u) != 0 && G_PTR(0x0045A320u) != G_PTR(0x0047A9A4u))) {

@@ -12,6 +12,7 @@
  * mixer, so the guest's own streaming logic sees a real, monotonic audio clock.
  */
 #include "host/shims.h"
+#include "host/host_config.h"
 #include "host/low_alloc.h"
 #include "host/hostlog.h"
 
@@ -39,10 +40,13 @@ typedef struct DSBuf {
     WAVEFORMATEX fmt;
     DWORD        flags;
     int          playing, looping;
-    double       pos;        /* in sample frames */
-    DWORD        freq;       /* playback rate (Hz) */
-    LONG         volume;     /* hundredths of dB, 0 .. -10000 */
-    LONG         pan;        /* -10000 .. 10000 */
+    double       pos;          /* in sample frames (end of last mixed block) */
+    double       prev_pos;     /* in sample frames (start of last mixed block) */
+    double       block_frames; /* sample frames mixed in last block */
+    LARGE_INTEGER mix_qpc;     /* QPC timestamp of last mix_cb */
+    DWORD        freq;         /* playback rate (Hz) */
+    LONG         volume;       /* hundredths of dB, 0 .. -10000 */
+    LONG         pan;          /* -10000 .. 10000 */
     int          is_primary;
 } DSBuf;
 
@@ -56,6 +60,7 @@ static DSBuf *s_bufs[MAX_BUFFERS];
 static SDL_mutex *s_mx;
 static SDL_AudioDeviceID s_dev;
 static int s_audio_ok;
+static LARGE_INTEGER s_qpc_freq;
 
 /* ------------------------------------------------------------------------- */
 /* Mixer                                                                      */
@@ -84,22 +89,42 @@ static void sample_at(const DSBuf *b, DWORD frame, float *l, float *r) {
     }
 }
 
+static float buf_host_gain(const DSBuf *b) {
+    if (g_host.deterministic || g_host.replay_path[0]) return 1.0f;
+    float master = (float)g_cfg.master_volume / 100.0f;
+    int cat = g_cfg.sfx_volume;
+    if (b->flags == 0xE0u && b->fmt.nSamplesPerSec == 44100u && b->fmt.nChannels == 2u &&
+        b->pcm && b->pcm->bytes == 131072u) {
+        cat = g_cfg.music_volume;
+    } else if (b->flags == 0xE0u && b->fmt.nSamplesPerSec == 22050u && b->fmt.nChannels == 1u &&
+               b->pcm && b->pcm->bytes == 49152u) {
+        cat = g_cfg.voice_volume;
+    } else if (b->flags == 0x80u && b->fmt.nSamplesPerSec == 22050u && b->fmt.nChannels == 2u &&
+               b->pcm && b->pcm->bytes == 352800u) {
+        cat = 100;
+    }
+    return master * ((float)cat / 100.0f);
+}
+
 static void SDLCALL mix_cb(void *user, Uint8 *stream, int len) {
     (void)user;
     int frames = len / 4;
     static float acc[8192 * 2];
     if (frames > 8192) frames = 8192;
     memset(acc, 0, (size_t)frames * 2 * sizeof(float));
+    LARGE_INTEGER now_qpc;
+    QueryPerformanceCounter(&now_qpc);
     SDL_LockMutex(s_mx);
     for (int i = 0; i < MAX_BUFFERS; ++i) {
         DSBuf *b = s_bufs[i];
         if (!b || !b->playing || b->is_primary || !b->pcm) continue;
         DWORD n = total_frames(b);
         if (n == 0) continue;
-        float g = db_to_gain(b->volume);
+        float g = db_to_gain(b->volume) * buf_host_gain(b);
         float gl = g * (b->pan > 0 ? db_to_gain(-b->pan) : 1.0f);
         float gr = g * (b->pan < 0 ? db_to_gain(b->pan) : 1.0f);
         double step = (double)b->freq / (double)MIX_RATE;
+        double start_pos = b->pos;
         for (int f = 0; f < frames; ++f) {
             DWORD idx = (DWORD)b->pos;
             float l, r;
@@ -116,6 +141,15 @@ static void SDLCALL mix_cb(void *user, Uint8 *stream, int len) {
                 }
             }
         }
+        if (b->playing) {
+            b->prev_pos = start_pos;
+            b->block_frames = (double)frames * step;
+            b->mix_qpc = now_qpc;
+        } else {
+            b->prev_pos = b->pos;
+            b->block_frames = 0.0;
+            b->mix_qpc.QuadPart = 0;
+        }
     }
     SDL_UnlockMutex(s_mx);
     int16_t *out = (int16_t *)stream;
@@ -130,6 +164,7 @@ static void SDLCALL mix_cb(void *user, Uint8 *stream, int len) {
 
 static void ensure_audio(void) {
     if (s_mx) return;
+    QueryPerformanceFrequency(&s_qpc_freq);
     s_mx = SDL_CreateMutex();
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
         hl_log("dsound: SDL audio init failed: %s (running silent)", SDL_GetError());
@@ -208,7 +243,24 @@ static HRESULT WINAPI buf_GetCurrentPosition(DSBuf *self, DWORD *play, DWORD *wr
     SDL_LockMutex(s_mx);
     DWORD fb = frame_bytes(self);
     DWORD bytes = self->pcm ? self->pcm->bytes : 0;
-    DWORD p = (DWORD)self->pos * fb;
+    double cur_pos = self->pos;
+    if (self->playing && !g_host.deterministic && self->mix_qpc.QuadPart != 0 &&
+        s_qpc_freq.QuadPart != 0 && self->block_frames > 0.0) {
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        double dt = (double)(now.QuadPart - self->mix_qpc.QuadPart) / (double)s_qpc_freq.QuadPart;
+        if (dt < 0.0) dt = 0.0;
+        double adv = dt * (double)self->freq;
+        if (adv > self->block_frames) adv = self->block_frames;
+        cur_pos = self->prev_pos + adv;
+        DWORD n = total_frames(self);
+        if (n > 0) {
+            if (self->looping) cur_pos = fmod(cur_pos, (double)n);
+            else if (cur_pos >= (double)n) cur_pos = (double)(n - 1);
+        }
+    }
+    DWORD p = (DWORD)cur_pos * fb;
+    if (bytes) p %= bytes;
     /* While playing, the write cursor leads the play cursor by ~15 ms like a typical driver.
      * A stopped buffer reports write == play (TGV pre-fill at 0x004018B0 depends on this). */
     DWORD lead = self->playing ? (self->fmt.nAvgBytesPerSec * 15 / 1000 + fb - 1) / fb * fb : 0;
@@ -257,12 +309,18 @@ static HRESULT WINAPI buf_Play(DSBuf *self, DWORD r1, DWORD prio, DWORD flags) {
     SDL_LockMutex(s_mx);
     self->playing = 1;
     self->looping = (flags & DSBPLAY_LOOPING) != 0;
+    self->prev_pos = self->pos;
+    self->block_frames = 0.0;
+    self->mix_qpc.QuadPart = 0;
     SDL_UnlockMutex(s_mx);
     return DS_OK;
 }
 static HRESULT WINAPI buf_SetCurrentPosition(DSBuf *self, DWORD pos) {
     SDL_LockMutex(s_mx);
     self->pos = (double)(pos / frame_bytes(self));
+    self->prev_pos = self->pos;
+    self->block_frames = 0.0;
+    self->mix_qpc.QuadPart = 0;
     SDL_UnlockMutex(s_mx);
     return DS_OK;
 }
@@ -293,6 +351,9 @@ static HRESULT WINAPI buf_SetFrequency(DSBuf *self, DWORD f) {
 static HRESULT WINAPI buf_Stop(DSBuf *self) {
     SDL_LockMutex(s_mx);
     self->playing = 0;
+    self->prev_pos = self->pos;
+    self->block_frames = 0.0;
+    self->mix_qpc.QuadPart = 0;
     SDL_UnlockMutex(s_mx);
     return DS_OK;
 }
@@ -389,6 +450,9 @@ static HRESULT WINAPI ds_DuplicateSoundBuffer(DSObj *self, DSBuf *src, DSBuf **o
     b->playing = 0;
     b->looping = 0;
     b->pos = 0;
+    b->prev_pos = 0;
+    b->block_frames = 0.0;
+    b->mix_qpc.QuadPart = 0;
     InterlockedIncrement(&b->pcm->ref);
     register_buf(b);
     *out = b;

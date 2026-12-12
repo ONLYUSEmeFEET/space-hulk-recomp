@@ -29,7 +29,7 @@ typedef uint32_t (__cdecl *fn_check_los_t)(uint32_t *tile, int32_t x0, int32_t y
 typedef uint32_t (__cdecl *fn_heading_t)(uint32_t src_va, uint32_t dst_va);
 typedef uint32_t (__cdecl *fn_rand_tracked_t)(int32_t tag);
 typedef int32_t  (__cdecl *fn_st_kill_t)(uint32_t *st, uint32_t killer_mask, int32_t cause);
-typedef int32_t  (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
+typedef int32_t  (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol, int32_t group_id);
 typedef void    *(__cdecl *fn_sfx_find_t)(int32_t handle);
 typedef void     (__cdecl *fn_sfx_stop_t)(int32_t handle);
 typedef int64_t  (__cdecl *fn_dist2d_t)(uint32_t a_va, uint32_t b_va);
@@ -430,7 +430,7 @@ static void __cdecl reimpl_Stealer_StartPsychicLoopSFX(uint32_t st_va, int32_t s
     G_I32(0x004A2D54u) = sfx_id;
     G_I32(0x0045D180u) = CALL_SFX_PLAY(sfx_id, 0x55,
                                        *(int32_t *)(uintptr_t)(st_va + 4u),
-                                       *(int32_t *)(uintptr_t)(st_va + 8u), 0x7200);
+                                       *(int32_t *)(uintptr_t)(st_va + 8u), 0x7200, (int32_t)st_va);
 }
 AB_WRAP_V2(0x00412BA0u, Stealer_StartPsychicLoopSFX, uint32_t, int32_t)
 
@@ -441,7 +441,7 @@ static void __cdecl reimpl_Stealer_MaintainPsychicLoopSFX(uint32_t st_va) {
     if (CALL_SFX_FIND(G_I32(0x0045D180u)) == NULL) {
         G_I32(0x0045D180u) = CALL_SFX_PLAY(G_I32(0x004A2D54u), 0x55,
                                            *(int32_t *)(uintptr_t)(st_va + 4u),
-                                           *(int32_t *)(uintptr_t)(st_va + 8u), 0x7200);
+                                           *(int32_t *)(uintptr_t)(st_va + 8u), 0x7200, (int32_t)st_va);
     }
 }
 AB_WRAP_V1(0x00412BD0u, Stealer_MaintainPsychicLoopSFX, uint32_t)

@@ -1,0 +1,410 @@
+/*
+ * host_config.c - readable user/hulk.ini configuration for display, audio mixer,
+ * remappable keyboard controls, and SDL2 gamepad bindings.
+ *
+ * Always bypassed in --deterministic / --replay runs so bit-exact replay parity
+ * against unmodified HULKW95.EXE is permanently preserved.
+ */
+#include "host/host_config.h"
+#include "host/hostlog.h"
+#include "host/shims.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+HostConfig g_cfg;
+
+/* Exact 1996 retail HULKSET.EXE defaults (Setup[0x14..0x1E]). */
+static const uint8_t k_retail_vk[HK_ACTION_COUNT] = {
+    0x26, /* HK_MOVE_FORWARD     VK_UP      */
+    0x28, /* HK_MOVE_BACKWARD    VK_DOWN    */
+    0x25, /* HK_TURN_LEFT        VK_LEFT    */
+    0x27, /* HK_TURN_RIGHT       VK_RIGHT   */
+    0x20, /* HK_FIRE_PRIMARY     VK_SPACE   */
+    0x09, /* HK_FIRE_SECONDARY   VK_TAB     */
+    0x08, /* HK_USE_DOOR         VK_BACK    */
+    0x0D, /* HK_TACTICAL_CONFIRM VK_RETURN  */
+    0x1B, /* HK_PAUSE_BACK       VK_ESCAPE  */
+    0x10, /* HK_LOOK_MODIFIER    VK_SHIFT   */
+    0x11, /* HK_AIM_MODIFIER     VK_CONTROL */
+};
+
+/* Modern WASD preset (opt-in via preset = wasd). */
+static const uint8_t k_wasd_vk[HK_ACTION_COUNT] = {
+    'W',  /* HK_MOVE_FORWARD     */
+    'S',  /* HK_MOVE_BACKWARD    */
+    'A',  /* HK_TURN_LEFT        */
+    'D',  /* HK_TURN_RIGHT       */
+    0x20, /* HK_FIRE_PRIMARY     VK_SPACE   */
+    'Q',  /* HK_FIRE_SECONDARY   */
+    'E',  /* HK_USE_DOOR         */
+    0x0D, /* HK_TACTICAL_CONFIRM VK_RETURN  */
+    0x1B, /* HK_PAUSE_BACK       VK_ESCAPE  */
+    0x10, /* HK_LOOK_MODIFIER    VK_SHIFT   */
+    0x11, /* HK_AIM_MODIFIER     VK_CONTROL */
+};
+
+static void set_defaults(void) {
+    memset(&g_cfg, 0, sizeof(g_cfg));
+    g_cfg.fullscreen = 1;
+    g_cfg.window_scale = 3;
+    g_cfg.integer_scale = 0;
+
+    g_cfg.master_volume = 100;
+    g_cfg.music_volume = 100;
+    g_cfg.voice_volume = 100;
+    g_cfg.sfx_volume = 100;
+
+    g_cfg.kb_preset_wasd = 0;
+    memcpy(g_cfg.kb_vk, k_retail_vk, sizeof(k_retail_vk));
+    g_cfg.kb_overridden = 0;
+
+    g_cfg.gp_enabled = 1;
+    g_cfg.gp_deadzone = 0.25f;
+    g_cfg.gp_right_stick_cursor = 1;
+    g_cfg.gp_cursor_speed = 180.0f;
+    g_cfg.gp_bind[GPA_FIRE_PRIMARY]       = GP_RT;
+    g_cfg.gp_bind[GPA_FIRE_SECONDARY]     = GP_LT;
+    g_cfg.gp_bind[GPA_USE_DOOR]           = GP_X;
+    g_cfg.gp_bind[GPA_TACTICAL_CONFIRM]   = GP_Y;
+    g_cfg.gp_bind[GPA_PAUSE_BACK]         = GP_START;
+    g_cfg.gp_bind[GPA_LOOK_MODIFIER]      = GP_LB;
+    g_cfg.gp_bind[GPA_AIM_MODIFIER]       = GP_RB;
+    g_cfg.gp_bind[GPA_CURSOR_LEFT_CLICK]  = GP_A;
+    g_cfg.gp_bind[GPA_CURSOR_RIGHT_CLICK] = GP_B;
+}
+
+static char *trim(char *s) {
+    while (*s && isspace((unsigned char)*s)) ++s;
+    size_t n = strlen(s);
+    while (n > 0 && isspace((unsigned char)s[n - 1])) s[--n] = '\0';
+    return s;
+}
+
+static int clamp_int(int v, int lo, int hi) {
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+static uint8_t parse_vk(const char *s) {
+    if (!s || !*s) return 0;
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+        unsigned long v = strtoul(s, NULL, 16);
+        return (v >= 1 && v <= 0xFE) ? (uint8_t)v : 0;
+    }
+    if (s[1] == '\0') {
+        unsigned char c = (unsigned char)toupper((unsigned char)s[0]);
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return (uint8_t)c;
+    }
+    static const struct { const char *name; uint8_t vk; } k_map[] = {
+        { "Up",        0x26 }, { "Down",      0x28 }, { "Left",     0x25 }, { "Right",    0x27 },
+        { "Space",     0x20 }, { "Tab",       0x09 }, { "Backspace",0x08 }, { "Back",     0x08 },
+        { "Enter",     0x0D }, { "Return",    0x0D }, { "Escape",   0x1B }, { "Esc",      0x1B },
+        { "Shift",     0x10 }, { "Ctrl",      0x11 }, { "Control",  0x11 }, { "Alt",      0x12 },
+        { "Menu",      0x12 }, { "Pause",     0x13 }, { "CapsLock", 0x14 },
+        { "PageUp",    0x21 }, { "PgUp",      0x21 }, { "PageDown", 0x22 }, { "PgDn",     0x22 },
+        { "End",       0x23 }, { "Home",      0x24 }, { "Insert",   0x2D }, { "Ins",      0x2D },
+        { "Delete",    0x2E }, { "Del",       0x2E },
+        { "Num0",      0x60 }, { "Num1",      0x61 }, { "Num2",     0x62 }, { "Num3",     0x63 },
+        { "Num4",      0x64 }, { "Num5",      0x65 }, { "Num6",     0x66 }, { "Num7",     0x67 },
+        { "Num8",      0x68 }, { "Num9",      0x69 }, { "NumMul",   0x6A }, { "NumAdd",   0x6B },
+        { "NumSub",    0x6D }, { "NumDec",    0x6E }, { "NumDiv",   0x6F },
+        { "F1",        0x70 }, { "F2",        0x71 }, { "F3",       0x72 }, { "F4",       0x73 },
+        { "F5",        0x74 }, { "F6",        0x75 }, { "F7",       0x76 }, { "F8",       0x77 },
+        { "F9",        0x78 }, { "F10",       0x79 }, { "F11",      0x7A }, { "F12",      0x7B },
+        { "Semicolon", 0xBA }, { "Equals",    0xBB }, { "Comma",    0xBC }, { "Minus",    0xBD },
+        { "Period",    0xBE }, { "Slash",     0xBF }, { "Grave",    0xC0 }, { "Tilde",    0xC0 },
+        { "LBracket",  0xDB }, { "Backslash", 0xDC }, { "RBracket", 0xDD }, { "Quote",    0xDE },
+    };
+    for (size_t i = 0; i < sizeof(k_map) / sizeof(k_map[0]); ++i) {
+        if (_stricmp(s, k_map[i].name) == 0) return k_map[i].vk;
+    }
+    return 0;
+}
+
+static HostGpButton parse_gp_button(const char *s, HostGpButton fallback) {
+    if (!s || !*s) return fallback;
+    static const struct { const char *name; HostGpButton btn; } k_map[] = {
+        { "None",      GP_NONE },
+        { "A",         GP_A },         { "Cross",     GP_A },
+        { "B",         GP_B },         { "Circle",    GP_B },
+        { "X",         GP_X },         { "Square",    GP_X },
+        { "Y",         GP_Y },         { "Triangle",  GP_Y },
+        { "LB",        GP_LB },        { "L1",        GP_LB },
+        { "RB",        GP_RB },        { "R1",        GP_RB },
+        { "LT",        GP_LT },        { "L2",        GP_LT },
+        { "RT",        GP_RT },        { "R2",        GP_RT },
+        { "Back",      GP_BACK },      { "Select",    GP_BACK }, { "View", GP_BACK },
+        { "Start",     GP_START },     { "Menu",      GP_START }, { "Options", GP_START },
+        { "L3",        GP_L3 },        { "LeftStick", GP_L3 },
+        { "R3",        GP_R3 },        { "RightStick",GP_R3 },
+        { "DpadUp",    GP_DPAD_UP },   { "DpadDown",  GP_DPAD_DOWN },
+        { "DpadLeft",  GP_DPAD_LEFT }, { "DpadRight", GP_DPAD_RIGHT },
+    };
+    for (size_t i = 0; i < sizeof(k_map) / sizeof(k_map[0]); ++i) {
+        if (_stricmp(s, k_map[i].name) == 0) return k_map[i].btn;
+    }
+    return fallback;
+}
+
+static void write_default_ini(const char *path) {
+    FILE *fp = fopen(path, "w");
+    if (!fp) {
+        hl_log("cfg: cannot write default config %s", path);
+        return;
+    }
+    fputs(
+        "; Space Hulk: Vengeance of the Blood Angels - Host Configuration\n"
+        "; Auto-generated with 1996 retail defaults. Edit any value and restart\n"
+        "; (press Alt+Enter in-game to toggle fullscreen/windowed live).\n"
+        "; Delete this file to regenerate clean defaults.\n"
+        "\n"
+        "[Display]\n"
+        "; 1 = borderless fullscreen (default), 0 = resizable window\n"
+        "fullscreen = 1\n"
+        "; Window scale multiplier when fullscreen = 0 (1..8, default 3 = 960x720)\n"
+        "window_scale = 3\n"
+        "; 1 = exact integer scaling (crisp 320x240 multiples with letterboxing), 0 = full 4:3 fit\n"
+        "integer_scale = 0\n"
+        "\n"
+        "[Audio]\n"
+        "; Host mixer volume multipliers (0..100, default 100)\n"
+        "master_volume = 100\n"
+        "music_volume = 100\n"
+        "voice_volume = 100\n"
+        "sfx_volume = 100\n"
+        "\n"
+        "[Keyboard]\n"
+        "; Preset: \"retail\" (1996 defaults: Arrows, Space, Tab, Backspace, Enter, Esc, Shift, Ctrl)\n"
+        ";     or  \"wasd\"   (W/S/A/D movement, Space=Primary, Q=Secondary, E=Use/Door, Enter, Esc, Shift, Ctrl)\n"
+        "preset = retail\n"
+        "\n"
+        "; Individual key overrides (leave blank to use the selected preset).\n"
+        "; Valid names: Up, Down, Left, Right, Space, Tab, Backspace, Enter, Escape,\n"
+        "; Shift, Ctrl, Alt, A..Z, 0..9, F1..F12, Num0..Num9, Insert, Delete, Home,\n"
+        "; End, PageUp, PageDown, Comma, Period, Slash, Semicolon, Quote, LBracket,\n"
+        "; RBracket, Minus, Equals, or hex VK code (e.g. 0x20).\n"
+        "move_forward =\n"
+        "move_backward =\n"
+        "turn_left =\n"
+        "turn_right =\n"
+        "fire_primary =\n"
+        "fire_secondary =\n"
+        "use_door =\n"
+        "tactical_confirm =\n"
+        "pause_back =\n"
+        "look_modifier =\n"
+        "aim_modifier =\n"
+        "\n"
+        "[Gamepad]\n"
+        "; 1 = enable SDL2 GameController support (Xbox, PlayStation, Switch), 0 = disable\n"
+        "enabled = 1\n"
+        "; Analog stick deadzone (0.05..0.80, default 0.25)\n"
+        "deadzone = 0.25\n"
+        "; 1 = Right Stick moves the in-game mouse cursor (menus & tactical map), 0 = off\n"
+        "right_stick_cursor = 1\n"
+        "; Right Stick cursor speed in 320x240 pixels per second (40..600, default 180)\n"
+        "cursor_speed = 180\n"
+        "\n"
+        "; Left Stick and D-Pad always control movement/turning and menu navigation.\n"
+        "; Button names: A/Cross, B/Circle, X/Square, Y/Triangle, LB/L1, RB/R1,\n"
+        "; LT/L2, RT/R2, Back/Select, Start/Options, L3, R3, DpadUp, DpadDown,\n"
+        "; DpadLeft, DpadRight, None\n"
+        "btn_fire_primary = RT\n"
+        "btn_fire_secondary = LT\n"
+        "btn_use_door = X\n"
+        "btn_tactical_confirm = Y\n"
+        "btn_pause_back = Start\n"
+        "btn_look_modifier = LB\n"
+        "btn_aim_modifier = RB\n"
+        "btn_cursor_left_click = A\n"
+        "btn_cursor_right_click = B\n",
+        fp);
+    fclose(fp);
+    hl_log("cfg: created default %s", path);
+}
+
+void host_config_load(const char *path) {
+    set_defaults();
+    if (!path || !*path) return;
+    snprintf(g_cfg.path, sizeof(g_cfg.path), "%s", path);
+
+    FILE *fp = fopen(path, "r");
+    if (!fp) {
+        write_default_ini(path);
+        return;
+    }
+
+    uint8_t overrides[HK_ACTION_COUNT];
+    memset(overrides, 0, sizeof(overrides));
+    char section[64] = "";
+    char line[512];
+
+    while (fgets(line, sizeof(line), fp)) {
+        /* Strip comments starting with ';' or '#'. */
+        for (char *p = line; *p; ++p) {
+            if (*p == ';' || *p == '#') { *p = '\0'; break; }
+        }
+        char *s = trim(line);
+        if (*s == '\0') continue;
+        if (*s == '[') {
+            char *end = strchr(s, ']');
+            if (end) {
+                *end = '\0';
+                snprintf(section, sizeof(section), "%s", trim(s + 1));
+            }
+            continue;
+        }
+        char *eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char *key = trim(s);
+        char *val = trim(eq + 1);
+
+        if (_stricmp(section, "Display") == 0) {
+            if (_stricmp(key, "fullscreen") == 0)         g_cfg.fullscreen = atoi(val) != 0 ? 1 : 0;
+            else if (_stricmp(key, "window_scale") == 0)  g_cfg.window_scale = clamp_int(atoi(val), 1, 8);
+            else if (_stricmp(key, "integer_scale") == 0) g_cfg.integer_scale = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(section, "Audio") == 0) {
+            if (_stricmp(key, "master_volume") == 0)      g_cfg.master_volume = clamp_int(atoi(val), 0, 100);
+            else if (_stricmp(key, "music_volume") == 0)  g_cfg.music_volume = clamp_int(atoi(val), 0, 100);
+            else if (_stricmp(key, "voice_volume") == 0)  g_cfg.voice_volume = clamp_int(atoi(val), 0, 100);
+            else if (_stricmp(key, "sfx_volume") == 0)    g_cfg.sfx_volume = clamp_int(atoi(val), 0, 100);
+        } else if (_stricmp(section, "Keyboard") == 0) {
+            if (_stricmp(key, "preset") == 0) {
+                if (_stricmp(val, "wasd") == 0) {
+                    g_cfg.kb_preset_wasd = 1;
+                    g_cfg.kb_overridden = 1;
+                } else {
+                    g_cfg.kb_preset_wasd = 0;
+                }
+            } else {
+                static const char *const k_keys[HK_ACTION_COUNT] = {
+                    "move_forward", "move_backward", "turn_left", "turn_right",
+                    "fire_primary", "fire_secondary", "use_door",
+                    "tactical_confirm", "pause_back", "look_modifier", "aim_modifier"
+                };
+                for (int i = 0; i < HK_ACTION_COUNT; ++i) {
+                    if (_stricmp(key, k_keys[i]) == 0 && *val) {
+                        uint8_t vk = parse_vk(val);
+                        if (vk != 0) {
+                            overrides[i] = vk;
+                            g_cfg.kb_overridden = 1;
+                        } else {
+                            hl_log("cfg: unknown key '%s' for %s (ignored)", val, key);
+                        }
+                        break;
+                    }
+                }
+            }
+        } else if (_stricmp(section, "Gamepad") == 0) {
+            if (_stricmp(key, "enabled") == 0) g_cfg.gp_enabled = atoi(val) != 0 ? 1 : 0;
+            else if (_stricmp(key, "deadzone") == 0) {
+                float dz = (float)atof(val);
+                if (dz < 0.05f) dz = 0.05f;
+                if (dz > 0.80f) dz = 0.80f;
+                g_cfg.gp_deadzone = dz;
+            } else if (_stricmp(key, "right_stick_cursor") == 0) {
+                g_cfg.gp_right_stick_cursor = atoi(val) != 0 ? 1 : 0;
+            } else if (_stricmp(key, "cursor_speed") == 0) {
+                float sp = (float)atof(val);
+                if (sp < 40.0f) sp = 40.0f;
+                if (sp > 600.0f) sp = 600.0f;
+                g_cfg.gp_cursor_speed = sp;
+            } else {
+                static const char *const k_gp[GPA_COUNT] = {
+                    "btn_fire_primary", "btn_fire_secondary", "btn_use_door",
+                    "btn_tactical_confirm", "btn_pause_back",
+                    "btn_look_modifier", "btn_aim_modifier",
+                    "btn_cursor_left_click", "btn_cursor_right_click"
+                };
+                for (int i = 0; i < GPA_COUNT; ++i) {
+                    if (_stricmp(key, k_gp[i]) == 0) {
+                        g_cfg.gp_bind[i] = parse_gp_button(val, g_cfg.gp_bind[i]);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    fclose(fp);
+
+    /* Resolve final keyboard table: preset first, then explicit per-key overrides. */
+    memcpy(g_cfg.kb_vk, g_cfg.kb_preset_wasd ? k_wasd_vk : k_retail_vk, sizeof(g_cfg.kb_vk));
+    for (int i = 0; i < HK_ACTION_COUNT; ++i) {
+        if (overrides[i] != 0) g_cfg.kb_vk[i] = overrides[i];
+    }
+
+    hl_log("cfg: loaded %s (fs=%d scale=%d int_scale=%d vol=%d/%d/%d/%d kb=%s gp=%d)",
+           path, g_cfg.fullscreen, g_cfg.window_scale, g_cfg.integer_scale,
+           g_cfg.master_volume, g_cfg.music_volume, g_cfg.voice_volume, g_cfg.sfx_volume,
+           g_cfg.kb_preset_wasd ? "wasd" : (g_cfg.kb_overridden ? "custom" : "retail"),
+           g_cfg.gp_enabled);
+}
+
+void host_config_save_fullscreen(int fullscreen) {
+    g_cfg.fullscreen = fullscreen ? 1 : 0;
+    if (!g_cfg.path[0] || g_host.deterministic || g_host.replay_path[0]) return;
+
+    FILE *in = fopen(g_cfg.path, "r");
+    if (!in) {
+        write_default_ini(g_cfg.path);
+        in = fopen(g_cfg.path, "r");
+        if (!in) return;
+    }
+
+    char tmp_path[300];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", g_cfg.path);
+    FILE *out = fopen(tmp_path, "w");
+    if (!out) {
+        fclose(in);
+        return;
+    }
+
+    char line[512];
+    int in_display = 0;
+    int replaced = 0;
+    while (fgets(line, sizeof(line), in)) {
+        char copy[512];
+        snprintf(copy, sizeof(copy), "%s", line);
+        char *s = trim(copy);
+        if (*s == '[') {
+            char *end = strchr(s, ']');
+            if (end) {
+                *end = '\0';
+                in_display = (_stricmp(trim(s + 1), "Display") == 0);
+            }
+            fputs(line, out);
+            continue;
+        }
+        if (in_display && !replaced && _strnicmp(s, "fullscreen", 10) == 0) {
+            char *after = s + 10;
+            while (*after && isspace((unsigned char)*after)) ++after;
+            if (*after == '=') {
+                fprintf(out, "fullscreen = %d\n", g_cfg.fullscreen);
+                replaced = 1;
+                continue;
+            }
+        }
+        fputs(line, out);
+    }
+    fclose(in);
+    fclose(out);
+
+    if (replaced) {
+        remove(g_cfg.path);
+        rename(tmp_path, g_cfg.path);
+    } else {
+        remove(tmp_path);
+    }
+}
+
+void host_config_apply_keyboard_to_setup(uint8_t setup_cu[48]) {
+    if (!setup_cu) return;
+    if (g_host.deterministic || g_host.replay_path[0] || g_host.is_setup) return;
+    if (!g_cfg.kb_overridden) return;
+    memcpy(setup_cu + 0x14, g_cfg.kb_vk, HK_ACTION_COUNT);
+}

@@ -3,6 +3,7 @@
  */
 #include "host/ab_verify.h"
 #include "host/hostlog.h"
+#include "host/oracle.h"
 #include "host/shims.h"
 
 #include <windows.h>
@@ -31,6 +32,7 @@ static uint32_t s_holdrand_pre;
 static uint32_t s_holdrand_orig;
 static uint32_t s_reimpl_holdrand_pre;
 static uint32_t s_reimpl_holdrand_orig;
+static OracleVoiceSnap s_voice_pre;
 extern uint32_t g_reimpl_crt_holdrand;
 static int      s_mut_count;
 static void    *s_mut_ptr[AB_MAX_TRACK];
@@ -74,7 +76,10 @@ AbSlot *ab_register(uint32_t va, const char *name, void *reimpl_fn, void *ab_wra
     uint32_t idx = (va * 2654435761u) >> 20;
     for (uint32_t probe = 0; probe < FN_HT_SIZE; ++probe) {
         FnHtEntry *e = &s_fn_ht[(idx + probe) & FN_HT_MASK];
-        if (e->va == 0 || e->va == va) {
+        if (e->va == va) {
+            hl_fatal("ab_verify: duplicate registration for VA 0x%08X (%s)", va, name);
+        }
+        if (e->va == 0) {
             e->va = va;
             e->fn = reimpl_fn;
             break;
@@ -97,10 +102,15 @@ typedef struct AbRegion {
 } AbRegion;
 
 static const AbRegion k_regions[] = {
+    { 0x0045B184u, 1u                        }, /* VoiceSpeech active flag (deterministic in --deterministic mode) */
     { 0x0045B700u, 0x004600A0u - 0x0045B700u }, /* mission/sim .data before voice phrase scratch */
+    { 0x004600FCu, 4u                        }, /* Voice_ResolveSpeakerBank round-robin cursor */
     { 0x00460160u, 0x004784E0u - 0x00460160u }, /* grid, entities, doors, objectives, terminators, objects */
     { 0x00479000u, 0x0049BA80u - 0x00479000u }, /* post-voice-events .data + .bss (up to async voice stream) */
     { 0x0049BC80u, 0x0049E3F0u - 0x0049BC80u }, /* trig tables, RNG counter, Close Assault, term inputs, nav/LOS */
+    { 0x0049E4B8u, 4u                        }, /* Voice_BuildAndPlayPhrase current priority (main thread) */
+    { 0x0049E508u, 4u                        }, /* Voice_TickCooldown timer (main thread) */
+    { 0x004A2D4Cu, 0x004A2DDCu - 0x004A2D4Cu }, /* Stealer AI target priorities & scratch */
 };
 #define NUM_REGIONS (sizeof(k_regions) / sizeof(k_regions[0]))
 
@@ -196,6 +206,7 @@ void ab_track_ptr(void *ptr, size_t size) {
 void ab_before_orig(AbSlot *slot, int full_mem) {
     s_holdrand_pre = *guest_holdrand_ptr();
     s_reimpl_holdrand_pre = g_reimpl_crt_holdrand;
+    oracle_voice_save(&s_voice_pre);
     for (int t = 0; t < s_mut_count; ++t) {
         memcpy(s_mut_pre[t], s_mut_ptr[t], s_mut_size[t]);
     }
@@ -220,6 +231,7 @@ void ab_after_orig(AbSlot *slot, int full_mem) {
     }
     *guest_holdrand_ptr() = s_holdrand_pre;
     g_reimpl_crt_holdrand = s_reimpl_holdrand_pre;
+    oracle_voice_restore(&s_voice_pre);
     write_patch5(slot->va, slot->jmp5);
 }
 
@@ -268,13 +280,25 @@ void ab_after_reimpl(AbSlot *slot, int full_mem, uint32_t ret_orig, uint32_t ret
 
 void ab_report(void) {
     if (!g_host.ab_verify || s_slot_count == 0) return;
-    uint64_t total_calls = 0;
+    uint64_t ab_calls = 0;
+    uint64_t replay_only_calls = 0;
+    int ab_funcs_hit = 0;
+    int replay_only_funcs_hit = 0;
     for (int i = 0; i < s_slot_count; ++i) {
         AbSlot *s = &s_slots[i];
-        total_calls += s->calls;
-        hl_log("ab_verify: PASS 0x%08X %-30s calls=%llu (mem_checks=%llu)", s->va, s->name,
-               (unsigned long long)s->calls, (unsigned long long)s->full_mem_checks);
+        if (s->pure_fn == 2) {
+            replay_only_calls += s->calls;
+            if (s->calls > 0) replay_only_funcs_hit++;
+            hl_log("ab_verify: REPLAY_ONLY 0x%08X %-30s calls=%llu (pure=2, no per-call A/B)",
+                   s->va, s->name, (unsigned long long)s->calls);
+        } else {
+            ab_calls += s->calls;
+            if (s->calls > 0) ab_funcs_hit++;
+            hl_log("ab_verify: PASS 0x%08X %-30s calls=%llu (mem_checks=%llu)", s->va, s->name,
+                   (unsigned long long)s->calls, (unsigned long long)s->full_mem_checks);
+        }
     }
-    hl_log("ab_verify: SUMMARY %d functions, %llu total verified calls, 0 mismatches",
-           s_slot_count, (unsigned long long)total_calls);
+    hl_log("ab_verify: SUMMARY %d registered (%d A/B-compared: %llu calls, %d replay-only pure=2: %llu calls), 0 mismatches",
+           s_slot_count, ab_funcs_hit, (unsigned long long)ab_calls,
+           replay_only_funcs_hit, (unsigned long long)replay_only_calls);
 }

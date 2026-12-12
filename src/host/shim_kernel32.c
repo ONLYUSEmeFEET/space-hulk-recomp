@@ -102,6 +102,23 @@ static VOID WINAPI sh_Sleep(DWORD ms) {
     Sleep(ms);
 }
 
+static HANDLE WINAPI sh_CreateThread(LPSECURITY_ATTRIBUTES sa, SIZE_T stack_size,
+                                     LPTHREAD_START_ROUTINE start_addr, LPVOID param,
+                                     DWORD flags, LPDWORD tid_out) {
+    if (g_host.deterministic && oracle_voice_virtualize_thread((void *)start_addr)) {
+        if (tid_out) *tid_out = 0x7777u;
+        return CreateEventA(NULL, TRUE, TRUE, NULL);
+    }
+    return CreateThread(sa, stack_size, start_addr, param, flags, tid_out);
+}
+
+static BOOL WINAPI sh_SetEvent(HANDLE h) {
+    if (g_host.deterministic && oracle_voice_on_set_event(h)) {
+        return TRUE;
+    }
+    return SetEvent(h);
+}
+
 static VOID WINAPI sh_ExitProcess(UINT code) {
     hl_log("ExitProcess(%u)", code);
     hl_close();
@@ -114,6 +131,8 @@ const ShimEntry g_shims_kernel32[] = {
     { "KERNEL32.DLL", "GetCommandLineA",           0, (void *)sh_GetCommandLineA },
     { "KERNEL32.DLL", "CreateProcessA",            0, (void *)sh_CreateProcessA },
     { "KERNEL32.DLL", "CreateFileA",               0, (void *)sh_CreateFileA },
+    { "KERNEL32.DLL", "CreateThread",              0, (void *)sh_CreateThread },
+    { "KERNEL32.DLL", "SetEvent",                  0, (void *)sh_SetEvent },
     { "KERNEL32.DLL", "GetTickCount",              0, (void *)sh_GetTickCount },
     { "KERNEL32.DLL", "QueryPerformanceFrequency", 0, (void *)sh_QueryPerformanceFrequency },
     { "KERNEL32.DLL", "QueryPerformanceCounter",   0, (void *)sh_QueryPerformanceCounter },

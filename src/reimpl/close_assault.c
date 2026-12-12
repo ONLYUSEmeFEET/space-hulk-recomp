@@ -29,7 +29,7 @@ typedef uint32_t *(__cdecl *fn_door_between_t)(uint32_t t1, uint32_t t2);
 typedef void      (__cdecl *fn_st_reset_t)(uint32_t *st);
 typedef void      (__cdecl *fn_st_set_tgt_t)(uint32_t *st, uint32_t unit_va, uint32_t tile_va);
 typedef uint32_t  (__cdecl *fn_term_kill_t)(uint32_t *term, uint32_t killer_mask);
-typedef int32_t   (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
+typedef int32_t   (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol, int32_t group_id);
 typedef void      (__cdecl *fn_sfx_stop_t)(int32_t handle);
 typedef void      (__cdecl *fn_sfx_vol_t)(int32_t handle, int32_t vol);
 typedef void      (__cdecl *fn_cel_pos_t)(void *cel, int32_t x, int32_t y);
@@ -374,7 +374,7 @@ static void __cdecl reimpl_CloseAssault_HandlePlayerMeleeInput(int8_t is_attack)
         if (anim != NULL) {
             G_SET_PTR(0x00472938u, anim + variant * 0x0Cu);
             if ((((const uint8_t *)(uintptr_t)0x0045C7A8u)[player[8] * 0x18u] & 1u) != 0) {
-                G_I32(0x0049D47Cu) = CALL_SFX_PLAY(0x12, 0x78, 0, 0, 0x6C00);
+                G_I32(0x0049D47Cu) = CALL_SFX_PLAY(0x12, 0x78, 0, 0, 0x6C00, 0);
             }
         }
     }
@@ -384,7 +384,7 @@ static void __cdecl reimpl_CloseAssault_HandlePlayerMeleeInput(int8_t is_attack)
         if (anim != NULL) {
             G_SET_PTR(0x00472934u, anim + variant * 0x0Cu);
             if ((((const uint8_t *)(uintptr_t)0x0045C7A8u)[player[9] * 0x18u] & 1u) != 0) {
-                G_I32(0x0049D4D0u) = CALL_SFX_PLAY(0x16, 0x78, 0, 0, 0x6C00);
+                G_I32(0x0049D4D0u) = CALL_SFX_PLAY(0x16, 0x78, 0, 0, 0x6C00, 0);
             }
         }
     }
@@ -399,7 +399,7 @@ static void __cdecl reimpl_CloseAssault_TriggerDoorBashSwing(void *term) {
         uint32_t r = CALL_RAND_FAST();
         G_SET_PTR(0x00472934u, (uint8_t *)G_PTR(0x00473388u) + (r & 3u) * 0x0Cu);
         if (G_I32(0x0049D4D0u) == 0) {
-            G_I32(0x0049D4D0u) = CALL_SFX_PLAY(0x16, 0x78, 0, 0, 0x6C00);
+            G_I32(0x0049D4D0u) = CALL_SFX_PLAY(0x16, 0x78, 0, 0, 0x6C00, 0);
         }
     }
 }
@@ -628,7 +628,7 @@ static void __cdecl reimpl_CloseAssault_UpdateFSM(void) {
         if ((eff & 8u) == 0) { CALL_SFX_STOP(G_I32(0x0049D47Cu)); sfx = 0x14; }
         else                 { CALL_SFX_STOP(G_I32(0x0049D4D0u)); sfx = 0x18; }
         uint32_t *ene = (uint32_t *)(uintptr_t)player[0x13];
-        CALL_SFX_PLAY(sfx, 0x78, (int32_t)ene[1], (int32_t)ene[2], 0x7700);
+        CALL_SFX_PLAY(sfx, 0x78, (int32_t)ene[1], (int32_t)ene[2], 0x7700, (int32_t)(uintptr_t)ene);
         G_I32(0x0045D6D8u) = 0x0C;
         CALL_TERM_MELEE_DMG(player, player[0x13]);
     }
@@ -637,7 +637,7 @@ static void __cdecl reimpl_CloseAssault_UpdateFSM(void) {
         if ((eff & 8u) == 0) { CALL_SFX_STOP(G_I32(0x0049D47Cu)); sfx = 0x15; }
         else                 { CALL_SFX_STOP(G_I32(0x0049D4D0u)); sfx = 0x19; }
         uint32_t *ene = (uint32_t *)(uintptr_t)player[0x13];
-        CALL_SFX_PLAY(sfx, 0x78, (int32_t)ene[1], (int32_t)ene[2], 0x7700);
+        CALL_SFX_PLAY(sfx, 0x78, (int32_t)ene[1], (int32_t)ene[2], 0x7700, (int32_t)(uintptr_t)ene);
         G_I32(0x0045D6D8u) = 7;
     }
     G_I32(0x0049D4A8u) = 0;
@@ -752,11 +752,11 @@ static uint32_t __cdecl reimpl_CloseAssault_StartEngagement(uint32_t *term, uint
         G_I32(0x0049D3B0u) = CALL_GUEST_CLOCK();
         if (G_PTR(0x00472934u) == NULL && term[9] == 5u) {
             G_SET_PTR(0x00472934u, (void *)0x00472DD8u);
-            G_I32(0x0049D4D0u) = CALL_SFX_PLAY(0x16, 0x78, 0, 0, 0x6C00);
+            G_I32(0x0049D4D0u) = CALL_SFX_PLAY(0x16, 0x78, 0, 0, 0x6C00, 0);
         }
         if (G_PTR(0x00472938u) == NULL && term[8] == 5u) {
             G_SET_PTR(0x00472938u, (void *)0x00472DD8u);
-            G_I32(0x0049D47Cu) = CALL_SFX_PLAY(0x12, 0x78, 0, 0, 0x6C00);
+            G_I32(0x0049D47Cu) = CALL_SFX_PLAY(0x12, 0x78, 0, 0, 0x6C00, 0);
         }
     } else {
         CALL_VOICE_EVT((void *)0x00478A68u, (void *)7u, 0, 0, 0, 0, 0, 0);

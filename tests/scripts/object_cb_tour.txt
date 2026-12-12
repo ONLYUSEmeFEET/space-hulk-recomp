@@ -1,0 +1,12 @@
+# Gentle gameplay tour for missions with animated/scripted objects
+# (starts after intro/splash flips so mission simulation is active).
+# Leaves Tactical, turns left/right, fires, toggles Tactical, cycles Terminator.
+40  key RETURN
+60  down RIGHT
+85  up RIGHT
+95  key SPACE
+110 down LEFT
+135 up LEFT
+145 key SPACE
+160 key RETURN
+180 key RETURN

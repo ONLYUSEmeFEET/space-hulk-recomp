@@ -1,0 +1,26 @@
+# Input script exercising Tactical UI widget callbacks in CMP01 (starts in Tactical mode):
+# Uses click (no standalone move) so 0x0045A8DC updates inside SampleInput.
+#   1) Player Terminator: hover w[19] (272,28) + SPACE -> 0x00403E40 (Tact_WidgetCb_AnnounceOrder)
+#   2) Click top-left zone 1 (40,40) -> cycle to AI squadmate Terminator #1
+#   3) Click scanner tiles near center -> place orders, activating w[14..15]
+#   4) Click w[14] (272,28) (zone 2 -> bit 0x2) -> 0x00403E10 (Tact_WidgetCb_ToggleOrderBit1)
+#   5) Press SPACE over w[14] (bit 0x1) -> 0x00403DE0 (Tact_WidgetCb_ToggleOrderBit0)
+#   6) Click w[20] (272,212) -> 0x00403EB0 (Tact_OpenHelpOverlay)
+#   7) Enter 1st-person (RETURN), walk, fire
+45  click 272 28
+55  key SPACE
+70  click 40 40
+80  click 145 120
+90  click 175 120
+100 click 160 105
+110 click 160 135
+120 click 272 28
+130 key SPACE
+145 click 272 42
+155 key SPACE
+170 click 272 212
+190 click 160 120
+210 key RETURN
+230 down UP
+260 up UP
+270 key SPACE

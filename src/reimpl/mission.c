@@ -5,6 +5,7 @@
  */
 #include "host/ab_verify.h"
 #include "host/oracle.h"
+#include "host/shims.h"
 
 #include <windows.h>
 #include <stdint.h>
@@ -43,7 +44,7 @@ typedef void      (__cdecl *fn_cel_blend_t)(void *cel);
 typedef void      (__cdecl *fn_map_quad_t)(void *cel, int32_t *quad);
 typedef void      (__cdecl *fn_draw_cursor_t)(int32_t a1, int32_t a2, int32_t x, int32_t y, uint8_t *fb);
 typedef uint8_t   (__cdecl *fn_term_kill_t)(uint32_t *term, uint32_t cause);
-typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
+typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol, int32_t group_id);
 typedef void      (__cdecl *fn_grid_setbits_t)(void *grid, uint32_t bits);
 typedef void      (__cdecl *fn_voice_debrief_t)(uint32_t reason);
 typedef uint8_t   (__cdecl *fn_camp_save_t)(void *buf);
@@ -193,9 +194,16 @@ static void __cdecl ab_Mission_AssignTerminatorSquadNames(int32_t term_base, uin
 /* =========================================================================
  * @va 0x00414930 @name StartMission @status VERIFIED_AB
  * ========================================================================= */
+static void mission_sleep(DWORD ms) {
+    typedef VOID (WINAPI *fn_sleep_t)(DWORD);
+    static fn_sleep_t s_sleep = NULL;
+    if (!s_sleep) s_sleep = (fn_sleep_t)shim_resolve("KERNEL32.dll", "Sleep", 0, NULL);
+    s_sleep(ms);
+}
+
 static uint32_t __cdecl reimpl_StartMission(void) {
     while (G_U8(0x0045B184u) != 0 || G_U8(0x0045B32Cu) != 0) {
-        Sleep(0);
+        mission_sleep(0);
     }
     G_U32(0x0045D6E4u) = 0;
     G_U32(0x0045D4E0u) = 0;
@@ -533,7 +541,7 @@ static void __cdecl reimpl_Mission_ShutdownAndDebrief(void) {
     if (G_U8(0x0047A99Cu) != 0) CALL_CA_END();
     CALL_SFX_STOP_ALL();
     CALL_VOICE_DEBRIEF(G_U32(0x0045D6E4u));
-    while (G_U8(0x0045B184u) != 0) Sleep(0);
+    while (G_U8(0x0045B184u) != 0) mission_sleep(0);
     reimpl_Mission_RecordDebriefStats();
     CALL_PAD_SHUTDOWN();
     CALL_AUDIO_KILL_AMB();
@@ -586,7 +594,7 @@ AB_WRAP_V1(0x00415610u, ScaleMissionDifficulty, int32_t)
  * @va 0x00415760 @name Mission_StartDeathStaticEffect @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Mission_StartDeathStaticEffect(void) {
-    CALL_AUDIO_PLAY3D(0x21, 0x78, 0, 0, 0x7200);
+    CALL_AUDIO_PLAY3D(0x21, 0x78, 0, 0, 0x7200, 0);
     G_U32(0x0049BA4Cu) = 0;
     CALL_CEL_NOP1();
     CALL_DD_BLT(G_PTR(0x0045F280u), G_PTR(0x0045F288u));
@@ -720,8 +728,8 @@ static void __cdecl reimpl_Mission_UpdateSelfDestructBlast(uint32_t step) {
         CALL_CEL_NOP1();
         CALL_GRID_SETBITS((void *)0x00460518u, 2u);
         CALL_DD_CLEAR(G_PTR(0x0045F280u), 1u);
-        CALL_AUDIO_PLAY3D(0, 200, 0, 0, 0x7C00);
-        CALL_AUDIO_PLAY3D(9, 200, 0, 0, 0x7C00);
+        CALL_AUDIO_PLAY3D(0, 200, 0, 0, 0x7C00, 0);
+        CALL_AUDIO_PLAY3D(9, 200, 0, 0, 0x7C00, 0);
         frame_idx = 0;
     } else {
         frame_idx = step & 7u;

@@ -569,17 +569,21 @@ AB_WRAP_R3(0x00405650u, Codex_HuffDecode, uint32_t, const uint8_t *, uint8_t *, 
 
 /* @va 0x00406330 @name FastFile_DecompressBTree @status VERIFIED_AB */
 static int32_t __cdecl reimpl_FastFile_DecompressBTree(const uint8_t *src, uint8_t *dst) {
-    uint8_t right_tbl[256];
-    uint8_t left_tbl[256];
-    uint8_t flag_tbl[256];
+    if (src == NULL) return 0;
+
+    /* Allocate the three 256-byte BTree tables in the low-4GB arena so 32-bit guest
+     * globals 0x004836B0/B4/B8 never truncate x64 stack addresses. */
+    uint8_t *tbl_buf = (uint8_t *)sh_low_malloc(768u);
+    if (!tbl_buf) return 0;
+    uint8_t *flag_tbl  = tbl_buf;
+    uint8_t *left_tbl  = tbl_buf + 256u;
+    uint8_t *right_tbl = tbl_buf + 512u;
 
     G_SET_PTR(0x004836C0u, (void *)(uintptr_t)src);
     G_SET_PTR(0x004836BCu, dst);
     G_SET_PTR(0x004836B0u, flag_tbl);
     G_SET_PTR(0x004836B8u, left_tbl);
     G_SET_PTR(0x004836B4u, right_tbl);
-
-    if (src == NULL) return 0;
 
     const uint8_t *p = src + 2;
     if (((uint32_t)src[0] << 8) + (uint32_t)src[1] == 0x47FBu) {
@@ -588,7 +592,7 @@ static int32_t __cdecl reimpl_FastFile_DecompressBTree(const uint8_t *src, uint8
     int32_t unpacked = ((int32_t)p[0] << 16) | ((int32_t)p[1] << 8) | (int32_t)p[2];
     p += 3;
 
-    memset(flag_tbl, 0, sizeof(flag_tbl));
+    memset(flag_tbl, 0, 256u);
     uint8_t esc = *p++;
     flag_tbl[esc] = 1;
     uint32_t nodes = *p++;
@@ -621,6 +625,7 @@ static int32_t __cdecl reimpl_FastFile_DecompressBTree(const uint8_t *src, uint8
             G_SET_PTR(0x004836BCu, out);
         }
     }
+    sh_low_free(tbl_buf);
     return unpacked;
 }
 AB_WRAP_R2(0x00406330u, FastFile_DecompressBTree, int32_t, const uint8_t *, uint8_t *)

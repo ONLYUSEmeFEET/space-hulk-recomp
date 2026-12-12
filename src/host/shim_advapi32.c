@@ -10,6 +10,7 @@
  *   <ROOT>\<subkey path>|                         (key with no values)
  */
 #include "host/shims.h"
+#include "host/host_config.h"
 #include "host/hostlog.h"
 #include "host/low_alloc.h"
 
@@ -160,6 +161,40 @@ void vreg_load(const char *path) {
     unlock();
 }
 
+void vreg_seed_defaults_if_missing(void) {
+    /* Retail 1996 HULKSET.EXE default Setup blobs (0x68-byte HKLM + 0x30-byte HKCU)
+     * so standalone/x64 builds boot cleanly on first run without executing HULKSET.EXE. */
+    static const char k_lm_key[] = "HKLM\\Software\\Electronic Arts\\Key Game\\Space Hulk - VOTBA\\1.4";
+    static const char k_cu_key[] = "HKCU\\Software\\Electronic Arts\\Key Game\\Space Hulk - VOTBA\\1.4";
+    static const uint8_t k_default_lm[0x68] = {
+        0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 'C',  ':',  '\\', 'S',  'p',  'a',  'c',  'e',  'H',  'u',  'l',  'k'
+    };
+    static const uint8_t k_default_cu[0x30] = {
+        0x80, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x26, 0x28, 0x25, 0x27, 0x20, 0x09, 0x08, 0x0D, 0x1B, 0x10, 0x11, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x03, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    lock();
+    reload_if_changed();
+    int changed = 0;
+    if (!val_find(k_lm_key, "Setup")) {
+        key_add(k_lm_key);
+        val_set(k_lm_key, "Setup", REG_BINARY, k_default_lm, (DWORD)sizeof(k_default_lm));
+        changed = 1;
+    }
+    if (!val_find(k_cu_key, "Setup")) {
+        key_add(k_cu_key);
+        val_set(k_cu_key, "Setup", REG_BINARY, k_default_cu, (DWORD)sizeof(k_default_cu));
+        changed = 1;
+    }
+    if (changed) {
+        persist();
+        hl_log("vreg: seeded default retail Setup keys into %s", s_path);
+    }
+    unlock();
+}
+
 /* Resolve a handle + subkey into a full path; returns 0 on success. */
 static int resolve_path(HKEY h, const char *sub, char *out, size_t outlen) {
     const char *root = NULL;
@@ -251,6 +286,10 @@ static LONG WINAPI sh_RegQueryValueExA(HKEY h, LPCSTR name, LPDWORD res, LPDWORD
             rc = ERROR_MORE_DATA;
         } else {
             memcpy(data, v->data, v->len);
+            if (name && _stricmp(name, "Setup") == 0 && v->len == 0x30u &&
+                _strnicmp(path, "HKCU\\", 5) == 0) {
+                host_config_apply_keyboard_to_setup(data);
+            }
             *cb = v->len;
             rc = ERROR_SUCCESS;
         }

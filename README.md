@@ -1,87 +1,161 @@
-# Space Hulk: Vengeance of the Blood Angels – Windows 11 Port
+# Space Hulk: Vengeance of the Blood Angels – Native Windows 11 Recompilation
 
-An accurate port of the 1996 PC release of *Space Hulk: Vengeance of the Blood Angels* to modern Windows.
+An accurate, native 64-bit Windows port of the 1996 PC release of *Space Hulk: Vengeance of the Blood Angels* (`HULKW95.EXE`).
 
 > [!IMPORTANT]
-> This repository contains **no game data**. You need your own retail PC CD/ISO.
+> This repository and its releases contain **no copyrighted game data**. You must supply your own retail 1996 PC Win95 CD/ISO.
 
-## Approach
+## Highlights (`v1.0.0-vanilla`)
 
-The work follows an **oracle-first** plan (see [docs/audit/2026-12-11_audit.md](docs/audit/2026-12-11_audit.md)):
+- **100% Native C11 x64 Binary (`hulk_x64.exe`):** All 642 retail game functions plus 189 HAL/CRT/Audio/Entry functions (831 total) reimplemented in native C11. Zero guest x86 `.text` is mapped or executed (`PAGE_NOACCESS`, native DEP + ASLR enabled); retail `HULKW95.EXE` is used strictly as a data-only asset for `.rdata`/`.data`.
+- **Bit-Exact Vanilla Parity:** Proven frame-for-frame identical to the unmodified 1996 executable on both simulation state (`sim_hash`) and 8-bit framebuffer + palette (`fb_hash`) across 7 deterministic `.shrec` replays (12,200 frames, including a 10,000-frame steady-state soak) and all **69 / 69** missions.
+- **Vanilla-Preserving Host QoL (`user\hulk.ini`, auto-generated on first run):**
+  - Live `Alt+Enter` borderless fullscreen / resizable window toggle with persistent settings.
+  - Optional exact `integer_scale` for crisp 320×240 multiples with 4:3 letterboxing.
+  - Remappable keyboard controls (1996 retail defaults out of the box, one-line `preset = wasd` option, or individual key bindings for all 11 actions).
+  - Modern **SDL2 GameController** support (Xbox / PlayStation / Switch Pro, hot-plug, configurable deadzone, remappable buttons, plus optional Right Stick virtual mouse cursor for menus and the tactical map).
+  - Host-side mixer volume controls (`master_volume`, `music_volume`, `voice_volume`, `sfx_volume`).
+  - Portable saves and settings under `user\` (zero Windows Registry writes).
+- **Fixed Streaming Audio Cutoffs:** Resolves the retail `AudioStream_Poll` chunk-boundary spin-drain bug and adds sub-block DirectSound cursor interpolation so opening menu music, full campaign mission briefings, and in-game audio streams play to completion without cutting off.
 
-1. **Phase 1 – `hulkhost` (current):** a 32-bit host maps the **unmodified** retail `HULKW95.EXE` at its original base address `0x00400000` and binds its Windows imports to host shims:
-   - DirectDraw → system-memory surfaces, GDI presentation
-   - DirectSound → SDL2 software mixer
-   - DirectPlay → stub
-   - Registry → `user\registry.ini`
-   
-   All game logic that runs is the original 1996 code. This is both a playable Windows 11 build and the ground truth for everything that follows.
-2. **Phase 2:** original functions are replaced one at a time by C reimplementations. Each one is A/B-verified against the original on identical game state; byte-exact results are required to merge.
-3. **Phase 3:** once every game function is replaced, a standalone native x86 build and then an x64 build. Both must reproduce the recorded replay corpus exactly.
-4. **Phase 4+:** opt-in modernizations (widescreen, interpolation, modern controls). Later: cut content, editor, multiplayer.
+## Playing a Release Build
 
-The earlier hand-written reimplementation lives in [`legacy/`](legacy/) for reference only. It is **not** a base for new work (git tag `legacy-reimpl-2026-12-11`).
+1. Download and extract the latest `space-hulk-votba-recomp-*-win64.zip` release archive.
+2. Copy the `HULKDATA\` folder from your retail 1996 PC Win95 CD/ISO (or extract it with `tools\extract_assets.py`) next to `hulk_x64.exe` (or inside a `data\` subfolder):
+   ```text
+   hulk_x64.exe
+   SDL2.dll
+   HULKDATA\
+     BIN\HULKW95.EXE
+     ...
+   ```
+3. Run `hulk_x64.exe` (or `hulk_x64.exe --windowed 3`).
+4. On first launch, default portable settings are automatically created in `user\registry.ini` and `user\hulk.ini`.
 
-## Requirements
+> [!NOTE]
+> The port validates `HULKDATA\BIN\HULKW95.EXE` against the retail 1996 PC SHA-256 (`0452557a32831006feb616b2335df6bd2619b25e7ef42b8ad98ab7eb2cdd18f8`).
 
-- Windows 10/11 (x64; the host runs as a 32-bit process under WoW64)
-- MSYS2 with `mingw-w64-i686-gcc` and `mingw-w64-i686-SDL2` (`C:\msys64`), plus `mingw32-make` from UCRT64
-- Python 3.10+ (asset tools)
-- Your retail PC disc image
+## Controls & Configuration (`user\hulk.ini`)
 
-## Quick start
+Press **`Alt+Enter`** at any time to toggle between borderless fullscreen and windowed mode. All other host options live in `user\hulk.ini` (auto-generated on first run; delete it to restore defaults).
+
+### Default Keyboard Controls (1996 Retail)
+
+Set `preset = wasd` under `[Keyboard]` in `user\hulk.ini` for WASD movement (`W`/`S`/`A`/`D`, `Space` Primary, `Q` Secondary, `E` Use/Door), or override any action individually:
+
+| Action (`hulk.ini` key) | Retail Default | WASD Preset | Function |
+|---|---|---|---|
+| `move_forward` | `Up` | `W` | Move forward / Look up (with Look Modifier) |
+| `move_backward` | `Down` | `S` | Move backward / Look down (with Look Modifier) |
+| `turn_left` | `Left` | `A` | Turn left / Fine turn left (with Look Modifier) |
+| `turn_right` | `Right` | `D` | Turn right / Fine turn right (with Look Modifier) |
+| `fire_primary` | `Space` | `Space` | Primary weapon (left hand) / Melee / Place order |
+| `fire_secondary` | `Tab` | `Q` | Secondary weapon (right hand) / Melee / Cycle order |
+| `use_door` | `Backspace` | `E` | Open/close door / Pick up object / Cycle Terminator |
+| `tactical_confirm` | `Enter` | `Enter` | Tactical Map (Freeze-Time) / Confirm |
+| `pause_back` | `Escape` | `Escape` | Pause menu / Exit Tactical Map / Back |
+| `look_modifier` | `Shift` | `Shift` | Hold to pitch camera, fine-turn, or zoom map |
+| `aim_modifier` | `Ctrl` | `Ctrl` | Hold position / Manual cursor aim |
+
+### Default Gamepad Controls (SDL2 GameController)
+
+Xbox, PlayStation, and Switch Pro controllers are detected automatically (including hot-plug). All button mappings, `deadzone`, `right_stick_cursor`, and `cursor_speed` can be customized under `[Gamepad]` in `user\hulk.ini`:
+
+| Input | Default Action |
+|---|---|
+| Left Stick / D-Pad | Move / Turn / Menu Navigation |
+| Right Stick | Virtual Mouse Cursor (menus, tactical map, manual aim) |
+| `RT` (`R2`) | Primary Fire / Left Weapon |
+| `LT` (`L2`) | Secondary Fire / Right Weapon |
+| `X` (`Square`) | Use / Open-Close Door / Pick Up |
+| `Y` (`Triangle`) | Tactical Map / Freeze-Time |
+| `Start` (`Options`) | Pause / Back |
+| `LB` (`L1`) | Look Pitch / Fine Turn / Tactical Zoom Modifier |
+| `RB` (`R1`) | Hold Position / Manual Aim Modifier |
+| `A` (`Cross`) | Virtual Left Mouse Click (confirm / widgets / orders) |
+| `B` (`Circle`) | Virtual Right Mouse Click (secondary widget / cycle) |
+
+## Building from Source
+
+### Requirements
+
+- Windows 10/11 (x64)
+- MSYS2 (`C:\msys64`) with:
+  - `mingw-w64-ucrt-x86_64-gcc`, `mingw-w64-ucrt-x86_64-SDL2`, `mingw-w64-ucrt-x86_64-make` (for native `hulk_x64.exe`)
+  - `mingw-w64-i686-gcc`, `mingw-w64-i686-SDL2` (for 32-bit `hulkhost.exe` A/B oracle and `hulk_standalone.exe`)
+- Python 3.10+ (asset extraction and manifest verification)
+- Your retail 1996 PC disc image
+
+### Quick Start (Dev)
 
 ```powershell
 # 1. Extract HULKDATA from your retail ISO and verify it against the manifest
 python tools\extract_assets.py --pc-iso "<path-to-retail-pc-iso>" --out data --verify
 python tools\retail_manifest.py verify data\HULKDATA manifests\retail_pc_hulkdata.sha256
 
-# 2. Build the host (pinned toolchain)
+# 2. Build all three targets (hulkhost, hulk_standalone, hulk_x64)
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 
-# 3. Run the original game
-.\build\hulkhost.exe --windowed 3
+# 3. Run the native x64 build
+.\build\x64\hulk_x64.exe --windowed 3
+
+# 4. Package a clean Windows x64 release ZIP into dist\
+powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version v1.0.0-vanilla
 ```
 
-The first time you run it, the original `HULKSET.EXE` configuration dialog opens, just as it did in 1996. It runs inside the same host, and its settings go to `build\user\registry.ini` instead of the Windows registry.
+### Verification Gates
 
-### Host options
+```powershell
+# Full build + retail manifest + P1 determinism + P2/P3 A/B & x64 replay + all 69 missions:
+powershell -ExecutionPolicy Bypass -File tools\build.ps1 -VerifyOracle -VerifyAB -VerifyMissions
+```
+
+## Command-Line Options
 
 | Option | Meaning |
 |---|---|
-| `--windowed [N]` | Resizable window, initial client size N×(320×240) (default: borderless full-screen window) |
-| `--root <dir>` | Directory containing `HULKDATA\` (auto-detected: `data\` next to or above the host) |
+| `--windowed [N]` | Resizable window, initial client size N×(320×240) (overrides `hulk.ini`) |
+| `--fullscreen` | Borderless fullscreen window (overrides `hulk.ini`) |
+| `--config <file>` | Custom host config `.ini` path (default `user\hulk.ini`) |
+| `--root <dir>` | Directory containing `HULKDATA\` (auto-detected next to or above the host) |
+| `--mission <NAME>` | Skip intro movies and menus; jump straight to a mission (e.g. `TUT1`, `TUT3`, `CMP01`) |
 | `--script <file>` | Frame-indexed input/capture script (see `src/host/script.h`, examples in `tests/scripts/`) |
 | `--shot-every N` | Save the front buffer every N presented frames to `user\shots\` |
 | `--exit-after N` | Terminate after N presented frames |
-| `--setup` | Run the original `HULKSET.EXE` configuration program |
-| `--mission <NAME>` | Skip intro movies and menus; jump straight to a mission (e.g. `TUT1`, `TUT3`, `CMP01`) |
-| `--deterministic` | Virtual clock, fixed RNG seed, and serialized mission timers |
+| `--setup` | Run `HULKSET.EXE` (`hulkhost.exe`) or seed default `user\registry.ini` (`hulk_x64.exe`) |
+| `--deterministic` | Virtual clock, fixed RNG seed, serialized timers, and bypassed host config overrides |
 | `--fast` | Skip wall-clock waits in deterministic mode (for fast headless recording/replay) |
-| `--seed <N>` | Override deterministic RNG seed (default `0x00125295`, original `0x00432880`) |
+| `--seed <N>` | Override deterministic RNG seed (default `0x00125295`) |
 | `--record <file.shrec>` | Record per-frame inputs plus `sim_hash` and `fb_hash` (implies `--deterministic`) |
 | `--replay <file.shrec>` | Replay a `.shrec` and verify every frame's `sim_hash` and `fb_hash` bit-for-bit |
 | `--max-frames <N>` | Stop recording after `N` mission frames |
+| `--ab-verify` | Enable per-call A/B snapshot/compare against unmodified `HULKW95.EXE` (`hulkhost.exe`) |
+| `--no-reimpl` | Disable all C replacements and run the unmodified 1996 executable (`hulkhost.exe`) |
 | `--log <file>` | Log path (default `user\hulkhost.log`) |
 
-### Phase 1 Determinism Gate
+## Architecture & Roadmap
 
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\build.ps1 -VerifyOracle
-# Or record fresh 500-frame traces and replay each twice:
-powershell -ExecutionPolicy Bypass -File tools\test_p1_determinism.ps1 -Frames 500
-```
+The project follows an **oracle-first** architecture (see [CHARTER.md](CHARTER.md) and [docs/audit/2026-12-11_audit.md](docs/audit/2026-12-11_audit.md)):
 
-The host only accepts the retail binaries listed in [manifests/retail_pc_hulkdata.sha256](manifests/retail_pc_hulkdata.sha256), and refuses any other version.
+1. **Phase 1 – Oracle Host (`hulkhost.exe`):** Maps unmodified `HULKW95.EXE` at `0x00400000` on DirectDraw/DirectSound/WinMM/Registry shims with deterministic `.shrec` record/replay.
+2. **Phase 2 – Verified C11 Lifts (`src/reimpl/`):** 642/642 `LIFT_1TO1` functions replaced and A/B verified against the unmodified oracle.
+3. **Phase 3 – Standalone Native x64 (`v1.0.0-vanilla`, current `main`):** `hulk_standalone.exe` (i686) and `hulk_x64.exe` (native x64) run 100% native C11 with zero guest `.text` execution, plus vanilla-preserving host QoL (`user\hulk.ini`, remappable keys, SDL2 gamepad, `Alt+Enter`, integer scaling, mixer volume controls).
+4. **Phase 4+ (upcoming on `phase4` branch):** Opt-in modernization (widescreen/high-res rendering, 60 fps interpolated presentation, extended controls/UI), while preserving the Authentic preset bit-for-bit.
 
-## Repository layout
+*(The pre-audit hand-written prototype is preserved in git history under tag `legacy-reimpl-2026-12-11`.)*
+
+## Repository Layout
 
 ```text
-src/host/        Phase 1 host: PE loader, import shims, script runner
-tools/           build.ps1, retail_manifest.py, extract_assets.py, dev helpers
-manifests/       SHA-256 manifest of the retail HULKDATA tree (hashes only)
-tests/scripts/   Input/capture scripts for unattended runs
-docs/audit/      Engineering audit and re-baseline plan
-docs/reverse_engineering/  RE notes (evidence, not ground truth; verify against the binary)
-legacy/          Pre-audit hand reimplementation (reference only)
+src/host/                  Native host, PE loader, shims, config, gamepad, oracle/replay
+src/reimpl/                831 native C11 reimplemented functions (34 modules)
+tools/                     build.ps1, package_release.ps1, verification & asset tools
+manifests/                 SHA-256 manifest of retail HULKDATA (hashes only)
+tests/replays/             Deterministic .shrec oracle verification replays
+tests/scripts/             Input/capture scripts for unattended runs
+docs/                      REIMPL_STATUS.md, audit report, and RE notes
 ```
+
+## License
+
+Source code in this repository is licensed under the [MIT License](LICENSE). Bundled third-party library notices and the game-assets disclaimer are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

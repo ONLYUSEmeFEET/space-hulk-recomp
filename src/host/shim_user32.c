@@ -8,12 +8,70 @@
  * into framebuffer pixels and (b) repaint the last presented frame.
  */
 #include "host/shims.h"
+#include "host/host_config.h"
 #include "host/hostlog.h"
 #include "host/ddshim.h"
 
 #include <string.h>
 
 static WNDPROC s_guest_wndproc;
+static RECT    s_saved_win_rc;
+static int     s_has_saved_win_rc;
+
+static void toggle_fullscreen(HWND hwnd) {
+    if (!hwnd || g_host.deterministic || g_host.replay_path[0]) return;
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi;
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoA(mon, &mi)) return;
+
+    if (!g_host.windowed) {
+        /* Switch from borderless fullscreen to resizable window. */
+        DWORD style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
+        RECT rc;
+        if (s_has_saved_win_rc) {
+            rc = s_saved_win_rc;
+        } else {
+            int scale = g_host.win_scale > 0 ? g_host.win_scale : 3;
+            RECT adj = { 0, 0, 320 * scale, 240 * scale };
+            AdjustWindowRectEx(&adj, style, FALSE, 0);
+            int w = adj.right - adj.left;
+            int h = adj.bottom - adj.top;
+            int mw = mi.rcWork.right - mi.rcWork.left;
+            int mh = mi.rcWork.bottom - mi.rcWork.top;
+            if (w > mw) w = mw;
+            if (h > mh) h = mh;
+            rc.left = mi.rcWork.left + (mw - w) / 2;
+            rc.top  = mi.rcWork.top  + (mh - h) / 2;
+            rc.right  = rc.left + w;
+            rc.bottom = rc.top  + h;
+        }
+        SetWindowLongPtrA(hwnd, GWL_STYLE, (LONG_PTR)style);
+        SetWindowPos(hwnd, HWND_NOTOPMOST, rc.left, rc.top,
+                     rc.right - rc.left, rc.bottom - rc.top,
+                     SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        g_host.windowed = 1;
+        host_config_save_fullscreen(0);
+        hl_log("display: switched to windowed (%ldx%ld)",
+               (long)(rc.right - rc.left), (long)(rc.bottom - rc.top));
+    } else {
+        /* Switch from windowed to borderless fullscreen on current monitor. */
+        if (GetWindowRect(hwnd, &s_saved_win_rc)) s_has_saved_win_rc = 1;
+        DWORD style = WS_POPUP | WS_VISIBLE;
+        SetWindowLongPtrA(hwnd, GWL_STYLE, (LONG_PTR)style);
+        SetWindowPos(hwnd, HWND_TOP,
+                     mi.rcMonitor.left, mi.rcMonitor.top,
+                     mi.rcMonitor.right - mi.rcMonitor.left,
+                     mi.rcMonitor.bottom - mi.rcMonitor.top,
+                     SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        g_host.windowed = 0;
+        host_config_save_fullscreen(1);
+        hl_log("display: switched to borderless fullscreen (%ldx%ld)",
+               (long)(mi.rcMonitor.right - mi.rcMonitor.left),
+               (long)(mi.rcMonitor.bottom - mi.rcMonitor.top));
+    }
+    ddshim_repaint();
+}
 
 static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
@@ -33,6 +91,15 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     }
     case WM_SIZE:
         ddshim_repaint();
+        break;
+    case WM_SYSKEYDOWN:
+        if (wp == VK_RETURN && (lp & (1 << 29)) != 0) {
+            if ((lp & (1 << 30)) == 0) toggle_fullscreen(hwnd);
+            return 0;
+        }
+        break;
+    case WM_SYSCHAR:
+        if (wp == VK_RETURN) return 0;
         break;
     case WM_ACTIVATEAPP:
         /* Keep the guest active in deterministic/headless record & replay runs so focus loss

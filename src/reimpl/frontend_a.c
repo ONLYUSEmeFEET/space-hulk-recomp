@@ -43,7 +43,7 @@ typedef void     (__cdecl *fn_cel_pal_t)(uint32_t cel_va, uint32_t pal);
 typedef void     (__cdecl *fn_item_pos_t)(uint32_t *item, int32_t x, int32_t y);
 typedef void     (__cdecl *fn_item_sz_t)(uint32_t *item, int32_t *w, int32_t *h);
 typedef void     (__cdecl *fn_item_getpal_t)(uint32_t *item, uint32_t *out_pal);
-typedef int32_t  (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol);
+typedef int32_t  (__cdecl *fn_sfx_play_t)(int32_t id, int32_t prio, int32_t x, int32_t y, int32_t vol, int32_t group_id);
 typedef void    *(__cdecl *fn_font_alloc_t)(uint32_t a, uint32_t b, uint32_t c, uint32_t d);
 typedef void     (__cdecl *fn_font_setstr_t)(uint32_t *item, int8_t flag, const uint8_t *str);
 typedef void    *(__cdecl *fn_mem_alloc_t)(size_t sz, uint32_t flags);
@@ -276,7 +276,7 @@ static int32_t __cdecl reimpl_Frontend_RunMenu(
                 if (G_U8(0x004A4268u) != 0 && pal_sel != 0 &&
                     ((G_U32(0x004734F0u) | G_U32(0x00460354u)) & 0x180u) == 0) {
                     if (G_I32(0x0049E7D8u) > min_sel) G_I32(0x0049E7D8u) -= 1;
-                    CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000);
+                    CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000, 0);
                 }
             }
             if ((G_U32(0x004734B8u) & 0x40u) != 0) {
@@ -284,7 +284,7 @@ static int32_t __cdecl reimpl_Frontend_RunMenu(
                 if (G_U8(0x004A4268u) != 0 && pal_sel != 0 &&
                     ((G_U32(0x004734F0u) | G_U32(0x00460354u)) & 0x180u) == 0) {
                     if (G_I32(0x0049E7D8u) < count - 1) G_I32(0x0049E7D8u) += 1;
-                    CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000);
+                    CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000, 0);
                 }
             }
 
@@ -315,12 +315,12 @@ static int32_t __cdecl reimpl_Frontend_RunMenu(
             if ((G_U32(0x004734B8u) & 0x407u) != 0) {
                 if ((G_U8(0x004A4269u) & 1u) == 0) running = 0;
                 else fading = 1;
-                CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000);
+                CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000, 0);
                 if (out_input != NULL) *out_input = G_U32(0x004734B8u);
                 CALL_INPUT_FLUSH();
             }
             if ((G_U32(0x004734B8u) & 0x200u) != 0) {
-                CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000);
+                CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000, 0);
                 if (out_input != NULL) *out_input = G_U32(0x004734B8u);
                 CALL_INPUT_FLUSH();
                 if ((G_U8(0x004A4269u) & 2u) == 0) running = 0;
@@ -811,14 +811,14 @@ static uint32_t __cdecl reimpl_Frontend_HallLoop(void) {
                 if ((G_U32(0x004734B8u) & 0x88u) != 0) {
                     CALL_INPUT_FLUSH();
                     if (G_U8(0x0045C9C8u) == 0) {
-                        CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000);
+                        CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000, 0);
                         G_U8(0x0045C9C8u) = 1;
                     }
                 }
                 if ((G_U32(0x004734B8u) & 0x110u) != 0) {
                     CALL_INPUT_FLUSH();
                     if (G_U8(0x0045C9C8u) != 0) {
-                        CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000);
+                        CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000, 0);
                         G_U8(0x0045C9C8u) = 0;
                     }
                 }
@@ -922,7 +922,7 @@ static uint32_t __cdecl reimpl_Frontend_HallLoop(void) {
                         } else {
                             CALL_VOICE_STOP();
                             CALL_MUSIC_STOP();
-                            CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000);
+                            CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000, 0);
                             enter_stage = 1;
                         }
                     } else if (quit_prompt) {
@@ -933,7 +933,7 @@ static uint32_t __cdecl reimpl_Frontend_HallLoop(void) {
                     }
                 } else {
                     G_U32(0x0045B1E4u) = 1;
-                    CALL_SFX_PLAY(0x22, 100, 0, 0, 0x2000);
+                    CALL_SFX_PLAY(0x22, 100, 0, 0, 0x2000, 0);
                 }
             }
         }
@@ -1381,7 +1381,7 @@ static void __cdecl reimpl_Frontend_CreditsWaitTicks(int32_t ticks) {
         if (mask != 0) {
             G_I32(0x004A2C2Cu) = 1;
             CALL_INPUT_FLUSH();
-            CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000);
+            CALL_SFX_PLAY(0x22, 100, 0, 0, 0x6000, 0);
         }
         ticks--;
     }

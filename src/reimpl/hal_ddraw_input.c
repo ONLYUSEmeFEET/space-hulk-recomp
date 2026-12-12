@@ -3,6 +3,7 @@
  * Raster_Upscale2x8to16bpp (1), and CRT_clock (1) = 39 functions.
  */
 #include "host/ab_verify.h"
+#include "host/host_gamepad.h"
 #include "host/oracle.h"
 #include "host/shims.h"
 
@@ -338,7 +339,12 @@ static void __cdecl reimpl_Hal_PresentAndPollInput(int32_t pace_ticks) {
         CALL_GAME_SHUTDOWN();
         reimpl_HalDDraw_ReleaseClipper();
         reimpl_HalDDraw_ClearIfActive();
-        ExitProcess(0x1000u);
+        {
+            typedef VOID (WINAPI *fn_exit_proc_t)(UINT);
+            static fn_exit_proc_t s_exit = NULL;
+            if (!s_exit) s_exit = (fn_exit_proc_t)shim_resolve("KERNEL32.dll", "ExitProcess", 0, NULL);
+            s_exit(0x1000u);
+        }
     }
     uint32_t desc[27];
     if (reimpl_HalDDraw_LockSurface(G_PTR(0x0045F27Cu), desc) == 0) {
@@ -693,7 +699,7 @@ static void __cdecl reimpl_HalInput_DisableCursor(void) {
 }
 AB_WRAP_V0(0x00404BA0u, HalInput_DisableCursor)
 
-/* @phase P3 @va 0x00404BB0 HalInput_DrawSoftwareCursor */
+/* @va 0x00404BB0 @name HalInput_DrawSoftwareCursor @status REIMPL */
 static void __cdecl reimpl_HalInput_DrawSoftwareCursor(
     int32_t ox, int32_t oy, int32_t nx, int32_t ny, uint8_t *fb)
 {
@@ -777,8 +783,14 @@ AB_WRAP_V2(0x0041ED20u, HalInput_InitJoystick, UINT_PTR, uint32_t)
 
 /* @phase P3 @va 0x0041EDA0 HalInput_PollJoystick */
 static void __cdecl reimpl_HalInput_PollJoystick(void) {
-    if (G_I32(0x0049D5A4u) >= 0 && G_U32(0x0049D5A8u) != 0) {
-        uint32_t cur = reimpl_HalInput_ReadJoystickBits(G_U32(0x0049D5A8u));
+    int use_sdl = (!g_host.deterministic && !g_host.replay_path[0]);
+    uint32_t gp_bits = use_sdl ? host_gamepad_poll_bits() : 0u;
+    int has_winmm = (G_I32(0x0049D5A4u) >= 0 && G_U32(0x0049D5A8u) != 0);
+    if (has_winmm || (use_sdl && (host_gamepad_is_active() || G_U32(0x00460354u) != 0u))) {
+        uint32_t cur = gp_bits;
+        if (has_winmm && !host_gamepad_is_active()) {
+            cur |= reimpl_HalInput_ReadJoystickBits(G_U32(0x0049D5A8u));
+        }
         uint32_t prev = G_U32(0x00460354u);
         G_U32(0x00460350u) |= (~prev) & cur;
         G_U32(0x0046034Cu) |= (~cur) & prev;

@@ -22,6 +22,7 @@
  * silently returning success.
  */
 #include "host/ddshim.h"
+#include "host/host_config.h"
 #include "host/low_alloc.h"
 #include "host/oracle.h"
 #include "host/script.h"
@@ -77,9 +78,26 @@ static void compute_dst(HWND hwnd, int fbw, int fbh, RECT *out) {
     RECT rc;
     GetClientRect(hwnd, &rc);
     int cw = rc.right - rc.left, ch = rc.bottom - rc.top;
-    (void)fbw; (void)fbh;
+    int dw, dh;
+    if (g_cfg.integer_scale && !g_host.deterministic && !g_host.replay_path[0]) {
+        int bw = fbw > 0 ? fbw : 320;
+        int bh = fbh > 0 ? fbh : 240;
+        int sx = cw / bw;
+        int sy = ch / bh;
+        int s = sx < sy ? sx : sy;
+        if (s >= 1) {
+            dw = bw * s;
+            dh = bh * s;
+            out->left = (cw - dw) / 2;
+            out->top = (ch - dh) / 2;
+            out->right = out->left + dw;
+            out->bottom = out->top + dh;
+            return;
+        }
+    }
     /* 4:3 display aspect regardless of mode (320x240 and 640x480 are both 4:3). */
-    int dw = cw, dh = cw * 3 / 4;
+    dw = cw;
+    dh = cw * 3 / 4;
     if (dh > ch) {
         dh = ch;
         dw = ch * 4 / 3;

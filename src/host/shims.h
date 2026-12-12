@@ -63,6 +63,7 @@ void *shim_resolve(const char *dll, const char *name, uint16_t ordinal, void *us
 
 /* Virtual registry persistence (shim_advapi32.c). */
 void vreg_load(const char *path);
+void vreg_seed_defaults_if_missing(void);
 
 /* Video presentation (shim_ddraw.c). */
 void ddshim_present_window_resized(void);

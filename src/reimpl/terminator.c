@@ -27,7 +27,7 @@ typedef void      (__cdecl *fn_script_assign_t)(uint32_t *term, int8_t arg2);
 typedef void      (__cdecl *fn_tact_clear_order_t)(int32_t slot, int32_t idx);
 typedef uint8_t   (__cdecl *fn_obj_drop_at_t)(uint32_t *obj, const void *ent, int8_t dmg);
 typedef void      (__cdecl *fn_audio_stop_t)(uint32_t handle);
-typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, uint32_t x, uint32_t y, int32_t vol);
+typedef int32_t   (__cdecl *fn_audio_play3d_t)(int32_t id, int32_t prio, uint32_t x, uint32_t y, int32_t vol, int32_t group_id);
 typedef void      (__cdecl *fn_stealer_release_t)(uint32_t term);
 typedef uint32_t  (__cdecl *fn_voice_queue_t)(void *msg, void *unit, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6, void *a7, uint32_t a8);
 typedef void      (__cdecl *fn_script_reassign_t)(uint32_t *term, uint32_t obj_type);
@@ -910,10 +910,10 @@ static uint8_t __cdecl reimpl_Term_MoveStep(uint32_t *term) {
 
     if (term == (uint32_t *)G_PTR(0x0047A9A4u)) {
         if ((((uint8_t *)term)[0x31] & 3u) == 0) {
-            CALL_AUDIO_PLAY3D(0x0D, 10, term[1], term[2], 0x5900);
+            CALL_AUDIO_PLAY3D(0x0D, 10, term[1], term[2], 0x5900, 0);
         }
         if (G_I32(0x0049D4BCu) != 0) {
-            CALL_AUDIO_PLAY3D(0x1D, 10, term[1], term[2], 0x6000);
+            CALL_AUDIO_PLAY3D(0x1D, 10, term[1], term[2], 0x6000, 0);
         }
     }
 
@@ -1345,7 +1345,7 @@ static int32_t __cdecl reimpl_Move_CheckTilePassable(
                 uint32_t *t = reimpl_Term_FindFirstOnTile((uint32_t)(uintptr_t)to_tile);
                 if (t != NULL) {
                     int32_t sfx = ((CALL_RAND_FAST() & 0x80u) != 0) ? 0x1F : 0x1E;
-                    CALL_AUDIO_PLAY3D(sfx, 0x12, cur_st[1], cur_st[2], 0x7200);
+                    CALL_AUDIO_PLAY3D(sfx, 0x12, cur_st[1], cur_st[2], 0x7200, (int32_t)(uintptr_t)cur_st);
                     reimpl_Term_AdjustHealth(t, ((int32_t)cur_st[0x0F] >> 2) + 0x10, 0x200000u);
                 }
             }
