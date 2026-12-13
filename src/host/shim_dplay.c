@@ -34,6 +34,7 @@
 #define SHDP_RX_QUEUE_CAP     256
 #define SHDP_MAX_PAYLOAD      512
 #define SHDP_HEARTBEAT_MS     1500u
+#define SHDP_PING_MS          1000u
 #define SHDP_TIMEOUT_MS       8000u
 
 enum {
@@ -45,7 +46,11 @@ enum {
     SHDP_OP_PLAYER_DEL = 6,
     SHDP_OP_PLAYER_DIR = 7,
     SHDP_OP_DATA       = 8,
-    SHDP_OP_HEARTBEAT  = 9
+    SHDP_OP_HEARTBEAT  = 9,
+    /* Phase 5 MPv2 extension opcodes (ignored by vanilla v1 peers). */
+    SHDP_OP_PING       = 0x20,
+    SHDP_OP_PONG       = 0x21,
+    SHDP_OP_CAP        = 0x22
 };
 
 #pragma pack(push, 1)
@@ -82,6 +87,11 @@ typedef struct ShdpPlayerDir {
     uint32_t       count;
     ShdpPlayerWire entries[SHDP_MAX_PLAYERS];
 } ShdpPlayerDir;
+
+typedef struct ShdpPingPayload {
+    uint32_t send_ms;
+    uint32_t caps;
+} ShdpPingPayload;
 #pragma pack(pop)
 
 typedef struct ShdpPeer {
@@ -92,6 +102,8 @@ typedef struct ShdpPeer {
     char               formal[20];
     struct sockaddr_in addr;
     DWORD              last_seen_ms;
+    uint32_t           rtt_ms;
+    uint32_t           caps;
 } ShdpPeer;
 
 typedef struct ShdpDiscovered {
@@ -123,6 +135,9 @@ typedef struct ShDPlay {
     struct sockaddr_in host_addr;
     DWORD              host_last_seen_ms;
     DWORD              last_hb_sent_ms;
+    DWORD              last_ping_sent_ms;
+    uint32_t           host_rtt_ms;
+    uint32_t           host_caps;
     uint32_t           local_dpid;
     uint32_t           local_nonce;
     uint32_t           next_dpid;
@@ -147,6 +162,43 @@ typedef struct ShDPlay {
 } ShDPlay;
 
 static int s_wsa_ready = 0;
+static ShDPlay *volatile s_active_dp = NULL;
+
+static uint32_t local_mpv2_caps(void) {
+#ifdef SH_ENHANCED
+    return SHDP_CAP_PING | SHDP_CAP_MIS_SYNC;
+#else
+    return SHDP_CAP_PING;
+#endif
+}
+
+void dplay_get_net_snapshot(ShdpNetSnapshot *out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    ShDPlay *dp = s_active_dp;
+    if (!dp) return;
+    EnterCriticalSection(&dp->cs);
+    if (dp->session_open) {
+        out->active = 1;
+        out->is_host = dp->is_host;
+        out->session_lost = dp->session_lost;
+        out->local_dpid = dp->local_dpid;
+        out->host_rtt_ms = dp->host_rtt_ms;
+        out->host_caps = dp->host_caps;
+        int n = 0;
+        for (int i = 0; i < SHDP_MAX_PLAYERS && n < 10; ++i) {
+            if (!dp->peers[i].used) continue;
+            ShdpPeerSnapshot *ps = &out->peers[n++];
+            ps->dpid = dp->peers[i].dpid;
+            snprintf(ps->name, sizeof(ps->name), "%s", dp->peers[i].friendly);
+            ps->rtt_ms = dp->peers[i].rtt_ms;
+            ps->caps = dp->peers[i].caps;
+            ps->is_local = (dp->peers[i].dpid == dp->local_dpid) ? 1 : 0;
+        }
+        out->peer_count = n;
+    }
+    LeaveCriticalSection(&dp->cs);
+}
 
 static int ensure_wsa(void) {
     if (s_wsa_ready) return 1;
@@ -388,6 +440,43 @@ static void handle_udp_packet(ShDPlay *dp, const struct sockaddr_in *from, const
         case SHDP_OP_HEARTBEAT:
             /* last_seen_ms already refreshed above. */
             break;
+
+        case SHDP_OP_PING: {
+            if (hdr.session_id != dp->sdesc.dwSession || hdr.payload_len < sizeof(ShdpPingPayload)) break;
+            ShdpPingPayload pp;
+            memcpy(&pp, payload, sizeof(pp));
+            for (int i = 0; i < SHDP_MAX_PLAYERS; ++i) {
+                if (dp->peers[i].used && addr_equal(&dp->peers[i].addr, from)) {
+                    dp->peers[i].caps = pp.caps;
+                    break;
+                }
+            }
+            ShdpPingPayload rsp;
+            rsp.send_ms = pp.send_ms;
+            rsp.caps = local_mpv2_caps();
+            send_udp_raw(dp->sock, from, SHDP_OP_PONG,
+                         dp->sdesc.dwSession, dp->local_dpid, hdr.src_dpid,
+                         ++dp->tx_seq, &rsp, (uint16_t)sizeof(rsp));
+            break;
+        }
+
+        case SHDP_OP_PONG: {
+            if (hdr.session_id != dp->sdesc.dwSession || hdr.payload_len < sizeof(ShdpPingPayload)) break;
+            ShdpPingPayload pp;
+            memcpy(&pp, payload, sizeof(pp));
+            uint32_t rtt = (uint32_t)(now - (DWORD)pp.send_ms);
+            if (rtt < 5000u) {
+                for (int i = 0; i < SHDP_MAX_PLAYERS; ++i) {
+                    if (dp->peers[i].used && addr_equal(&dp->peers[i].addr, from)) {
+                        dp->peers[i].caps = pp.caps;
+                        dp->peers[i].rtt_ms = (dp->peers[i].rtt_ms == 0u)
+                            ? rtt : ((dp->peers[i].rtt_ms * 3u + rtt) / 4u);
+                        break;
+                    }
+                }
+            }
+            break;
+        }
         }
     } else {
         /* CLIENT */
@@ -453,6 +542,33 @@ static void handle_udp_packet(ShDPlay *dp, const struct sockaddr_in *from, const
 
         case SHDP_OP_HEARTBEAT:
             break;
+
+        case SHDP_OP_PING: {
+            if (hdr.session_id != dp->sdesc.dwSession || hdr.payload_len < sizeof(ShdpPingPayload)) break;
+            ShdpPingPayload pp;
+            memcpy(&pp, payload, sizeof(pp));
+            dp->host_caps = pp.caps;
+            ShdpPingPayload rsp;
+            rsp.send_ms = pp.send_ms;
+            rsp.caps = local_mpv2_caps();
+            send_udp_raw(dp->sock, from, SHDP_OP_PONG,
+                         dp->sdesc.dwSession, dp->local_dpid, hdr.src_dpid,
+                         ++dp->tx_seq, &rsp, (uint16_t)sizeof(rsp));
+            break;
+        }
+
+        case SHDP_OP_PONG: {
+            if (hdr.session_id != dp->sdesc.dwSession || hdr.payload_len < sizeof(ShdpPingPayload)) break;
+            ShdpPingPayload pp;
+            memcpy(&pp, payload, sizeof(pp));
+            dp->host_caps = pp.caps;
+            uint32_t rtt = (uint32_t)(now - (DWORD)pp.send_ms);
+            if (rtt < 5000u) {
+                dp->host_rtt_ms = (dp->host_rtt_ms == 0u)
+                    ? rtt : ((dp->host_rtt_ms * 3u + rtt) / 4u);
+            }
+            break;
+        }
         }
     }
 
@@ -495,7 +611,28 @@ static DWORD WINAPI pump_thread_proc(LPVOID param) {
         if (dp->session_open && dp->sock != INVALID_SOCKET) {
             if (now - dp->last_hb_sent_ms >= SHDP_HEARTBEAT_MS) {
                 dp->last_hb_sent_ms = now;
+                if (now - dp->last_ping_sent_ms >= SHDP_PING_MS) {
+                dp->last_ping_sent_ms = now;
+                ShdpPingPayload pp;
+                pp.send_ms = (uint32_t)now;
+                pp.caps = local_mpv2_caps();
                 if (dp->is_host) {
+                    for (int i = 0; i < SHDP_MAX_PLAYERS; ++i) {
+                        if (dp->peers[i].used && dp->peers[i].dpid != dp->local_dpid &&
+                            dp->peers[i].addr.sin_port != 0) {
+                            send_udp_raw(dp->sock, &dp->peers[i].addr, SHDP_OP_PING,
+                                         dp->sdesc.dwSession, dp->local_dpid, dp->peers[i].dpid,
+                                         ++dp->tx_seq, &pp, (uint16_t)sizeof(pp));
+                        }
+                    }
+                } else if (!dp->session_lost) {
+                    send_udp_raw(dp->sock, &dp->host_addr, SHDP_OP_PING,
+                                 dp->sdesc.dwSession, dp->local_dpid, 1,
+                                 ++dp->tx_seq, &pp, (uint16_t)sizeof(pp));
+                }
+            }
+
+            if (dp->is_host) {
                     for (int i = 0; i < SHDP_MAX_PLAYERS; ++i) {
                         if (dp->peers[i].used && dp->peers[i].dpid != dp->local_dpid &&
                             dp->peers[i].addr.sin_port != 0) {
@@ -508,6 +645,27 @@ static DWORD WINAPI pump_thread_proc(LPVOID param) {
                     send_udp_raw(dp->sock, &dp->host_addr, SHDP_OP_HEARTBEAT,
                                  dp->sdesc.dwSession, dp->local_dpid, 1,
                                  ++dp->tx_seq, NULL, 0);
+                }
+            }
+
+            if (now - dp->last_ping_sent_ms >= SHDP_PING_MS) {
+                dp->last_ping_sent_ms = now;
+                ShdpPingPayload pp;
+                pp.send_ms = (uint32_t)now;
+                pp.caps = local_mpv2_caps();
+                if (dp->is_host) {
+                    for (int i = 0; i < SHDP_MAX_PLAYERS; ++i) {
+                        if (dp->peers[i].used && dp->peers[i].dpid != dp->local_dpid &&
+                            dp->peers[i].addr.sin_port != 0) {
+                            send_udp_raw(dp->sock, &dp->peers[i].addr, SHDP_OP_PING,
+                                         dp->sdesc.dwSession, dp->local_dpid, dp->peers[i].dpid,
+                                         ++dp->tx_seq, &pp, (uint16_t)sizeof(pp));
+                        }
+                    }
+                } else if (!dp->session_lost) {
+                    send_udp_raw(dp->sock, &dp->host_addr, SHDP_OP_PING,
+                                 dp->sdesc.dwSession, dp->local_dpid, 1,
+                                 ++dp->tx_seq, &pp, (uint16_t)sizeof(pp));
                 }
             }
 
@@ -602,6 +760,7 @@ static ULONG WINAPI dp_AddRef(ShDPlay *self) {
 static ULONG WINAPI dp_Release(ShDPlay *self) {
     LONG r = InterlockedDecrement(&self->refcount);
     if (r <= 0) {
+        if (s_active_dp == self) s_active_dp = NULL;
         stop_session_io(self);
         DeleteCriticalSection(&self->cs);
         sh_low_free(self);
@@ -638,8 +797,11 @@ static HRESULT WINAPI dp_Close(ShDPlay *self) {
     }
     self->session_open = 0;
     self->local_dpid = 0;
+    self->host_rtt_ms = 0;
+    self->host_caps = 0;
     self->rx_head = self->rx_tail = self->rx_count = 0;
     memset(self->peers, 0, sizeof(self->peers));
+    if (s_active_dp == self) s_active_dp = NULL;
     LeaveCriticalSection(&self->cs);
 
     stop_session_io(self);
@@ -936,6 +1098,7 @@ static HRESULT WINAPI dp_Open(ShDPlay *self, SH_DPSESSIONDESC *lpSDesc) {
         memset(self->peers, 0, sizeof(self->peers));
         self->last_hb_sent_ms = GetTickCount();
         self->session_open = 1;
+        s_active_dp = self;
         LeaveCriticalSection(&self->cs);
 
         if (start_session_io(self, port, 1) != 0) {
@@ -979,6 +1142,7 @@ static HRESULT WINAPI dp_Open(ShDPlay *self, SH_DPSESSIONDESC *lpSDesc) {
         self->rx_head = self->rx_tail = self->rx_count = 0;
         memset(self->peers, 0, sizeof(self->peers));
         self->session_open = 1;
+        s_active_dp = self;
         LeaveCriticalSection(&self->cs);
 
         if (start_session_io(self, 0, 0) != 0) {

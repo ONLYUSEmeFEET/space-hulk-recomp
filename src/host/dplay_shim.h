@@ -98,4 +98,30 @@ typedef BOOL (WINAPI *SH_LPDPENUMPLAYERSCALLBACK)(uint32_t dpId, char *lpFriendl
 HRESULT WINAPI sh_DirectPlayCreate(void *guid, void **out, void *unk);
 HRESULT WINAPI sh_DirectPlayEnumerate(void *callback, void *ctx);
 
+/* Phase 5 MPv2 capability bits negotiated via SHDP_OP_PING / SHDP_OP_PONG (backward-compatible). */
+#define SHDP_CAP_PING     0x0001u
+#define SHDP_CAP_MIS_SYNC 0x0002u
+
+typedef struct ShdpPeerSnapshot {
+    uint32_t dpid;
+    char     name[20];
+    uint32_t rtt_ms;
+    uint32_t caps;
+    int      is_local;
+} ShdpPeerSnapshot;
+
+typedef struct ShdpNetSnapshot {
+    int              active;
+    int              is_host;
+    int              session_lost;
+    uint32_t         local_dpid;
+    uint32_t         host_rtt_ms;
+    uint32_t         host_caps;
+    int              peer_count;
+    ShdpPeerSnapshot peers[10];
+} ShdpNetSnapshot;
+
+/* Thread-safe read-only snapshot of active DirectPlay UDP session for HUD / F10 overlay. */
+void dplay_get_net_snapshot(ShdpNetSnapshot *out);
+
 #endif /* SH_DPLAY_SHIM_H */

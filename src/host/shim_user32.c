@@ -15,6 +15,7 @@
 #include "enh/enh_config.h"
 #include "enh/enh_input.h"
 #include "enh/enh_overlay.h"
+#include "enh/enh_pip.h"
 #endif
 
 #include <stdio.h>
@@ -103,8 +104,19 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     }
 #endif
     switch (msg) {
+    case WM_LBUTTONDOWN:
+#ifdef SH_ENHANCED
+        if (!g_host.replay_path[0] && sh_enh_pip_active() && !enh_overlay_is_open()) {
+            int hit = enh_pip_hit_test((short)LOWORD(lp), (short)HIWORD(lp));
+            if (hit >= 0) {
+                enh_pip_request_switch_term(hit);
+                return 0;
+            }
+        }
+#endif
+        /* fallthrough */
     case WM_MOUSEMOVE:
-    case WM_LBUTTONDOWN: case WM_LBUTTONUP:
+    case WM_LBUTTONUP:
     case WM_RBUTTONDOWN: case WM_RBUTTONUP:
     case WM_MBUTTONDOWN: case WM_MBUTTONUP: {
         if (g_host.replay_path[0]) return 0;
@@ -116,6 +128,12 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     case WM_KEYDOWN:
         if (g_host.replay_path[0]) return 0;
 #ifdef SH_ENHANCED
+        if (wp >= VK_F1 && wp <= VK_F5 && (lp & (1 << 30)) == 0 && !g_host.deterministic) {
+            if (enh_pip_can_switch_sp()) {
+                enh_pip_request_switch_squad_slot((int)(wp - VK_F1));
+                return 0;
+            }
+        }
         if (wp == VK_F8 && (lp & (1 << 30)) == 0 && !g_host.deterministic) {
             g_enh.preset_enhanced = !g_enh.preset_enhanced;
             if (!g_enh.preset_enhanced) enh_input_release_capture();

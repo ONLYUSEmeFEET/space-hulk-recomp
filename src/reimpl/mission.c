@@ -9,6 +9,7 @@
 #ifdef SH_ENHANCED
 #include "enh/enh_config.h"
 #include "enh/enh_extras.h"
+#include "enh/enh_pip.h"
 #include "enh/enh_scene.h"
 #endif
 
@@ -399,6 +400,9 @@ static uint32_t __cdecl reimpl_CoreSimAndRender(void) {
         CALL_HANDLE_FLAMES();
         CALL_DOOR_HANDLE();
         CALL_POLL_FRAME();
+#ifdef SH_ENHANCED
+        enh_pip_poll_switch_request();
+#endif
         CALL_HANDLE_TERMS();
         CALL_POLL_FRAME();
         CALL_STEALER_FLOW();

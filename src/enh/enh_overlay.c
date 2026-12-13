@@ -8,6 +8,7 @@
 #include "enh/enh_input.h"
 #include "enh/gl_loader.h"
 #include "host/ddshim.h"
+#include "host/dplay_shim.h"
 #include "host/host_config.h"
 #include "host/hostlog.h"
 #include "host/shims.h"
@@ -24,6 +25,8 @@ static int    s_open  = 0;
 static int    s_tab   = 0; /* 0=Display, 1=Timing/PIP, 2=Controls, 3=Extras/MP, 4=Cheats */
 static int    s_sel   = 0;
 static int    s_scroll = 0;
+static int    s_editing_ip = 0;
+static char   s_ip_buf[64] = "";
 static int    s_last_cw = 1280;
 static int    s_last_ch = 720;
 
@@ -59,7 +62,7 @@ static int get_tab_count(int tab) {
     case 0: return 8;
     case 1: return 8;
     case 2: return 5;
-    case 3: return 1 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
+    case 3: return 4 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
     case 4: return 9;
     default: return 1;
     }
@@ -159,6 +162,7 @@ int enh_overlay_is_open(void) {
 void enh_overlay_toggle(void) {
     if (g_host.deterministic || g_host.replay_path[0]) return;
     s_open = !s_open;
+    s_editing_ip = 0;
     enh_input_set_overlay_open(s_open);
     if (!s_open) {
         enh_config_save();
@@ -170,6 +174,7 @@ void enh_overlay_toggle(void) {
 void enh_overlay_close(void) {
     if (!s_open) return;
     s_open = 0;
+    s_editing_ip = 0;
     enh_input_set_overlay_open(0);
     enh_config_save();
     ddshim_repaint();
@@ -229,9 +234,39 @@ static void adjust_item(int tab, int idx, int dir) {
             enh_config_save();
             return;
         }
+        if (idx == 1) {
+            g_cfg.net_enabled = !g_cfg.net_enabled;
+            hl_log("enh_overlay: MP network mode %s", g_cfg.net_enabled ? "ON" : "OFF");
+            return;
+        }
+        if (idx == 2) {
+            if (dir < 0) {
+                /* Cycle quick presets: LAN AUTO <-> 127.0.0.1 */
+                if (g_cfg.net_connect_host[0]) {
+                    g_cfg.net_connect_host[0] = '\0';
+                    g_cfg.net_connect_port = 0;
+                } else {
+                    host_config_set_connect("127.0.0.1");
+                    g_cfg.net_enabled = 1;
+                }
+                return;
+            }
+            /* Enter inline IP:port edit mode */
+            s_editing_ip = 1;
+            if (g_cfg.net_connect_host[0]) {
+                if (g_cfg.net_connect_port > 0)
+                    snprintf(s_ip_buf, sizeof(s_ip_buf), "%s:%d", g_cfg.net_connect_host, g_cfg.net_connect_port);
+                else
+                    snprintf(s_ip_buf, sizeof(s_ip_buf), "%s", g_cfg.net_connect_host);
+            } else {
+                s_ip_buf[0] = '\0';
+            }
+            return;
+        }
+        if (idx == 3) return; /* read-only live MP session status */
         if (dir <= 0) return; /* Launch only on Enter/Space/Right/LeftClick */
         if (!sh_enh_enabled() || g_enh_extras.mission_count <= 0) return;
-        int m_idx = idx - 1;
+        int m_idx = idx - 4;
         if (m_idx >= 0 && m_idx < g_enh_extras.mission_count) {
             if (enh_extras_request_launch(m_idx) == 0) {
                 enh_overlay_close();
@@ -299,11 +334,45 @@ static void get_item_text(int tab, int idx, char *label, size_t lsz, char *val, 
             } else {
                 snprintf(val, vsz, "%s", g_enh.voice_lang == ENH_VOICE_JP ? "JAPANESE" : "ENGLISH");
             }
+        } else if (idx == 1) {
+            snprintf(label, lsz, "MP NETWORK MODE");
+            if (g_cfg.net_enabled) snprintf(val, vsz, "ON (PORT %d)", g_cfg.net_port);
+            else snprintf(val, vsz, "OFF");
+        } else if (idx == 2) {
+            snprintf(label, lsz, "MP QUICK-CONNECT IP");
+            if (s_editing_ip) {
+                snprintf(val, vsz, "%s_", s_ip_buf);
+            } else if (g_cfg.net_connect_host[0]) {
+                if (g_cfg.net_connect_port > 0)
+                    snprintf(val, vsz, "%s:%d", g_cfg.net_connect_host, g_cfg.net_connect_port);
+                else
+                    snprintf(val, vsz, "%s", g_cfg.net_connect_host);
+            } else {
+                snprintf(val, vsz, "LAN AUTO");
+            }
+        } else if (idx == 3) {
+            snprintf(label, lsz, "MP SESSION STATUS");
+            ShdpNetSnapshot ns;
+            dplay_get_net_snapshot(&ns);
+            if (!ns.active) {
+                snprintf(val, vsz, "OFFLINE");
+            } else if (ns.session_lost) {
+                snprintf(val, vsz, "LINK LOST");
+            } else if (ns.is_host) {
+                uint32_t max_rtt = 0;
+                for (int p = 0; p < ns.peer_count; ++p)
+                    if (!ns.peers[p].is_local && ns.peers[p].rtt_ms > max_rtt) max_rtt = ns.peers[p].rtt_ms;
+                if (max_rtt > 0) snprintf(val, vsz, "HOST %dP (%u MS)", ns.peer_count, (unsigned)max_rtt);
+                else snprintf(val, vsz, "HOST %dP (OK)", ns.peer_count > 0 ? ns.peer_count : 1);
+            } else {
+                if (ns.host_rtt_ms > 0) snprintf(val, vsz, "CLIENT (%u MS)", (unsigned)ns.host_rtt_ms);
+                else snprintf(val, vsz, "CLIENT (OK)");
+            }
         } else if (g_enh_extras.mission_count <= 0) {
             snprintf(label, lsz, "NO EXTRA MISSIONS IN USER/EXTRAS/MISSIONS");
             snprintf(val, vsz, "NONE");
         } else {
-            int m_idx = idx - 1;
+            int m_idx = idx - 4;
             if (m_idx >= 0 && m_idx < g_enh_extras.mission_count) {
                 const EnhExtraMission *m = &g_enh_extras.missions[m_idx];
                 snprintf(label, lsz, "%s", m->title);
@@ -359,6 +428,34 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     switch (msg) {
     case WM_KEYDOWN: {
+        if (s_editing_ip) {
+            if (wp == VK_ESCAPE) {
+                s_editing_ip = 0;
+                ddshim_repaint();
+                return 1;
+            }
+            if (wp == VK_RETURN) {
+                s_editing_ip = 0;
+                if (s_ip_buf[0]) {
+                    host_config_set_connect(s_ip_buf);
+                    g_cfg.net_enabled = 1;
+                    hl_log("enh_overlay: MP quick-connect set to '%s'", s_ip_buf);
+                } else {
+                    g_cfg.net_connect_host[0] = '\0';
+                    g_cfg.net_connect_port = 0;
+                    hl_log("enh_overlay: MP quick-connect cleared (LAN AUTO)");
+                }
+                ddshim_repaint();
+                return 1;
+            }
+            if (wp == VK_BACK) {
+                size_t n = strlen(s_ip_buf);
+                if (n > 0) s_ip_buf[n - 1] = '\0';
+                ddshim_repaint();
+                return 1;
+            }
+            return 1;
+        }
         int cnt = get_tab_count(s_tab);
         if (wp == VK_ESCAPE || wp == VK_F10) {
             enh_overlay_close();
@@ -405,6 +502,18 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYUP:
     case WM_CHAR:
+        if (s_editing_ip) {
+            char ch = (char)wp;
+            if ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                ch == '.' || ch == ':' || ch == '-') {
+                size_t n = strlen(s_ip_buf);
+                if (n + 1 < sizeof(s_ip_buf)) {
+                    s_ip_buf[n] = ch;
+                    s_ip_buf[n + 1] = '\0';
+                    ddshim_repaint();
+                }
+            }
+        }
         return 1;
     case WM_MOUSEMOVE:
     case WM_LBUTTONDOWN:
@@ -559,12 +668,15 @@ void enh_overlay_render(int cw, int ch) {
         float vw = enh_font_measure_w(val, rs);
         float vr = 0.95f, vg = 0.82f, vb = 0.36f;
         if (strcmp(val, "OFF") == 0 || strcmp(val, "LOCKED") == 0 || strcmp(val, "NONE") == 0 ||
-            strcmp(val, "EN ONLY") == 0) {
+            strcmp(val, "EN ONLY") == 0 || strcmp(val, "OFFLINE") == 0) {
             vr = 0.62f; vg = 0.52f; vb = 0.52f;
         } else if (strcmp(val, "ACTIVE") == 0 || strcmp(val, "ON") == 0 ||
                    strcmp(val, "LAUNCH") == 0 || strcmp(val, "PLAYING") == 0 ||
-                   strcmp(val, "JAPANESE") == 0) {
+                   strcmp(val, "JAPANESE") == 0 || strncmp(val, "ON (", 4) == 0 ||
+                   strncmp(val, "HOST ", 5) == 0 || strncmp(val, "CLIENT ", 7) == 0) {
             vr = 0.35f; vg = 0.95f; vb = 0.45f;
+        } else if (strcmp(val, "LINK LOST") == 0) {
+            vr = 1.0f; vg = 0.28f; vb = 0.25f;
         }
         enh_font_draw(cw, ch, L.px + L.pw - 26.0f - vw, ty, rs, vr, vg, vb, 1.0f, 1, val);
     }

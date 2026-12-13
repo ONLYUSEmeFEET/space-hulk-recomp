@@ -11,6 +11,7 @@
 #include "enh/enh_scene.h"
 #include "enh/enh_texcache.h"
 #include "enh/gl_loader.h"
+#include "host/dplay_shim.h"
 #include "host/hostlog.h"
 
 #include <math.h>
@@ -817,13 +818,20 @@ static void gl_pip_update_fbos(float clear_r, float clear_g, float clear_b) {
     g_gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+static void gl_pip_clear_rects(void) {
+    for (int i = 0; i < ENH_PIP_MAX_SLOTS; ++i) {
+        g_enh_pip.slots[i].screen_w = 0.0f;
+        g_enh_pip.slots[i].screen_h = 0.0f;
+    }
+}
+
 static void gl_pip_composite(int cw, int ch) {
-    if (!sh_enh_pip_active() || !s_prog_pip || !s_pip_fbo[0]) return;
-    if (g_enh_pip.slot_count <= 0) return;
+    if (!sh_enh_pip_active() || !s_prog_pip || !s_pip_fbo[0]) { gl_pip_clear_rects(); return; }
+    if (g_enh_pip.slot_count <= 0) { gl_pip_clear_rects(); return; }
     /* Keep visible in 1st-person & Close Assault; auto-hide on Tactical Map, Pause, Death, Fade. */
-    if (g_enh_scene.death_static_active || g_enh_scene.fade_out_active) return;
-    if (g_enh_scene.dim_factor < 0.95f) return;
-    if (*(volatile uint32_t *)(uintptr_t)0x004A4F34u != 0u) return;
+    if (g_enh_scene.death_static_active || g_enh_scene.fade_out_active) { gl_pip_clear_rects(); return; }
+    if (g_enh_scene.dim_factor < 0.95f) { gl_pip_clear_rects(); return; }
+    if (*(volatile uint32_t *)(uintptr_t)0x004A4F34u != 0u) { gl_pip_clear_rects(); return; }
 
     float size_frac = 0.180f;
     if (g_enh.pip_size == ENH_PIP_SMALL)      size_frac = 0.145f;
@@ -858,8 +866,8 @@ static void gl_pip_composite(int cw, int ch) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     for (int i = 0; i < count; ++i) {
-        const EnhPipSlot *slot = &g_enh_pip.slots[i];
-        if (!slot->active) continue;
+        EnhPipSlot *slot = &g_enh_pip.slots[i];
+        if (!slot->active) { slot->screen_w = 0.0f; slot->screen_h = 0.0f; continue; }
 
         float x0 = 0.0f, y0 = 0.0f;
         if (g_enh.pip_layout == ENH_PIP_TOP) {
@@ -884,6 +892,11 @@ static void gl_pip_composite(int cw, int ch) {
             x0 = grid_x0 + (float)col * (box_w + pad);
             y0 = pad + (float)row * (box_h + pad);
         }
+
+        slot->screen_x = x0;
+        slot->screen_y = y0;
+        slot->screen_w = box_w;
+        slot->screen_h = box_h;
 
         float br = 0.36f, bg = 0.40f, bb = 0.44f, ba = 0.92f;
         int alert = slot->alive && (slot->in_ca || now < slot->dmg_alert_until);
@@ -923,6 +936,60 @@ static void gl_pip_composite(int cw, int ch) {
             enh_font_draw(cw, ch, x0 + 6.0f, y0 + 5.0f, font_scale, nr, ng, nb, 0.95f, 1, slot->name);
         }
     }
+    glDisable(GL_BLEND);
+}
+
+static void gl_mp_hud_pill(int cw, int ch) {
+    if (!sh_enh_enabled() || cw <= 0 || ch <= 0) return;
+    ShdpNetSnapshot ns;
+    dplay_get_net_snapshot(&ns);
+    if (!ns.active) return;
+
+    char txt[80];
+    float tr = 0.35f, tg = 0.95f, tb = 0.45f; /* green = low ping / sync OK */
+    if (ns.session_lost) {
+        snprintf(txt, sizeof(txt), "MP: LINK LOST");
+        tr = 1.0f; tg = 0.25f; tb = 0.22f;
+    } else if (ns.is_host) {
+        uint32_t max_rtt = 0;
+        int remote = 0;
+        for (int i = 0; i < ns.peer_count; ++i) {
+            if (!ns.peers[i].is_local) {
+                ++remote;
+                if (ns.peers[i].rtt_ms > max_rtt) max_rtt = ns.peers[i].rtt_ms;
+            }
+        }
+        if (remote > 0 && max_rtt > 0) {
+            snprintf(txt, sizeof(txt), "MP HOST | %dP | %u MS", ns.peer_count, (unsigned)max_rtt);
+            if (max_rtt > 120u)      { tr = 1.0f; tg = 0.30f; tb = 0.25f; }
+            else if (max_rtt > 60u)  { tr = 0.98f; tg = 0.78f; tb = 0.24f; }
+        } else {
+            snprintf(txt, sizeof(txt), "MP HOST | %dP | SYNC OK", ns.peer_count > 0 ? ns.peer_count : 1);
+        }
+    } else {
+        if (ns.host_rtt_ms > 0) {
+            snprintf(txt, sizeof(txt), "MP CLIENT | %u MS", (unsigned)ns.host_rtt_ms);
+            if (ns.host_rtt_ms > 120u)     { tr = 1.0f; tg = 0.30f; tb = 0.25f; }
+            else if (ns.host_rtt_ms > 60u) { tr = 0.98f; tg = 0.78f; tb = 0.24f; }
+        } else {
+            snprintf(txt, sizeof(txt), "MP CLIENT | SYNC OK");
+        }
+    }
+
+    float fscale = (ch >= 720) ? 1.5f : 1.0f;
+    float tw = enh_font_measure_w(txt, fscale);
+    float px = ((float)cw - tw) * 0.5f;
+    /* Place at top-center unless Top-Row PIPs are active, in which case sit neatly below them. */
+    float py = 10.0f;
+    if (sh_enh_pip_active() && g_enh_pip.slot_count > 0 && g_enh.pip_layout == ENH_PIP_TOP) {
+        py = g_enh_pip.slots[0].screen_y + g_enh_pip.slots[0].screen_h + 8.0f;
+    }
+
+    glViewport(0, 0, cw, ch);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    enh_font_draw(cw, ch, px, py, fscale, tr, tg, tb, 0.95f, 1, txt);
     glDisable(GL_BLEND);
 }
 
@@ -1304,6 +1371,9 @@ int gl_world_render_frame(int cw, int ch,
 
     /* Composite squadmate PIP helmet-cam feeds on top of gameplay HUD. */
     gl_pip_composite(cw, ch);
+
+    /* Live MP Ping / Sync Status HUD pill (active only during UDP multiplayer). */
+    gl_mp_hud_pill(cw, ch);
 
     return 1;
 }
