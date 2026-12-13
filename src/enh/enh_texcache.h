@@ -21,6 +21,9 @@ void enh_texcache_shutdown(void);
  * Handles 8bpp and packed 1..7bpp formats cleanly. Returns GL texture handle (0 on error). */
 GLuint enh_texcache_get(const uint8_t *pdat, int w, int h, int pitch, int bpp);
 
+/* Same as enh_texcache_get, with optional force_upload=1 for dynamic per-frame buffers (TGV). */
+GLuint enh_texcache_get_ex(const uint8_t *pdat, int w, int h, int pitch, int bpp, int force_upload);
+
 /* Begin a new frame's PLUT atlas (resets row count to 0). */
 void enh_plut_begin_frame(void);
 

@@ -1,5 +1,5 @@
 /*
- * enh_scene.c - 3D scene quad capture queue and HUD alpha layer.
+ * enh_scene.c - 3D scene quad capture queue, 16:9 overlay queue, and HUD alpha layer.
  */
 #include "enh/enh_scene.h"
 
@@ -26,10 +26,17 @@ void enh_cel_get_dims(const uint32_t *cel, int *w, int *h, int *pitch, int *bpp)
 
 void enh_scene_begin_3d(void) {
     g_enh_scene.count = 0;
+    g_enh_scene.overlay_count = 0;
     g_enh_scene.in_3d_capture = 1;
     g_enh_scene.has_3d_frame = 0;
     g_enh_scene.in_sprite_parts = 0;
     g_enh_scene.dim_factor = 1.0f;
+    g_enh_scene.hud_dim = 1.0f;
+    g_enh_scene.fade_out_active = 0;
+    g_enh_scene.shake_x = 0.0f;
+    g_enh_scene.shake_y = 0.0f;
+    g_enh_scene.death_static_active = 0;
+    g_enh_scene.death_static_need_snap = 0;
 }
 
 void enh_scene_end_3d(void) {
@@ -40,10 +47,18 @@ void enh_scene_end_3d(void) {
 
 void enh_scene_clear_3d(void) {
     g_enh_scene.count = 0;
+    g_enh_scene.overlay_count = 0;
     g_enh_scene.has_3d_frame = 0;
     g_enh_scene.in_3d_capture = 0;
     g_enh_scene.hud_capture_active = 0;
     g_enh_scene.in_sprite_parts = 0;
+    g_enh_scene.dim_factor = 1.0f;
+    g_enh_scene.hud_dim = 1.0f;
+    g_enh_scene.fade_out_active = 0;
+    g_enh_scene.shake_x = 0.0f;
+    g_enh_scene.shake_y = 0.0f;
+    g_enh_scene.death_static_active = 0;
+    g_enh_scene.death_static_need_snap = 0;
 }
 
 void enh_scene_begin_hud(void) {
@@ -84,7 +99,6 @@ void enh_scene_push_quad_f(const float pos[4][3], const float uv[4][2],
     q->pitch = pitch;
     q->bpp = bpp;
     q->plut = (const uint8_t *)(uintptr_t)cel[8];
-    /* Base shade-0 PLUT lives at G_PTR(0x0049BCA4u) when cel[8] came from ApplyDistanceLight */
     uintptr_t lut_base = (uintptr_t)(*(volatile uint32_t *)(uintptr_t)0x0049BCA4u);
     uintptr_t plut_va = (uintptr_t)q->plut;
     if (lut_base && plut_va >= lut_base && plut_va < lut_base + 0x2000u) {
@@ -104,7 +118,6 @@ void enh_scene_push_quad_fp(const int32_t p0[3], const int32_t p1[3],
                             const int32_t p2[3], const int32_t p3[3],
                             const uint32_t *cel, int flip_x,
                             EnhQuadKind kind, int32_t dist_fp, float light_boost) {
-    /* Reject quads completely behind camera near plane */
     if (p0[2] <= 0 && p1[2] <= 0 && p2[2] <= 0 && p3[2] <= 0) return;
 
     float pos[4][3] = {
@@ -122,6 +135,34 @@ void enh_scene_push_quad_fp(const int32_t p0[3], const int32_t p1[3],
         { u0, 1.0f },
     };
     enh_scene_push_quad_f(pos, uv, cel, kind, dist_fp, light_boost);
+}
+
+void enh_scene_push_overlay(const uint32_t *cel, float x0, float y0, float x1, float y1,
+                            int flip_x, EnhOverlayAnchor anchor, int force_refresh) {
+    if (!cel || g_enh_scene.overlay_count >= ENH_MAX_OVERLAYS) return;
+    const uint8_t *pdat = (const uint8_t *)(uintptr_t)cel[9];
+    if (!pdat) return;
+
+    int w = 0, h = 0, pitch = 0, bpp = 8;
+    enh_cel_get_dims(cel, &w, &h, &pitch, &bpp);
+    if (w <= 0 || h <= 0) return;
+
+    EnhOverlayQuad *ov = &g_enh_scene.overlays[g_enh_scene.overlay_count++];
+    ov->x0 = x0;
+    ov->y0 = y0;
+    ov->x1 = x1;
+    ov->y1 = y1;
+    ov->pdat = pdat;
+    ov->w = w;
+    ov->h = h;
+    ov->pitch = pitch;
+    ov->bpp = bpp;
+    ov->plut = (const uint8_t *)(uintptr_t)cel[8];
+    ov->blend_mode = (uint8_t)(cel[0x0D] & 0x38u);
+    ov->thresh = (uint8_t)cel[0x13];
+    ov->flip_x = flip_x ? 1u : 0u;
+    ov->anchor = (uint8_t)anchor;
+    ov->force_refresh = force_refresh ? 1u : 0u;
 }
 
 void enh_scene_shutdown(void) {

@@ -1,9 +1,7 @@
 /*
- * enh_scene.h - Captured 3D world geometry & HUD alpha layer for OpenGL 3.3 rendering.
- *
- * Captures unclipped 3D camera-space quads and sprites directly from Renderer_RasterizeBuckets
- * and Construct_Object so OpenGL renders true Hor+ widescreen HD 3D with perspective-correct
- * texturing and zero 1996 320x240 clipping artifacts.
+ * enh_scene.h - Captured 3D world geometry, 16:9 screen-space overlays (Close Assault,
+ *               first-person weapons, self-destruct blast), camera shake, death static,
+ *               and HUD alpha layer for OpenGL 3.3 rendering.
  */
 #ifndef SH_ENH_SCENE_H
 #define SH_ENH_SCENE_H
@@ -13,8 +11,15 @@
 typedef enum EnhQuadKind {
     ENH_QUAD_WORLD_OPAQUE = 0,  /* walls, floors, ceilings, closed doors (writes depth) */
     ENH_QUAD_WORLD_OVERLAY,     /* coplanar wall/floor overlays & wall flames (polygon offset) */
-    ENH_QUAD_SPRITE             /* sprites, flames, multi-part Terminators/Genestealers (depth test, no depth write) */
+    ENH_QUAD_SPRITE             /* sprites, flames, multi-part Terminators/Genestealers */
 } EnhQuadKind;
+
+typedef enum EnhOverlayAnchor {
+    ENH_OV_FULL_STRETCH = 0,    /* maps [0..320]x[0..240] directly to full viewport (explosions) */
+    ENH_OV_FULL_COVER,          /* full-width widescreen cover anchored bottom-center (Close Assault) */
+    ENH_OV_LEFT_WEAPON,         /* left-hand FP weapon anchored to left widescreen edge */
+    ENH_OV_RIGHT_WEAPON         /* right-hand FP weapon mirrored & anchored to right widescreen edge */
+} EnhOverlayAnchor;
 
 typedef struct EnhQuad {
     float          pos[4][3];   /* 4 corners in 3D camera space (x=right, y=up, z=forward) */
@@ -30,45 +35,85 @@ typedef struct EnhQuad {
     uint8_t        thresh;      /* cel[0x13] threshold for 0x18 flame mode */
     uint8_t        kind;        /* EnhQuadKind */
     uint8_t        pad;
-    float          dist;        /* average camera-space Z (in 16.16 >> 16 units) for smooth lighting */
-    float          light_boost; /* flame/muzzle brightness reduction in shade units (0..15) */
+    float          dist;        /* average camera-space Z for smooth lighting */
+    float          light_boost; /* flame/muzzle brightness reduction in shade units */
 } EnhQuad;
 
-typedef struct EnhScene {
-    EnhQuad *quads;
-    int      count;
-    int      cap;
+#define ENH_MAX_OVERLAYS 32
 
-    int      has_3d_frame;       /* 1 if current gameplay frame populated 3D scene */
-    int      in_3d_capture;      /* 1 while inside Draw_Hulk capture */
-    int      hud_capture_active; /* 1 while gameplay HUD draws onto transparent backbuffer */
-    uint8_t  clear_color_idx;    /* background clear palette index */
-    float    dim_factor;         /* 1.0 in active play; shade/7.0 when tactical/pause dims world */
-    int      is_tactical_or_ca;  /* 1 when Tactical Map, Pause, or Close Assault needs 4:3 HUD */
+typedef struct EnhOverlayQuad {
+    float            x0, y0, x1, y1; /* virtual 320x240 rect (or left-hand unflipped for RIGHT_WEAPON) */
+    const uint8_t   *pdat;
+    int              w, h, pitch, bpp;
+    const uint8_t   *plut;
+    uint8_t          blend_mode;
+    uint8_t          thresh;
+    uint8_t          flip_x;
+    uint8_t          anchor;         /* EnhOverlayAnchor */
+    uint8_t          force_refresh;  /* 1 for TGV-decoded dynamic buffers (Close Assault) */
+} EnhOverlayQuad;
+
+#define ENH_MAX_DEATH_BANDS 8
+
+typedef struct EnhDeathBand {
+    int32_t y_start;
+    int32_t y_end;
+    int32_t center_y;
+    int32_t step;
+} EnhDeathBand;
+
+typedef struct EnhScene {
+    EnhQuad       *quads;
+    int            count;
+    int            cap;
+
+    EnhOverlayQuad overlays[ENH_MAX_OVERLAYS];
+    int            overlay_count;
+
+    int            has_3d_frame;       /* 1 if current gameplay frame populated 3D scene */
+    int            in_3d_capture;      /* 1 while inside Draw_Hulk capture */
+    int            hud_capture_active; /* 1 while gameplay HUD draws onto transparent backbuffer */
+    uint8_t        clear_color_idx;    /* background clear palette index */
+    float          dim_factor;         /* 1.0 in active play; shade/7.0 when tactical/pause dims world */
+    float          hud_dim;            /* 1.0 normally; 0..1 during full-screen mission fade-out */
+    int            is_tactical_or_ca;  /* 1 when Tactical Map / Pause requires centered 4:3 HUD */
+    int            fade_out_active;    /* 1 during Mission_UpdateFadeOut (reuses last clean HUD tex) */
+
+    /* Native 16:9 camera screen shake (in NDC units, reset every frame) */
+    float          shake_x;
+    float          shake_y;
+
+    /* Native 16:9 Terminator death visor-static state */
+    int            death_static_active;
+    int            death_static_need_snap;
+    int            death_band_count;
+    int            death_band_height;
+    uint32_t       death_static_tick;
+    EnhDeathBand   death_bands[ENH_MAX_DEATH_BANDS];
 
     /* Active sprite anchor for Construct_Object multi-part character capture */
-    int      in_sprite_parts;
-    float    sprite_cam_x;       /* 3D camera-space X of character base */
-    float    sprite_cam_y0;      /* 3D camera-space bottom Y */
-    float    sprite_cam_y1;      /* 3D camera-space top Y */
-    float    sprite_cam_z;       /* 3D camera-space Z (> 0) */
-    float    sprite_scr_x;       /* 320x240 projected X center */
-    float    sprite_scr_y;       /* 320x240 projected Y bottom */
-    int32_t  sprite_dist;        /* 16.16 distance for lighting */
+    int            in_sprite_parts;
+    float          sprite_cam_x;
+    float          sprite_cam_y0;
+    float          sprite_cam_y1;
+    float          sprite_cam_z;
+    float          sprite_scr_x;
+    float          sprite_scr_y;
+    int32_t        sprite_dist;
 
     /* 320x240 HUD coverage alpha map (0=transparent, 1..254=translucent, 255=opaque) */
-    uint8_t  hud_alpha[320 * 240];
+    uint8_t        hud_alpha[320 * 240];
 } EnhScene;
 
 extern EnhScene g_enh_scene;
 
-/* Reset captured 3D quads at the start of Draw_Hulk. */
+/* Reset captured 3D quads & per-frame overlays at the start of Draw_Hulk. */
 void enh_scene_begin_3d(void);
 
 /* End Draw_Hulk capture (marks has_3d_frame = 1). */
 void enh_scene_end_3d(void);
 
-/* Mark current frame as pure 2D (menus, FMVs, briefings, death static). */
+/* Mark current frame as pure 2D (menus, FMVs, briefings, debrief). */
 void enh_scene_clear_3d(void);
 
 /* Begin HUD alpha tracking on the 320x240 backbuffer (clears hud_alpha to 0). */
@@ -84,6 +129,10 @@ void enh_scene_push_quad_fp(const int32_t p0[3], const int32_t p1[3],
 void enh_scene_push_quad_f(const float pos[4][3], const float uv[4][2],
                            const uint32_t *cel, EnhQuadKind kind,
                            int32_t dist_fp, float light_boost);
+
+/* Push a native 16:9 screen-space cel overlay (Close Assault, FP weapons, blast). */
+void enh_scene_push_overlay(const uint32_t *cel, float x0, float y0, float x1, float y1,
+                            int flip_x, EnhOverlayAnchor anchor, int force_refresh);
 
 /* Free dynamic quad buffer. */
 void enh_scene_shutdown(void);

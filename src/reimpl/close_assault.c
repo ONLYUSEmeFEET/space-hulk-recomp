@@ -4,6 +4,10 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#include "enh/enh_scene.h"
+#endif
 
 #include <stdint.h>
 #include <stddef.h>
@@ -176,10 +180,28 @@ static uint32_t __cdecl reimpl_CloseAssault_RenderAnimFrame(uint32_t flags, int8
         } else {
             cel[0] = 0x1400000u; cel[2] = 0u;         cel[4] = 0u;         cel[6] = 0x1400000u;
         }
+#ifdef SH_ENHANCED
+        if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame) {
+            enh_scene_push_overlay(cel, 0.0f, 0.0f, 320.0f, 240.0f,
+                                   ((flags & 2u) != 0) ? 1 : 0, ENH_OV_FULL_COVER, 1);
+        } else {
+            CALL_DRAW_CEL(cel, 1, 0);
+        }
+#else
         CALL_DRAW_CEL(cel, 1, 0);
+#endif
         return 1;
     }
+#ifdef SH_ENHANCED
+    if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame) {
+        enh_scene_push_overlay(cel, 0.0f, 0.0f, 320.0f, 240.0f,
+                               (cel[0] != 0u) ? 1 : 0, ENH_OV_FULL_COVER, 1);
+    } else {
+        CALL_DRAW_CEL(cel, 1, 0);
+    }
+#else
     CALL_DRAW_CEL(cel, 1, 0);
+#endif
     return 0;
 }
 AB_WRAP_R2(0x0041EB80u, CloseAssault_RenderAnimFrame, uint32_t, uint32_t, int8_t)
@@ -428,7 +450,19 @@ static void __cdecl reimpl_Draw_FirstPerson_CloseCombat_Weapons(void) {
                 CALL_SFX_VOL(G_I32(0x0049D4D0u), 0x10000);
             }
             CALL_CEL_NOP2();
+#ifdef SH_ENHANCED
+            if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame) {
+                const uint32_t *uc = (const uint32_t *)cel;
+                float x0 = (float)anim_l[0];
+                float y0 = (float)anim_l[1];
+                enh_scene_push_overlay(uc, x0, y0, x0 + (float)uc[0x0E], y0 + (float)uc[0x11],
+                                       0, ENH_OV_LEFT_WEAPON, 0);
+            } else {
+                CALL_DRAW_CEL(cel, 1, 0);
+            }
+#else
             CALL_DRAW_CEL(cel, 1, 0);
+#endif
             if (adv != 0) {
                 anim_l = reimpl_CloseAssault_AdvanceWeaponAnim(anim_l);
                 G_SET_PTR(0x00472934u, anim_l);
@@ -452,7 +486,19 @@ static void __cdecl reimpl_Draw_FirstPerson_CloseCombat_Weapons(void) {
                 CALL_SFX_VOL(G_I32(0x0049D47Cu), 0x10000);
             }
             CALL_CEL_NOP2();
+#ifdef SH_ENHANCED
+            if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame) {
+                const uint32_t *uc = (const uint32_t *)cel;
+                float x0 = (float)anim_r[0];
+                float y0 = (float)anim_r[1];
+                enh_scene_push_overlay(uc, x0, y0, x0 + (float)uc[0x0E], y0 + (float)uc[0x11],
+                                       1, ENH_OV_RIGHT_WEAPON, 0);
+            } else {
+                CALL_DRAW_CEL(cel, 1, 0);
+            }
+#else
             CALL_DRAW_CEL(cel, 1, 0);
+#endif
             if (adv != 0) {
                 anim_r = reimpl_CloseAssault_AdvanceWeaponAnim(anim_r);
                 G_SET_PTR(0x00472938u, anim_r);

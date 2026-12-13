@@ -1,5 +1,7 @@
 /*
- * gl_world.c - Native-resolution Hor+ Widescreen OpenGL 3.3 3D renderer & HUD compositor.
+ * gl_world.c - Native-resolution Hor+ Widescreen OpenGL 3.3 3D renderer,
+ *              16:9 Close Assault / FP-weapon / blast overlays, full-16:9 death static,
+ *              and aspect-correct HUD compositor.
  */
 #include "enh/gl_world.h"
 #include "enh/enh_config.h"
@@ -9,6 +11,7 @@
 #include "host/hostlog.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,6 +25,10 @@ static GLuint s_prog_3d;
 static GLuint s_vao_3d;
 static GLuint s_vbo_3d;
 
+static GLuint s_prog_ov;
+static GLuint s_vao_ov;
+static GLuint s_vbo_ov;
+
 static GLuint s_prog_hud;
 static GLuint s_vao_hud;
 static GLuint s_vbo_hud;
@@ -31,9 +38,16 @@ static GLuint s_tex_pal;
 static int    s_hud_w;
 static int    s_hud_h;
 
+static GLuint s_prog_death;
+static GLuint s_vao_death;
+static GLuint s_tex_death_snap;
+static int    s_death_snap_w;
+static int    s_death_snap_h;
+
 /* 3D shader uniforms */
 static GLint s_u3d_proj;
 static GLint s_u3d_zrange;
+static GLint s_u3d_shake;
 static GLint s_u3d_tex;
 static GLint s_u3d_pluts;
 static GLint s_u3d_pal;
@@ -48,12 +62,33 @@ static GLint s_u3d_dist;
 static GLint s_u3d_light_boost;
 static GLint s_u3d_dim;
 
+/* Overlay shader uniforms */
+static GLint s_uov_tex;
+static GLint s_uov_pluts;
+static GLint s_uov_pal;
+static GLint s_uov_tex_size;
+static GLint s_uov_plut_row;
+static GLint s_uov_blend_mode;
+static GLint s_uov_thresh;
+static GLint s_uov_filter;
+static GLint s_uov_dim;
+
 /* HUD shader uniforms */
 static GLint s_uhud_idx;
 static GLint s_uhud_alpha;
 static GLint s_uhud_pal;
 static GLint s_uhud_crt;
 static GLint s_uhud_src_size;
+static GLint s_uhud_dim;
+
+/* Death static shader uniforms */
+static GLint s_ud_snap;
+static GLint s_ud_band_count;
+static GLint s_ud_band_h;
+static GLint s_ud_tick;
+static GLint s_ud_shake;
+static GLint s_ud_static_col;
+static GLint s_ud_bands[ENH_MAX_DEATH_BANDS];
 
 static const char *k_world_vs =
     "#version 330 core\n"
@@ -63,11 +98,12 @@ static const char *k_world_vs =
     "out float v_z;\n"
     "uniform vec2 u_proj;\n"
     "uniform vec2 u_zrange;\n"
+    "uniform vec2 u_shake;\n"
     "void main() {\n"
     "    v_uv = a_uv;\n"
     "    v_z = a_pos.z;\n"
-    "    gl_Position = vec4(a_pos.x * u_proj.x,\n"
-    "                       a_pos.y * u_proj.y,\n"
+    "    gl_Position = vec4(a_pos.x * u_proj.x + u_shake.x * a_pos.z,\n"
+    "                       a_pos.y * u_proj.y + u_shake.y * a_pos.z,\n"
     "                       a_pos.z * u_zrange.x + u_zrange.y,\n"
     "                       a_pos.z);\n"
     "}\n";
@@ -107,6 +143,7 @@ static const char *k_world_fs =
     "        a = 0.55;\n"
     "    }\n"
     "    int pal_idx = int(texelFetch(u_pluts, ivec2(px, row), 0).r * 255.0 + 0.5);\n"
+    "    if (u_blend_mode != 0 && pal_idx == 0) return vec4(0.0);\n"
     "    vec3 rgb = texelFetch(u_pal, ivec2(pal_idx, 0), 0).rgb;\n"
     "    return vec4(rgb, a);\n"
     "}\n"
@@ -126,7 +163,6 @@ static const char *k_world_fs =
     "        vec4 c10 = eval_texel(t0 + ivec2(1, 0), row);\n"
     "        vec4 c01 = eval_texel(t0 + ivec2(0, 1), row);\n"
     "        vec4 c11 = eval_texel(t0 + ivec2(1, 1), row);\n"
-    "        /* Premultiplied alpha bilinear prevents dark fringes around cutouts */\n"
     "        vec4 p00 = vec4(c00.rgb * c00.a, c00.a);\n"
     "        vec4 p10 = vec4(c10.rgb * c10.a, c10.a);\n"
     "        vec4 p01 = vec4(c01.rgb * c01.a, c01.a);\n"
@@ -142,6 +178,77 @@ static const char *k_world_fs =
     "        float lvl = clamp(d / 64.0 - u_light_boost, 0.0, 31.0);\n"
     "        float shade = clamp(1.0 - (lvl / 32.5), 0.05, 1.0);\n"
     "        c.rgb *= shade;\n"
+    "    }\n"
+    "    c.rgb *= u_dim;\n"
+    "    frag_color = c;\n"
+    "}\n";
+
+static const char *k_ov_vs =
+    "#version 330 core\n"
+    "layout(location = 0) in vec2 a_pos;\n"
+    "layout(location = 1) in vec2 a_uv;\n"
+    "out vec2 v_uv;\n"
+    "void main() {\n"
+    "    v_uv = a_uv;\n"
+    "    gl_Position = vec4(a_pos, 0.0, 1.0);\n"
+    "}\n";
+
+static const char *k_ov_fs =
+    "#version 330 core\n"
+    "in vec2 v_uv;\n"
+    "out vec4 frag_color;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform sampler2D u_pluts;\n"
+    "uniform sampler2D u_pal;\n"
+    "uniform vec2  u_tex_size;\n"
+    "uniform int   u_plut_row;\n"
+    "uniform int   u_blend_mode;\n"
+    "uniform int   u_thresh;\n"
+    "uniform int   u_filter;\n"
+    "uniform float u_dim;\n"
+    "\n"
+    "vec4 eval_ov(ivec2 tc) {\n"
+    "    tc = clamp(tc, ivec2(0), ivec2(u_tex_size) - ivec2(1));\n"
+    "    int px = int(texelFetch(u_tex, tc, 0).r * 255.0 + 0.5);\n"
+    "    float a = 1.0;\n"
+    "    if (u_blend_mode == 8) {\n"
+    "        if (px == 0) return vec4(0.0);\n"
+    "    } else if (u_blend_mode == 16) {\n"
+    "        if (px != 0) return vec4(0.0);\n"
+    "    } else if (u_blend_mode == 24) {\n"
+    "        if (px == 0) return vec4(0.0);\n"
+    "        a = (px > u_thresh) ? 1.0 : 0.62;\n"
+    "    } else if (u_blend_mode == 32) {\n"
+    "        if (px == 0) return vec4(0.0);\n"
+    "        a = 0.60;\n"
+    "    }\n"
+    "    int pal_idx = int(texelFetch(u_pluts, ivec2(px, u_plut_row), 0).r * 255.0 + 0.5);\n"
+    "    if (u_blend_mode != 0 && pal_idx == 0) return vec4(0.0);\n"
+    "    vec3 rgb = texelFetch(u_pal, ivec2(pal_idx, 0), 0).rgb;\n"
+    "    return vec4(rgb, a);\n"
+    "}\n"
+    "\n"
+    "void main() {\n"
+    "    vec4 c;\n"
+    "    if (u_filter == 0) {\n"
+    "        ivec2 tc = ivec2(floor(clamp(v_uv, 0.0, 0.99999) * u_tex_size));\n"
+    "        c = eval_ov(tc);\n"
+    "        if (c.a <= 0.001) discard;\n"
+    "    } else {\n"
+    "        vec2 p = clamp(v_uv, 0.0, 1.0) * u_tex_size - vec2(0.5);\n"
+    "        vec2 f = fract(p);\n"
+    "        ivec2 t0 = ivec2(floor(p));\n"
+    "        vec4 c00 = eval_ov(t0 + ivec2(0, 0));\n"
+    "        vec4 c10 = eval_ov(t0 + ivec2(1, 0));\n"
+    "        vec4 c01 = eval_ov(t0 + ivec2(0, 1));\n"
+    "        vec4 c11 = eval_ov(t0 + ivec2(1, 1));\n"
+    "        vec4 p00 = vec4(c00.rgb * c00.a, c00.a);\n"
+    "        vec4 p10 = vec4(c10.rgb * c10.a, c10.a);\n"
+    "        vec4 p01 = vec4(c01.rgb * c01.a, c01.a);\n"
+    "        vec4 p11 = vec4(c11.rgb * c11.a, c11.a);\n"
+    "        vec4 pm = mix(mix(p00, p10, f.x), mix(p01, p11, f.x), f.y);\n"
+    "        if (pm.a < 0.25) discard;\n"
+    "        c = vec4(pm.rgb / max(pm.a, 0.001), (u_blend_mode == 8 || u_blend_mode == 16) ? 1.0 : pm.a);\n"
     "    }\n"
     "    c.rgb *= u_dim;\n"
     "    frag_color = c;\n"
@@ -166,6 +273,7 @@ static const char *k_hud_fs =
     "uniform sampler2D u_pal;\n"
     "uniform int  u_crt;\n"
     "uniform vec2 u_src_size;\n"
+    "uniform float u_dim;\n"
     "void main() {\n"
     "    ivec2 tc = clamp(ivec2(floor(v_uv * u_src_size)), ivec2(0), ivec2(u_src_size) - ivec2(1));\n"
     "    int idx = int(texelFetch(u_hud_idx, tc, 0).r * 255.0 + 0.5);\n"
@@ -179,7 +287,73 @@ static const char *k_hud_fs =
     "        float s = sin(v_uv.y * u_src_size.y * 3.14159265);\n"
     "        rgb *= (0.88 + 0.12 * (s * s));\n"
     "    }\n"
+    "    rgb *= u_dim;\n"
     "    frag_color = vec4(rgb, a);\n"
+    "}\n";
+
+/* Full-16:9 Terminator death visor-static shader driven by the retail band table 0x004A2760 */
+static const char *k_death_vs =
+    "#version 330 core\n"
+    "out vec2 v_uv;\n"
+    "void main() {\n"
+    "    vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0,\n"
+    "                    (gl_VertexID == 2) ? 3.0 : -1.0);\n"
+    "    v_uv = vec2((pos.x + 1.0) * 0.5, (1.0 - pos.y) * 0.5);\n"
+    "    gl_Position = vec4(pos, 0.0, 1.0);\n"
+    "}\n";
+
+static const char *k_death_fs =
+    "#version 330 core\n"
+    "in vec2 v_uv;\n"
+    "out vec4 frag_color;\n"
+    "uniform sampler2D u_snap;\n"
+    "uniform int   u_band_count;\n"
+    "uniform float u_band_h;\n"
+    "uniform float u_tick;\n"
+    "uniform vec2  u_shake;\n"
+    "uniform vec4  u_static_col;\n"
+    "uniform vec4  u_bands[8];\n" /* (y_start, y_end, center_y, step) in [0..240] units */
+    "\n"
+    "float hash12(vec2 p) {\n"
+    "    vec3 p3 = fract(vec3(p.xyx) * 0.1031);\n"
+    "    p3 += dot(p3, p3.yzx + 33.33);\n"
+    "    return fract((p3.x + p3.y) * p3.z);\n"
+    "}\n"
+    "\n"
+    "void main() {\n"
+    "    float py = v_uv.y * 240.0;\n"
+    "    float row_id = floor(py);\n"
+    "    float seg_id = floor(v_uv.x * 24.0);\n"
+    "    float noise = hash12(vec2(seg_id + u_tick * 13.7, row_id + u_tick * 7.3));\n"
+    "    float fine  = hash12(vec2(floor(v_uv.x * 320.0), row_id + u_tick * 19.1));\n"
+    "\n"
+    "    for (int i = 0; i < 8; ++i) {\n"
+    "        if (i >= u_band_count) break;\n"
+    "        vec4 b = u_bands[i];\n"
+    "        float st = b.w;\n"
+    "        if (st <= 0.5 || st >= u_band_h) continue;\n"
+    "        float half_h = max((u_band_h / st) * 0.5, 1.0);\n"
+    "        float dy0 = b.z - half_h;\n"
+    "        float dy1 = b.z + half_h;\n"
+    "        if (py >= dy0 && py <= dy1) {\n"
+    "            float t = clamp((py - dy0) / max(dy1 - dy0, 1.0), 0.0, 1.0);\n"
+    "            float sy = mix(b.x, b.y, t);\n"
+    "            float gap_prob = clamp((st * 0.25) / 14.0, 0.0, 0.72);\n"
+    "            if (noise < gap_prob) {\n"
+    "                vec3 sc = u_static_col.rgb * (0.7 + 0.3 * fine);\n"
+    "                frag_color = vec4(sc, 1.0);\n"
+    "                return;\n"
+    "            }\n"
+    "            float jitter_x = (hash12(vec2(row_id, u_tick * 3.1 + float(i))) - 0.5) * 0.03 * (st / max(u_band_h, 1.0));\n"
+    "            vec2 suv = clamp(vec2(v_uv.x + jitter_x + u_shake.x * 0.5, 1.0 - (sy / 240.0) - u_shake.y * 0.5), 0.0, 1.0);\n"
+    "            vec3 col = texture(u_snap, suv).rgb;\n"
+    "            frag_color = vec4(col, 1.0);\n"
+    "            return;\n"
+    "        }\n"
+    "    }\n"
+    "    /* Collapsed visor areas fill with dark signal-lost snow */\n"
+    "    float snow = (fine > 0.88) ? 0.32 : (fine * 0.08);\n"
+    "    frag_color = vec4(vec3(snow), 1.0);\n"
     "}\n";
 
 int gl_world_ensure_init(void) {
@@ -188,15 +362,30 @@ int gl_world_ensure_init(void) {
     s_prog_3d = sh_gl_build_program(k_world_vs, k_world_fs, "world3d");
     if (!s_prog_3d) return 0;
 
+    s_prog_ov = sh_gl_build_program(k_ov_vs, k_ov_fs, "overlay2d");
+    if (!s_prog_ov) {
+        g_gl.DeleteProgram(s_prog_3d); s_prog_3d = 0;
+        return 0;
+    }
+
     s_prog_hud = sh_gl_build_program(k_hud_vs, k_hud_fs, "hud2d");
     if (!s_prog_hud) {
-        g_gl.DeleteProgram(s_prog_3d);
-        s_prog_3d = 0;
+        g_gl.DeleteProgram(s_prog_3d); s_prog_3d = 0;
+        g_gl.DeleteProgram(s_prog_ov); s_prog_ov = 0;
+        return 0;
+    }
+
+    s_prog_death = sh_gl_build_program(k_death_vs, k_death_fs, "deathstatic");
+    if (!s_prog_death) {
+        g_gl.DeleteProgram(s_prog_3d); s_prog_3d = 0;
+        g_gl.DeleteProgram(s_prog_ov); s_prog_ov = 0;
+        g_gl.DeleteProgram(s_prog_hud); s_prog_hud = 0;
         return 0;
     }
 
     s_u3d_proj          = g_gl.GetUniformLocation(s_prog_3d, "u_proj");
     s_u3d_zrange        = g_gl.GetUniformLocation(s_prog_3d, "u_zrange");
+    s_u3d_shake         = g_gl.GetUniformLocation(s_prog_3d, "u_shake");
     s_u3d_tex           = g_gl.GetUniformLocation(s_prog_3d, "u_tex");
     s_u3d_pluts         = g_gl.GetUniformLocation(s_prog_3d, "u_pluts");
     s_u3d_pal           = g_gl.GetUniformLocation(s_prog_3d, "u_pal");
@@ -211,13 +400,36 @@ int gl_world_ensure_init(void) {
     s_u3d_light_boost   = g_gl.GetUniformLocation(s_prog_3d, "u_light_boost");
     s_u3d_dim           = g_gl.GetUniformLocation(s_prog_3d, "u_dim");
 
+    s_uov_tex           = g_gl.GetUniformLocation(s_prog_ov, "u_tex");
+    s_uov_pluts         = g_gl.GetUniformLocation(s_prog_ov, "u_pluts");
+    s_uov_pal           = g_gl.GetUniformLocation(s_prog_ov, "u_pal");
+    s_uov_tex_size      = g_gl.GetUniformLocation(s_prog_ov, "u_tex_size");
+    s_uov_plut_row      = g_gl.GetUniformLocation(s_prog_ov, "u_plut_row");
+    s_uov_blend_mode    = g_gl.GetUniformLocation(s_prog_ov, "u_blend_mode");
+    s_uov_thresh        = g_gl.GetUniformLocation(s_prog_ov, "u_thresh");
+    s_uov_filter        = g_gl.GetUniformLocation(s_prog_ov, "u_filter");
+    s_uov_dim           = g_gl.GetUniformLocation(s_prog_ov, "u_dim");
+
     s_uhud_idx          = g_gl.GetUniformLocation(s_prog_hud, "u_hud_idx");
     s_uhud_alpha        = g_gl.GetUniformLocation(s_prog_hud, "u_hud_alpha");
     s_uhud_pal          = g_gl.GetUniformLocation(s_prog_hud, "u_pal");
     s_uhud_crt          = g_gl.GetUniformLocation(s_prog_hud, "u_crt");
     s_uhud_src_size     = g_gl.GetUniformLocation(s_prog_hud, "u_src_size");
+    s_uhud_dim          = g_gl.GetUniformLocation(s_prog_hud, "u_dim");
 
-    /* 3D quad VAO / VBO (6 vertices per quad) */
+    s_ud_snap           = g_gl.GetUniformLocation(s_prog_death, "u_snap");
+    s_ud_band_count     = g_gl.GetUniformLocation(s_prog_death, "u_band_count");
+    s_ud_band_h         = g_gl.GetUniformLocation(s_prog_death, "u_band_h");
+    s_ud_tick           = g_gl.GetUniformLocation(s_prog_death, "u_tick");
+    s_ud_shake          = g_gl.GetUniformLocation(s_prog_death, "u_shake");
+    s_ud_static_col     = g_gl.GetUniformLocation(s_prog_death, "u_static_col");
+    for (int i = 0; i < ENH_MAX_DEATH_BANDS; ++i) {
+        char uname[32];
+        snprintf(uname, sizeof(uname), "u_bands[%d]", i);
+        s_ud_bands[i] = g_gl.GetUniformLocation(s_prog_death, uname);
+    }
+
+    /* 3D quad VAO / VBO */
     g_gl.GenVertexArrays(1, &s_vao_3d);
     g_gl.GenBuffers(1, &s_vbo_3d);
     g_gl.BindVertexArray(s_vao_3d);
@@ -228,7 +440,18 @@ int gl_world_ensure_init(void) {
     g_gl.EnableVertexAttribArray(1);
     g_gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(WorldVert), (const void *)(3 * sizeof(float)));
 
-    /* HUD quad VAO / VBO (up to 5 strips * 6 verts = 30 verts, 4 floats/vert: x, y, u, v) */
+    /* Overlay quad VAO / VBO (6 verts, 4 floats/vert: x, y, u, v) */
+    g_gl.GenVertexArrays(1, &s_vao_ov);
+    g_gl.GenBuffers(1, &s_vbo_ov);
+    g_gl.BindVertexArray(s_vao_ov);
+    g_gl.BindBuffer(GL_ARRAY_BUFFER, s_vbo_ov);
+    g_gl.BufferData(GL_ARRAY_BUFFER, sizeof(float) * 4 * 6, NULL, GL_STREAM_DRAW);
+    g_gl.EnableVertexAttribArray(0);
+    g_gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void *)0);
+    g_gl.EnableVertexAttribArray(1);
+    g_gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void *)(2 * sizeof(float)));
+
+    /* HUD quad VAO / VBO (up to 5 strips * 6 verts = 30 verts) */
     g_gl.GenVertexArrays(1, &s_vao_hud);
     g_gl.GenBuffers(1, &s_vbo_hud);
     g_gl.BindVertexArray(s_vao_hud);
@@ -238,6 +461,15 @@ int gl_world_ensure_init(void) {
     g_gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void *)0);
     g_gl.EnableVertexAttribArray(1);
     g_gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void *)(2 * sizeof(float)));
+
+    /* Death static VAO + snapshot texture */
+    g_gl.GenVertexArrays(1, &s_vao_death);
+    glGenTextures(1, &s_tex_death_snap);
+    glBindTexture(GL_TEXTURE_2D, s_tex_death_snap);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
     glGenTextures(1, &s_tex_hud_idx);
     glBindTexture(GL_TEXTURE_2D, s_tex_hud_idx);
@@ -263,30 +495,92 @@ int gl_world_ensure_init(void) {
 
     enh_texcache_init();
     s_ready = 1;
-    hl_log("gl_world: OpenGL 3.3 3D renderer & HUD compositor initialized");
+    hl_log("gl_world: OpenGL 3.3 3D renderer, 16:9 overlays, death static & HUD initialized");
     return 1;
 }
 
-static void push_hud_strip(float *out, int *nv,
-                           float x0_px, float y0_px, float x1_px, float y1_px,
-                           int cw, int ch,
-                           float u0, float v0, float u1, float v1) {
-    /* Convert top-left client pixel coords to NDC [-1..+1] */
+static void push_2d_quad(float *out, int *nv,
+                         float x0_px, float y0_px, float x1_px, float y1_px,
+                         int cw, int ch,
+                         float u0, float v0, float u1, float v1) {
     float nx0 = (x0_px / (float)cw) * 2.0f - 1.0f;
     float nx1 = (x1_px / (float)cw) * 2.0f - 1.0f;
     float ny0 = 1.0f - (y0_px / (float)ch) * 2.0f;
     float ny1 = 1.0f - (y1_px / (float)ch) * 2.0f;
 
     float *p = out + (*nv) * 4;
-    /* Tri 1: TL, TR, BR */
     p[0] = nx0; p[1] = ny0; p[2] = u0; p[3] = v0; p += 4;
     p[0] = nx1; p[1] = ny0; p[2] = u1; p[3] = v0; p += 4;
     p[0] = nx1; p[1] = ny1; p[2] = u1; p[3] = v1; p += 4;
-    /* Tri 2: TL, BR, BL */
     p[0] = nx0; p[1] = ny0; p[2] = u0; p[3] = v0; p += 4;
     p[0] = nx1; p[1] = ny1; p[2] = u1; p[3] = v1; p += 4;
     p[0] = nx0; p[1] = ny1; p[2] = u0; p[3] = v1; p += 4;
     *nv += 6;
+}
+
+static void compute_overlay_rect(const EnhOverlayQuad *ov, int vp_w, int vp_h,
+                                 float shake_x, float shake_y,
+                                 float *ox0, float *oy0, float *ox1, float *oy1) {
+    float fvw = (float)vp_w;
+    float fvh = (float)vp_h;
+    float scale_y = fvh / 240.0f;
+    float aspect = (fvh > 0.0f) ? (fvw / fvh) : (4.0f / 3.0f);
+    float aspect_ratio = aspect / (4.0f / 3.0f);
+    if (aspect_ratio < 1.0f) aspect_ratio = 1.0f;
+
+    float sx_px = shake_x * (fvw * 0.5f);
+    float sy_px = -shake_y * (fvh * 0.5f);
+
+    if (ov->anchor == ENH_OV_FULL_COVER) {
+        /* Close Assault Genestealer: fill full widescreen width (zero 4:3 cutoff),
+         * with gentle vertical cover zoom anchored near bottom-center so head stays framed. */
+        float y_zoom = aspect_ratio;
+        if (y_zoom > 1.16f) y_zoom = 1.16f;
+        float h_draw = fvh * y_zoom;
+        float top_bleed = (h_draw - fvh) * 0.25f;
+        *ox0 = (ov->x0 / 320.0f) * fvw + sx_px;
+        *ox1 = (ov->x1 / 320.0f) * fvw + sx_px;
+        *oy0 = (ov->y0 / 240.0f) * h_draw - top_bleed + sy_px;
+        *oy1 = (ov->y1 / 240.0f) * h_draw - top_bleed + sy_px;
+    } else if (ov->anchor == ENH_OV_LEFT_WEAPON) {
+        /* Left-hand weapon: preserve crisp shape (max 1.15x wide), keep arm anchored off left
+         * 16:9 edge whenever x0 <= 0, while weapon tip swings cleanly into 16:9 center. */
+        float w_ratio = (aspect_ratio > 1.15f) ? 1.15f : aspect_ratio;
+        float w_draw = (ov->x1 - ov->x0) * scale_y * w_ratio;
+        float tip_x  = (ov->x1 / 320.0f) * fvw;
+        float left_x = tip_x - w_draw;
+        if (ov->x0 <= 0.0f && left_x > 0.0f) {
+            *ox0 = sx_px;
+            *ox1 = tip_x + sx_px;
+        } else {
+            *ox0 = left_x + sx_px;
+            *ox1 = left_x + w_draw + sx_px;
+        }
+        *oy0 = ov->y0 * scale_y + sy_px;
+        *oy1 = ov->y1 * scale_y + sy_px;
+    } else if (ov->anchor == ENH_OV_RIGHT_WEAPON) {
+        /* Right-hand weapon (mirrored across 320): tip reaches mirrored 16:9 center while
+         * butt stays anchored cleanly off the right 16:9 edge whenever x0 <= 0. */
+        float w_ratio = (aspect_ratio > 1.15f) ? 1.15f : aspect_ratio;
+        float w_draw  = (ov->x1 - ov->x0) * scale_y * w_ratio;
+        float tip_x   = ((320.0f - ov->x1) / 320.0f) * fvw;
+        float right_x = tip_x + w_draw;
+        if (ov->x0 <= 0.0f && right_x < fvw) {
+            *ox0 = tip_x + sx_px;
+            *ox1 = fvw + sx_px;
+        } else {
+            *ox0 = right_x - w_draw + sx_px;
+            *ox1 = right_x + sx_px;
+        }
+        *oy0 = ov->y0 * scale_y + sy_px;
+        *oy1 = ov->y1 * scale_y + sy_px;
+    } else {
+        /* ENH_OV_FULL_STRETCH (self-destruct explosion flame quads) */
+        *ox0 = (ov->x0 / 320.0f) * fvw + sx_px;
+        *ox1 = (ov->x1 / 320.0f) * fvw + sx_px;
+        *oy0 = (ov->y0 / 240.0f) * fvh + sy_px;
+        *oy1 = (ov->y1 / 240.0f) * fvh + sy_px;
+    }
 }
 
 int gl_world_render_frame(int cw, int ch,
@@ -295,7 +589,6 @@ int gl_world_render_frame(int cw, int ch,
     if (!gl_world_ensure_init()) return 0;
     if (cw <= 0 || ch <= 0) return 0;
 
-    /* Determine 3D viewport: full client area in Hor+ widescreen, or 4:3 pillarboxed if widescreen=0 */
     int vp_x = 0, vp_y = 0, vp_w = cw, vp_h = ch;
     if (!sh_enh_widescreen_active()) {
         vp_w = cw;
@@ -308,7 +601,6 @@ int gl_world_render_frame(int cw, int ch,
         vp_y = (ch - vp_h) / 2;
     }
 
-    /* Upload live 256-entry RGB palette */
     uint8_t pal_rgba[256 * 4];
     if (pal256) {
         for (int i = 0; i < 256; ++i) {
@@ -325,7 +617,6 @@ int gl_world_render_frame(int cw, int ch,
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, pal_rgba);
 
-    /* Clear full window + depth buffer */
     g_gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, cw, ch);
@@ -333,11 +624,14 @@ int gl_world_render_frame(int cw, int ch,
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    /* Build per-frame PLUT atlas for all quads */
+    /* Build per-frame PLUT atlas for both 3D quads and 16:9 overlays */
     enh_plut_begin_frame();
     int n_quads = g_enh_scene.count;
+    int n_ov    = g_enh_scene.overlay_count;
     int *plut_rows = NULL;
     int *base_rows = NULL;
+    int  ov_plut_rows[ENH_MAX_OVERLAYS];
+
     if (n_quads > 0) {
         plut_rows = (int *)malloc((size_t)n_quads * sizeof(int));
         base_rows = (int *)malloc((size_t)n_quads * sizeof(int));
@@ -348,11 +642,13 @@ int gl_world_render_frame(int cw, int ch,
             }
         }
     }
+    for (int i = 0; i < n_ov; ++i) {
+        ov_plut_rows[i] = enh_plut_intern(g_enh_scene.overlays[i].plut);
+    }
     int total_plut_rows = 0;
     GLuint plut_tex = enh_plut_upload_and_get(&total_plut_rows);
     (void)total_plut_rows;
 
-    /* Set up Hor+ widescreen perspective matching 1996 vertical FOV (256/120) */
     float aspect = (vp_h > 0) ? ((float)vp_w / (float)vp_h) : (4.0f / 3.0f);
     float fov_s = g_enh.fov_scale;
     if (fov_s < 0.75f) fov_s = 0.75f;
@@ -372,6 +668,7 @@ int gl_world_render_frame(int cw, int ch,
     g_gl.UseProgram(s_prog_3d);
     g_gl.Uniform2f(s_u3d_proj, proj_x, proj_y);
     g_gl.Uniform2f(s_u3d_zrange, zr_x, zr_y);
+    g_gl.Uniform2f(s_u3d_shake, g_enh_scene.shake_x, g_enh_scene.shake_y);
     g_gl.Uniform1i(s_u3d_tex, 0);
     g_gl.Uniform1i(s_u3d_pluts, 1);
     g_gl.Uniform1i(s_u3d_pal, 2);
@@ -383,15 +680,11 @@ int gl_world_render_frame(int cw, int ch,
     glBindTexture(GL_TEXTURE_2D, plut_tex);
     g_gl.ActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, s_tex_pal);
+    g_gl.ActiveTexture(GL_TEXTURE0);
 
     g_gl.BindVertexArray(s_vao_3d);
     g_gl.BindBuffer(GL_ARRAY_BUFFER, s_vbo_3d);
 
-    /* Render in 3 clean passes so coplanar overlays & multi-part sprites never Z-fight:
-     *   Pass 0: Opaque world walls/floors/ceilings/doors (depth write ON)
-     *   Pass 1: World overlays & wall flames (polygon offset, depth write OFF, alpha blend ON)
-     *   Pass 2: Sprites & multi-part Terminators/Genestealers in back-to-front painter order (depth test ON, write OFF)
-     */
     if (plut_rows && base_rows) {
         for (int pass = 0; pass < 3; ++pass) {
             if (pass == 0) {
@@ -428,15 +721,7 @@ int gl_world_render_frame(int cw, int ch,
                 g_gl.Uniform1f(s_u3d_dist, q->dist);
                 g_gl.Uniform1f(s_u3d_light_boost, q->light_boost);
 
-                /* Flame/glow mode 0x18 gets warm additive-like boost on translucent pixels */
-                if (pass > 0) {
-                    if (q->blend_mode == 0x18u) {
-                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                    }
-                }
-
                 WorldVert verts[6];
-                /* Tri 1: 0, 1, 2; Tri 2: 0, 2, 3 */
                 static const int k_idx[6] = { 0, 1, 2, 0, 2, 3 };
                 float z_bias = (pass == 2) ? 0.992f : 1.0f;
                 for (int k = 0; k < 6; ++k) {
@@ -459,35 +744,90 @@ int gl_world_render_frame(int cw, int ch,
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
 
-    /* Composite 320x240 HUD / FP Weapons / MiniScanner / Tactical Map layer */
-    if (hud_pixels && hud_w > 0 && hud_h > 0) {
+    /* Render native 16:9 screen-space overlays (Close Assault Genestealer, FP weapons, blast) */
+    if (n_ov > 0) {
+        glViewport(vp_x, vp_y, vp_w, vp_h);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        g_gl.UseProgram(s_prog_ov);
+        g_gl.Uniform1i(s_uov_tex, 0);
+        g_gl.Uniform1i(s_uov_pluts, 1);
+        g_gl.Uniform1i(s_uov_pal, 2);
+        g_gl.Uniform1i(s_uov_filter, (g_enh.texture_filter == ENH_FILTER_LINEAR) ? 1 : 0);
+        g_gl.Uniform1f(s_uov_dim, g_enh_scene.dim_factor);
+
+        g_gl.ActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, plut_tex);
+        g_gl.ActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, s_tex_pal);
+        g_gl.ActiveTexture(GL_TEXTURE0);
+
+        g_gl.BindVertexArray(s_vao_ov);
+        g_gl.BindBuffer(GL_ARRAY_BUFFER, s_vbo_ov);
+
+        for (int i = 0; i < n_ov; ++i) {
+            const EnhOverlayQuad *ov = &g_enh_scene.overlays[i];
+            GLuint tex = enh_texcache_get_ex(ov->pdat, ov->w, ov->h, ov->pitch, ov->bpp, ov->force_refresh);
+            if (!tex) continue;
+
+            float ox0, oy0, ox1, oy1;
+            compute_overlay_rect(ov, vp_w, vp_h, g_enh_scene.shake_x, g_enh_scene.shake_y,
+                                 &ox0, &oy0, &ox1, &oy1);
+            float u0 = ov->flip_x ? 1.0f : 0.0f;
+            float u1 = ov->flip_x ? 0.0f : 1.0f;
+            float ov_verts[6 * 4];
+            int nv = 0;
+            push_2d_quad(ov_verts, &nv, ox0, oy0, ox1, oy1, vp_w, vp_h, u0, 0.0f, u1, 1.0f);
+
+            g_gl.ActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            g_gl.Uniform2f(s_uov_tex_size, (GLfloat)ov->w, (GLfloat)ov->h);
+            g_gl.Uniform1i(s_uov_plut_row, ov_plut_rows[i]);
+            g_gl.Uniform1i(s_uov_blend_mode, (int)ov->blend_mode);
+            g_gl.Uniform1i(s_uov_thresh, (int)ov->thresh);
+
+            g_gl.BufferSubData(GL_ARRAY_BUFFER, 0, sizeof(ov_verts), ov_verts);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+        }
+        glDisable(GL_BLEND);
+    }
+
+    /* Composite 320x240 HUD / MiniScanner / Tactical Map layer.
+     * If hud_pixels == NULL (death-static snapshot or fade-out), reuse the last uploaded clean HUD. */
+    int reuse_hud = (hud_pixels == NULL && s_hud_w == 320 && s_hud_h == 240);
+    int draw_hud_w = reuse_hud ? s_hud_w : hud_w;
+    int draw_hud_h = reuse_hud ? s_hud_h : hud_h;
+    if ((hud_pixels && hud_w > 0 && hud_h > 0) || reuse_hud) {
         g_gl.ActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, s_tex_hud_idx);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, hud_pitch);
-        if (s_hud_w != hud_w || s_hud_h != hud_h) {
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, hud_w, hud_h, 0, GL_RED, GL_UNSIGNED_BYTE, hud_pixels);
-            s_hud_w = hud_w;
-            s_hud_h = hud_h;
-        } else {
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, hud_w, hud_h, GL_RED, GL_UNSIGNED_BYTE, hud_pixels);
+        if (!reuse_hud) {
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, hud_pitch);
+            if (s_hud_w != hud_w || s_hud_h != hud_h) {
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, hud_w, hud_h, 0, GL_RED, GL_UNSIGNED_BYTE, hud_pixels);
+                s_hud_w = hud_w;
+                s_hud_h = hud_h;
+            } else {
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, hud_w, hud_h, GL_RED, GL_UNSIGNED_BYTE, hud_pixels);
+            }
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
         }
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 
         g_gl.ActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, s_tex_hud_alpha);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        if (hud_w == 320 && hud_h == 240) {
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 320, 240, 0, GL_RED, GL_UNSIGNED_BYTE, g_enh_scene.hud_alpha);
-        } else {
-            uint8_t zero = 0;
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 1, 1, 0, GL_RED, GL_UNSIGNED_BYTE, &zero);
+        if (!reuse_hud) {
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            if (hud_w == 320 && hud_h == 240) {
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 320, 240, 0, GL_RED, GL_UNSIGNED_BYTE, g_enh_scene.hud_alpha);
+            } else {
+                uint8_t zero = 0;
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 1, 1, 0, GL_RED, GL_UNSIGNED_BYTE, &zero);
+            }
         }
 
         g_gl.ActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, s_tex_pal);
 
-        /* Compute HUD strip quads in client pixel coordinates */
         float hud_verts[30 * 4];
         int nv = 0;
         float scale_43 = (float)ch / 240.0f;
@@ -503,52 +843,40 @@ int gl_world_render_frame(int cw, int ch,
         int use_edge_anchor = sh_enh_widescreen_active() &&
                               !g_enh.hud_4_3_safe &&
                               !g_enh_scene.is_tactical_or_ca &&
-                              hud_w == 320 && hud_h == 240 &&
+                              draw_hud_w == 320 && draw_hud_h == 240 &&
                               ((float)cw > w_43 + 4.0f);
 
         if (!use_edge_anchor) {
-            push_hud_strip(hud_verts, &nv,
-                           cx0, cy0, cx0 + w_43, cy0 + h_43, cw, ch,
-                           0.0f, 0.0f, 1.0f, 1.0f);
+            push_2d_quad(hud_verts, &nv,
+                         cx0, cy0, cx0 + w_43, cy0 + h_43, cw, ch,
+                         0.0f, 0.0f, 1.0f, 1.0f);
         } else {
-            /* Split 320x240 HUD using verified retail widget coordinates (0x0047AE60):
-             *   Left-Upper  [0..112)   x [0..214)   : MiniScanner -> left edge
-             *   Left-Lower  [0..84)    x [214..240) : Carried Object + scanner bottom -> left edge
-             *   Center-Up   [112..234) x [0..214)   : Crosshair + Name -> centered
-             *   Center-Low  [84..234)  x [214..240) : Left Weapon (84) + Freeze-Time (115..205) + Right Weapon (204..232) -> centered
-             *   Right-Full  [234..320) x [0..240)   : Timer (234) + Attrition/Health (268) -> right edge
-             */
             const float xLU = 112.0f;
             const float xLL = 84.0f;
             const float xR  = 234.0f;
             const float yS  = 214.0f;
             float y_split_px = cy0 + yS * scale_43;
             float margin = 8.0f * (scale_43 / 3.0f);
-            float max_margin = cx0 + xLL * scale_43 - xLL * scale_43;
+            float max_margin = cx0;
             if (margin < 0.0f) margin = 0.0f;
             if (margin > max_margin) margin = max_margin;
 
-            /* Left-Upper */
-            push_hud_strip(hud_verts, &nv,
-                           margin, cy0, margin + xLU * scale_43, y_split_px, cw, ch,
-                           0.0f, 0.0f, xLU / 320.0f, yS / 240.0f);
-            /* Left-Lower */
-            push_hud_strip(hud_verts, &nv,
-                           margin, y_split_px, margin + xLL * scale_43, cy0 + h_43, cw, ch,
-                           0.0f, yS / 240.0f, xLL / 320.0f, 1.0f);
-            /* Center-Upper */
-            push_hud_strip(hud_verts, &nv,
-                           cx0 + xLU * scale_43, cy0, cx0 + xR * scale_43, y_split_px, cw, ch,
-                           xLU / 320.0f, 0.0f, xR / 320.0f, yS / 240.0f);
-            /* Center-Lower */
-            push_hud_strip(hud_verts, &nv,
-                           cx0 + xLL * scale_43, y_split_px, cx0 + xR * scale_43, cy0 + h_43, cw, ch,
-                           xLL / 320.0f, yS / 240.0f, xR / 320.0f, 1.0f);
-            /* Right-Full */
+            push_2d_quad(hud_verts, &nv,
+                         margin, cy0, margin + xLU * scale_43, y_split_px, cw, ch,
+                         0.0f, 0.0f, xLU / 320.0f, yS / 240.0f);
+            push_2d_quad(hud_verts, &nv,
+                         margin, y_split_px, margin + xLL * scale_43, cy0 + h_43, cw, ch,
+                         0.0f, yS / 240.0f, xLL / 320.0f, 1.0f);
+            push_2d_quad(hud_verts, &nv,
+                         cx0 + xLU * scale_43, cy0, cx0 + xR * scale_43, y_split_px, cw, ch,
+                         xLU / 320.0f, 0.0f, xR / 320.0f, yS / 240.0f);
+            push_2d_quad(hud_verts, &nv,
+                         cx0 + xLL * scale_43, y_split_px, cx0 + xR * scale_43, cy0 + h_43, cw, ch,
+                         xLL / 320.0f, yS / 240.0f, xR / 320.0f, 1.0f);
             float rw = (320.0f - xR) * scale_43;
-            push_hud_strip(hud_verts, &nv,
-                           (float)cw - margin - rw, cy0, (float)cw - margin, cy0 + h_43, cw, ch,
-                           xR / 320.0f, 0.0f, 1.0f, 1.0f);
+            push_2d_quad(hud_verts, &nv,
+                         (float)cw - margin - rw, cy0, (float)cw - margin, cy0 + h_43, cw, ch,
+                         xR / 320.0f, 0.0f, 1.0f, 1.0f);
         }
 
         glViewport(0, 0, cw, ch);
@@ -559,7 +887,8 @@ int gl_world_render_frame(int cw, int ch,
         g_gl.Uniform1i(s_uhud_alpha, 1);
         g_gl.Uniform1i(s_uhud_pal, 2);
         g_gl.Uniform1i(s_uhud_crt, g_enh.crt_scanlines ? 1 : 0);
-        g_gl.Uniform2f(s_uhud_src_size, (GLfloat)hud_w, (GLfloat)hud_h);
+        g_gl.Uniform2f(s_uhud_src_size, (GLfloat)draw_hud_w, (GLfloat)draw_hud_h);
+        g_gl.Uniform1f(s_uhud_dim, g_enh_scene.hud_dim);
         g_gl.BindVertexArray(s_vao_hud);
         g_gl.BindBuffer(GL_ARRAY_BUFFER, s_vbo_hud);
         g_gl.BufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)((size_t)nv * 4u * sizeof(float)), hud_verts);
@@ -570,17 +899,88 @@ int gl_world_render_frame(int cw, int ch,
     return 1;
 }
 
+int gl_world_render_death_static(int cw, int ch,
+                                 const uint8_t *hud_pixels, int hud_w, int hud_h, int hud_pitch,
+                                 const PALETTEENTRY *pal256) {
+    if (!gl_world_ensure_init() || cw <= 0 || ch <= 0) return 0;
+
+    /* On first death-static frame, render the frozen 16:9 HD frame once (unshaken, reusing
+     * the clean pre-death HUD texture) and snapshot it from the backbuffer. */
+    (void)hud_pixels; (void)hud_w; (void)hud_h; (void)hud_pitch;
+    if (g_enh_scene.death_static_need_snap || s_death_snap_w != cw || s_death_snap_h != ch) {
+        float saved_sx = g_enh_scene.shake_x;
+        float saved_sy = g_enh_scene.shake_y;
+        g_enh_scene.shake_x = 0.0f;
+        g_enh_scene.shake_y = 0.0f;
+        gl_world_render_frame(cw, ch, NULL, 0, 0, 0, pal256);
+        g_enh_scene.shake_x = saved_sx;
+        g_enh_scene.shake_y = saved_sy;
+        glBindTexture(GL_TEXTURE_2D, s_tex_death_snap);
+        glReadBuffer(GL_BACK);
+        glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, 0, 0, cw, ch, 0);
+        s_death_snap_w = cw;
+        s_death_snap_h = ch;
+        g_enh_scene.death_static_need_snap = 0;
+    }
+
+    g_gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, cw, ch);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    g_gl.UseProgram(s_prog_death);
+    g_gl.ActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s_tex_death_snap);
+    g_gl.Uniform1i(s_ud_snap, 0);
+
+    int bc = g_enh_scene.death_band_count;
+    if (bc > ENH_MAX_DEATH_BANDS) bc = ENH_MAX_DEATH_BANDS;
+    g_gl.Uniform1i(s_ud_band_count, bc);
+    g_gl.Uniform1f(s_ud_band_h, (GLfloat)(g_enh_scene.death_band_height > 0 ? g_enh_scene.death_band_height : 48));
+    g_gl.Uniform1f(s_ud_tick, (GLfloat)g_enh_scene.death_static_tick);
+    g_gl.Uniform2f(s_ud_shake, g_enh_scene.shake_x, g_enh_scene.shake_y);
+
+    float sr = 0.85f, sg = 0.85f, sb = 0.88f;
+    if (pal256) {
+        sr = pal256[1].peRed / 255.0f;
+        sg = pal256[1].peGreen / 255.0f;
+        sb = pal256[1].peBlue / 255.0f;
+        if (sr + sg + sb < 0.25f) { sr = 0.80f; sg = 0.82f; sb = 0.85f; }
+    }
+    g_gl.Uniform4f(s_ud_static_col, sr, sg, sb, 1.0f);
+
+    for (int i = 0; i < bc; ++i) {
+        const EnhDeathBand *b = &g_enh_scene.death_bands[i];
+        g_gl.Uniform4f(s_ud_bands[i], (GLfloat)b->y_start, (GLfloat)b->y_end,
+                       (GLfloat)b->center_y, (GLfloat)b->step);
+    }
+
+    g_gl.BindVertexArray(s_vao_death);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    return 1;
+}
+
 void gl_world_shutdown(void) {
     enh_texcache_shutdown();
-    if (s_tex_hud_idx)   { glDeleteTextures(1, &s_tex_hud_idx);   s_tex_hud_idx = 0; }
-    if (s_tex_hud_alpha) { glDeleteTextures(1, &s_tex_hud_alpha); s_tex_hud_alpha = 0; }
-    if (s_tex_pal)       { glDeleteTextures(1, &s_tex_pal);       s_tex_pal = 0; }
+    if (s_tex_death_snap) { glDeleteTextures(1, &s_tex_death_snap); s_tex_death_snap = 0; }
+    if (s_tex_hud_idx)    { glDeleteTextures(1, &s_tex_hud_idx);    s_tex_hud_idx = 0; }
+    if (s_tex_hud_alpha)  { glDeleteTextures(1, &s_tex_hud_alpha);  s_tex_hud_alpha = 0; }
+    if (s_tex_pal)        { glDeleteTextures(1, &s_tex_pal);        s_tex_pal = 0; }
     if (s_vbo_3d && g_gl.DeleteBuffers)       { g_gl.DeleteBuffers(1, &s_vbo_3d);       s_vbo_3d = 0; }
     if (s_vao_3d && g_gl.DeleteVertexArrays)  { g_gl.DeleteVertexArrays(1, &s_vao_3d);  s_vao_3d = 0; }
+    if (s_vbo_ov && g_gl.DeleteBuffers)       { g_gl.DeleteBuffers(1, &s_vbo_ov);       s_vbo_ov = 0; }
+    if (s_vao_ov && g_gl.DeleteVertexArrays)  { g_gl.DeleteVertexArrays(1, &s_vao_ov);  s_vao_ov = 0; }
     if (s_vbo_hud && g_gl.DeleteBuffers)      { g_gl.DeleteBuffers(1, &s_vbo_hud);      s_vbo_hud = 0; }
     if (s_vao_hud && g_gl.DeleteVertexArrays) { g_gl.DeleteVertexArrays(1, &s_vao_hud); s_vao_hud = 0; }
+    if (s_vao_death && g_gl.DeleteVertexArrays) { g_gl.DeleteVertexArrays(1, &s_vao_death); s_vao_death = 0; }
     if (s_prog_3d && g_gl.DeleteProgram)      { g_gl.DeleteProgram(s_prog_3d);          s_prog_3d = 0; }
+    if (s_prog_ov && g_gl.DeleteProgram)      { g_gl.DeleteProgram(s_prog_ov);          s_prog_ov = 0; }
     if (s_prog_hud && g_gl.DeleteProgram)     { g_gl.DeleteProgram(s_prog_hud);         s_prog_hud = 0; }
+    if (s_prog_death && g_gl.DeleteProgram)   { g_gl.DeleteProgram(s_prog_death);       s_prog_death = 0; }
     s_hud_w = s_hud_h = 0;
+    s_death_snap_w = s_death_snap_h = 0;
     s_ready = 0;
 }

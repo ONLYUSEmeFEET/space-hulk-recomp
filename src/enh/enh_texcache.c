@@ -103,18 +103,23 @@ void enh_texcache_shutdown(void) {
 }
 
 GLuint enh_texcache_get(const uint8_t *pdat, int w, int h, int pitch, int bpp) {
+    return enh_texcache_get_ex(pdat, w, h, pitch, bpp, 0);
+}
+
+GLuint enh_texcache_get_ex(const uint8_t *pdat, int w, int h, int pitch, int bpp, int force_upload) {
     if (!pdat || w <= 0 || h <= 0 || w > 1024 || h > 1024 || pitch <= 0) return 0;
     uintptr_t key = (uintptr_t)pdat;
-    uint32_t chash = quick_cel_hash(pdat, w, h, pitch, bpp);
+    uint32_t chash = force_upload ? 0u : quick_cel_hash(pdat, w, h, pitch, bpp);
 
     for (int i = 0; i < s_count; ++i) {
         TexEntry *e = &s_entries[i];
         if (e->pdat == key && e->w == w && e->h == h && e->pitch == pitch && e->bpp == bpp) {
             e->last_frame = s_frame_gen;
-            if (e->content_hash != chash) {
+            if (force_upload || e->content_hash != chash) {
                 uint8_t *tmp = (uint8_t *)malloc((size_t)w * (size_t)h);
                 if (tmp) {
                     unpack_cel_to_r8(pdat, w, h, pitch, bpp, tmp);
+                    g_gl.ActiveTexture(GL_TEXTURE0);
                     glBindTexture(GL_TEXTURE_2D, e->tex);
                     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
                     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
@@ -146,6 +151,7 @@ GLuint enh_texcache_get(const uint8_t *pdat, int w, int h, int pitch, int bpp) {
 
     GLuint tex = 0;
     glGenTextures(1, &tex);
+    g_gl.ActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);

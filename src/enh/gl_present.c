@@ -244,16 +244,30 @@ int gl_present_surface(HWND hwnd,
     s_last_cw = cw;
     s_last_ch = ch;
 
-    if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame && bpp == 8) {
-        if (gl_world_render_frame(cw, ch, pixels, w, h, pitch, pal256)) {
-            if (s_pending_shot[0]) {
-                char shot_path[MAX_PATH];
-                snprintf(shot_path, sizeof(shot_path), "%s", s_pending_shot);
-                s_pending_shot[0] = '\0';
-                gl_present_save_bmp(shot_path);
+    if (sh_enh_gpu_3d_active() && bpp == 8) {
+        if (g_enh_scene.death_static_active) {
+            if (gl_world_render_death_static(cw, ch, pixels, w, h, pitch, pal256)) {
+                if (s_pending_shot[0]) {
+                    char shot_path[MAX_PATH];
+                    snprintf(shot_path, sizeof(shot_path), "%s", s_pending_shot);
+                    s_pending_shot[0] = '\0';
+                    gl_present_save_bmp(shot_path);
+                }
+                SwapBuffers(s_hdc);
+                return 1;
             }
-            SwapBuffers(s_hdc);
-            return 1;
+        } else if (g_enh_scene.has_3d_frame) {
+            const uint8_t *hud_src = g_enh_scene.fade_out_active ? NULL : pixels;
+            if (gl_world_render_frame(cw, ch, hud_src, w, h, pitch, pal256)) {
+                if (s_pending_shot[0]) {
+                    char shot_path[MAX_PATH];
+                    snprintf(shot_path, sizeof(shot_path), "%s", s_pending_shot);
+                    s_pending_shot[0] = '\0';
+                    gl_present_save_bmp(shot_path);
+                }
+                SwapBuffers(s_hdc);
+                return 1;
+            }
         }
     }
 

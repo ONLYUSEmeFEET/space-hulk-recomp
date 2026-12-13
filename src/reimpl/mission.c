@@ -420,7 +420,7 @@ static uint32_t __cdecl reimpl_CoreSimAndRender(void) {
             if (sh_enh_gpu_3d_active()) {
                 CALL_DD_CLEAR(G_PTR(0x0045F280u), 0u);
                 enh_scene_begin_hud();
-                g_enh_scene.is_tactical_or_ca = (G_U32(0x0045D4C8u) != 0u || G_U8(0x0047A99Cu) != 0u) ? 1 : 0;
+                g_enh_scene.is_tactical_or_ca = (G_U32(0x0045D4C8u) != 0u) ? 1 : 0;
             } else {
                 CALL_DD_CLEAR(G_PTR(0x0045F280u), G_U32(0x004A2808u));
             }
@@ -620,7 +620,10 @@ AB_WRAP_V1(0x00415610u, ScaleMissionDifficulty, int32_t)
  * ========================================================================= */
 static void __cdecl reimpl_Mission_StartDeathStaticEffect(void) {
 #ifdef SH_ENHANCED
-    enh_scene_clear_3d();
+    int enh_death = (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame) ? 1 : 0;
+    if (!enh_death) {
+        enh_scene_clear_3d();
+    }
 #endif
     CALL_AUDIO_PLAY3D(0x21, 0x78, 0, 0, 0x7200, 0);
     G_U32(0x0049BA4Cu) = 0;
@@ -655,6 +658,21 @@ static void __cdecl reimpl_Mission_StartDeathStaticEffect(void) {
         p += 5;
         G_SET_PTR(0x004A2750u, p);
     }
+#ifdef SH_ENHANCED
+    if (enh_death) {
+        g_enh_scene.death_static_active = 1;
+        g_enh_scene.death_static_need_snap = 1;
+        g_enh_scene.death_static_tick = 0;
+        g_enh_scene.death_band_count = (bands > ENH_MAX_DEATH_BANDS) ? ENH_MAX_DEATH_BANDS : bands;
+        g_enh_scene.death_band_height = bh;
+        for (int bi = 0; bi < g_enh_scene.death_band_count; ++bi) {
+            g_enh_scene.death_bands[bi].y_start  = base[bi * 5 + 0];
+            g_enh_scene.death_bands[bi].y_end    = base[bi * 5 + 1];
+            g_enh_scene.death_bands[bi].center_y = base[bi * 5 + 2];
+            g_enh_scene.death_bands[bi].step     = base[bi * 5 + 4];
+        }
+    }
+#endif
     G_U32(0x0045D4CCu) = 2u;
 }
 AB_WRAP_V0(0x00415760u, Mission_StartDeathStaticEffect)
@@ -664,6 +682,10 @@ AB_WRAP_V0(0x00415760u, Mission_StartDeathStaticEffect)
  * ========================================================================= */
 static void __cdecl reimpl_Mission_UpdateDeathStaticEffect(void) {
     uint32_t ddsd_dst[27], ddsd_src[27];
+#ifdef SH_ENHANCED
+    g_enh_scene.shake_x = 0.0f;
+    g_enh_scene.shake_y = 0.0f;
+#endif
     if (G_I32(0x004A2818u) != 0) {
         CALL_DD_LOCK(G_PTR(0x0045F280u), ddsd_dst);
         CALL_DD_LOCK(G_PTR(0x0045F288u), ddsd_src);
@@ -694,6 +716,18 @@ static void __cdecl reimpl_Mission_UpdateDeathStaticEffect(void) {
             p += 5;
             G_SET_PTR(0x004A2750u, p);
         }
+#ifdef SH_ENHANCED
+        if (g_enh_scene.death_static_active) {
+            int32_t *base = (int32_t *)(uintptr_t)0x004A2760u;
+            g_enh_scene.death_static_tick++;
+            for (int bi = 0; bi < g_enh_scene.death_band_count; ++bi) {
+                g_enh_scene.death_bands[bi].y_start  = base[bi * 5 + 0];
+                g_enh_scene.death_bands[bi].y_end    = base[bi * 5 + 1];
+                g_enh_scene.death_bands[bi].center_y = base[bi * 5 + 2];
+                g_enh_scene.death_bands[bi].step     = base[bi * 5 + 4];
+            }
+        }
+#endif
         CALL_DD_UNLOCK(G_PTR(0x0045F288u), ddsd_src);
         CALL_DD_UNLOCK(G_PTR(0x0045F280u), ddsd_dst);
         reimpl_Mission_ApplyScreenShake();
@@ -701,7 +735,13 @@ static void __cdecl reimpl_Mission_UpdateDeathStaticEffect(void) {
         return;
     }
 
+#ifdef SH_ENHANCED
+    g_enh_scene.death_static_active = 0;
+#endif
     if (CALL_TERM_SWITCH_ALIVE() == 0) {
+#ifdef SH_ENHANCED
+        enh_scene_clear_3d();
+#endif
         G_U8(0x0045F29Cu) = 1;
         G_U32(0x0045D4CCu) = 4u;
         G_U32(0x0045D6E4u) = ((G_U8(0x00472929u) & 0x40u) != 0 && G_I32(0x00472D48u) > 1) ? 0x400u : 0x100u;
@@ -783,7 +823,18 @@ static void __cdecl reimpl_Mission_UpdateSelfDestructBlast(uint32_t step) {
         void *cel = (void *)(uintptr_t)((const uint32_t *)(uintptr_t)0x0049CB40u)[(frame_idx & 3u) * 2u];
         frame_idx = (frame_idx & 3u) + 1u;
         CALL_MAP_QUAD(cel, quad);
+#ifdef SH_ENHANCED
+        if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame) {
+            enh_scene_push_overlay((const uint32_t *)cel,
+                                   (float)quad[0], (float)quad[1],
+                                   (float)quad[4], (float)quad[5],
+                                   0, ENH_OV_FULL_STRETCH, 0);
+        } else {
+            CALL_DRAW_CEL(cel, 1, 0);
+        }
+#else
         CALL_DRAW_CEL(cel, 1, 0);
+#endif
         quad += 8;
     }
     CALL_DD_UNLOCK(G_PTR(0x0045F280u), (void *)0x0049EAE0u);
@@ -803,14 +854,7 @@ static void __cdecl reimpl_Mission_ApplyScreenShake(void) {
     G_I32(0x0045D6D8u) = (idx > 0x0B) ? 0x0B : idx;
 
     uint32_t amp = ((const uint32_t *)(uintptr_t)0x0045D780u)[idx];
-    uint32_t ddsd[27];
-    CALL_DD_LOCK(G_PTR(0x0045F280u), ddsd);
-    G_U32(0x0049CA20u) = ddsd[9];
-    CALL_RASTER_DESC((void *)0x0049CA20u);
     uint32_t half = amp >> 1;
-    void *cel = G_PTR(0x004A2724u);
-    CALL_CEL_PIX(cel, ddsd[9], 0);
-
     int32_t quad[8];
     quad[0] = (int32_t)(half - (CALL_RAND_FAST() & amp));
     quad[1] = (int32_t)(half - (CALL_RAND_FAST() & amp));
@@ -821,6 +865,23 @@ static void __cdecl reimpl_Mission_ApplyScreenShake(void) {
     quad[6] = (int32_t)(half - (CALL_RAND_FAST() & amp));
     quad[7] = (int32_t)(half - (CALL_RAND_FAST() & amp)) + 0xEF;
 
+#ifdef SH_ENHANCED
+    if (sh_enh_gpu_3d_active() && (g_enh_scene.has_3d_frame || g_enh_scene.death_static_active)) {
+        float avg_dx = 0.25f * (float)(quad[0] + (quad[2] - 0x13F) + (quad[4] - 0x13F) + quad[6]);
+        float avg_dy = 0.25f * (float)(quad[1] + quad[3] + (quad[5] - 0xEF) + (quad[7] - 0xEF));
+        g_enh_scene.shake_x = avg_dx / 160.0f;
+        g_enh_scene.shake_y = -avg_dy / 120.0f;
+        CALL_CEL_NOP1();
+        return;
+    }
+#endif
+
+    uint32_t ddsd[27];
+    CALL_DD_LOCK(G_PTR(0x0045F280u), ddsd);
+    G_U32(0x0049CA20u) = ddsd[9];
+    CALL_RASTER_DESC((void *)0x0049CA20u);
+    void *cel = G_PTR(0x004A2724u);
+    CALL_CEL_PIX(cel, ddsd[9], 0);
     CALL_MAP_QUAD(cel, quad);
     CALL_CEL_BLEND18(cel);
     CALL_DRAW_CEL(cel, 0, 0);
@@ -864,7 +925,19 @@ AB_WRAP_V0(0x00415FA0u, Mission_EnterPauseMenu)
  * ========================================================================= */
 static void __cdecl reimpl_Mission_UpdatePauseMenu(void) {
     uint32_t ddsd[27];
+#ifdef SH_ENHANCED
+    if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame) {
+        g_enh_scene.dim_factor = 0.50f;
+        g_enh_scene.hud_dim = 1.0f;
+        g_enh_scene.is_tactical_or_ca = 1;
+        CALL_DD_CLEAR(G_PTR(0x0045F280u), 0u);
+        enh_scene_begin_hud();
+    } else {
+        CALL_DD_BLT(G_PTR(0x0045F284u), G_PTR(0x0045F280u));
+    }
+#else
     CALL_DD_BLT(G_PTR(0x0045F284u), G_PTR(0x0045F280u));
+#endif
     if ((G_U32(0x004734B8u) & 0x400u) == 0) {
         uint8_t sel = ((G_U32(0x004734B8u) & 0x88u) != 0) ? 0u : G_U8(0x0045D4D0u);
         if ((G_U32(0x004734B8u) & 0x110u) != 0) sel = 1u;
@@ -901,6 +974,12 @@ AB_WRAP_V0(0x00415FE0u, Mission_UpdatePauseMenu)
  * @va 0x00416280 @name Mission_StartFadeOut @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Mission_StartFadeOut(void) {
+#ifdef SH_ENHANCED
+    g_enh_scene.death_static_active = 0;
+    if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame) {
+        g_enh_scene.fade_out_active = 1;
+    }
+#endif
     G_U32(0x0045D4CCu) = 3u;
     G_U32(0x004A2804u) = 0x1Fu;
     CALL_DD_BLT(G_PTR(0x0045F280u), G_PTR(0x0045F288u));
@@ -911,17 +990,27 @@ AB_WRAP_V0(0x00416280u, Mission_StartFadeOut)
  * @va 0x004162B0 @name Mission_UpdateFadeOut @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Mission_UpdateFadeOut(void) {
-    uint32_t ddsd_src[27], ddsd_dst[27];
-    CALL_DD_LOCK(G_PTR(0x0045F288u), ddsd_src);
-    CALL_DD_LOCK(G_PTR(0x0045F280u), ddsd_dst);
-    G_U32(0x0049CA20u) = ddsd_dst[9];
-    CALL_RASTER_DESC((void *)0x0049CA20u);
-    uint8_t *cel = (uint8_t *)G_PTR(0x004A271Cu);
-    *(uint32_t *)(cel + 0x24) = ddsd_src[9];
-    CALL_CEL_SHADE32(cel, G_I32(0x004A2804u));
-    CALL_DRAW_CEL(cel, 2, 0);
-    CALL_DD_UNLOCK(G_PTR(0x0045F280u), ddsd_dst);
-    CALL_DD_UNLOCK(G_PTR(0x0045F288u), ddsd_src);
+#ifdef SH_ENHANCED
+    if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame) {
+        float f = (float)G_U32(0x004A2804u) / 31.0f;
+        g_enh_scene.dim_factor = f;
+        g_enh_scene.hud_dim = f;
+        g_enh_scene.fade_out_active = 1;
+    } else
+#endif
+    {
+        uint32_t ddsd_src[27], ddsd_dst[27];
+        CALL_DD_LOCK(G_PTR(0x0045F288u), ddsd_src);
+        CALL_DD_LOCK(G_PTR(0x0045F280u), ddsd_dst);
+        G_U32(0x0049CA20u) = ddsd_dst[9];
+        CALL_RASTER_DESC((void *)0x0049CA20u);
+        uint8_t *cel = (uint8_t *)G_PTR(0x004A271Cu);
+        *(uint32_t *)(cel + 0x24) = ddsd_src[9];
+        CALL_CEL_SHADE32(cel, G_I32(0x004A2804u));
+        CALL_DRAW_CEL(cel, 2, 0);
+        CALL_DD_UNLOCK(G_PTR(0x0045F280u), ddsd_dst);
+        CALL_DD_UNLOCK(G_PTR(0x0045F288u), ddsd_src);
+    }
 
     if (G_U32(0x004A2804u) == 0) {
         G_U8(0x0045F29Cu) = 1;
