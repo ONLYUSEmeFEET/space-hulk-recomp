@@ -27,7 +27,7 @@
 #endif
 
 #include <windows.h>
-#include <bcrypt.h>
+#include "host/sha256_pure.h"
 #include <direct.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,24 +49,16 @@ static const KnownExe k_known[] = {
 static int sha256_file(const char *path, char out_hex[65]) {
     FILE *fp = fopen(path, "rb");
     if (!fp) return -1;
-    BCRYPT_ALG_HANDLE alg = NULL;
-    BCRYPT_HASH_HANDLE h = NULL;
-    UCHAR digest[32];
-    int rc = -1;
-    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) == 0 &&
-        BCryptCreateHash(alg, &h, NULL, 0, NULL, 0, 0) == 0) {
-        UCHAR buf[65536];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) BCryptHashData(h, buf, (ULONG)n, 0);
-        if (BCryptFinishHash(h, digest, sizeof(digest), 0) == 0) {
-            for (int i = 0; i < 32; ++i) sprintf(out_hex + i * 2, "%02x", digest[i]);
-            rc = 0;
-        }
-    }
-    if (h) BCryptDestroyHash(h);
-    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    sh_sha256_ctx ctx;
+    sh_sha256_init(&ctx);
+    uint8_t buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) sh_sha256_update(&ctx, buf, n);
     fclose(fp);
-    return rc;
+    uint8_t digest[32];
+    sh_sha256_final(&ctx, digest);
+    for (int i = 0; i < 32; ++i) sprintf(out_hex + i * 2, "%02x", digest[i]);
+    return 0;
 }
 
 static int dir_has_hulkdata(const char *dir) {
@@ -243,9 +235,12 @@ static DWORD WINAPI guest_thread(LPVOID entry) {
 }
 #endif
 
+#ifndef _WIN64
 /* Windows maps the default heap, NLS tables and activation contexts first-fit in low memory
- * while initialising a process, which lands on 0x00400000 before main() runs. So the host
- * re-launches itself suspended and claims the guest range in the child before it starts. */
+ * while initialising a 32-bit process, which lands on 0x00400000 before main() runs. So the
+ * 32-bit host re-launches itself suspended and claims the guest range in the child before it
+ * starts. On 64-bit Windows with HIGH_ENTROPY_VA, system heaps/stacks live above 4 GB and
+ * 0x00400000 can be reserved directly in-process without spawning a suspended child. */
 static int launch_child_with_reservation(void) {
     char self[MAX_PATH];
     GetModuleFileNameA(NULL, self, MAX_PATH);
@@ -300,8 +295,20 @@ static int launch_child_with_reservation(void) {
     }
     return 3;
 }
+#endif
 
 int main(int argc, char **argv) {
+#ifdef _WIN64
+    /* Reserve the 32-bit guest VA range directly in-process on x64 (no child relaunch). */
+    int reserved = VirtualAlloc((void *)(uintptr_t)GUEST_RESERVE_BASE, GUEST_RESERVE_SIZE,
+                                MEM_RESERVE, PAGE_NOACCESS) != NULL;
+    if (!reserved) {
+        MEMORY_BASIC_INFORMATION mbi0;
+        reserved = VirtualQuery((void *)(uintptr_t)GUEST_RESERVE_BASE, &mbi0, sizeof(mbi0)) &&
+                   mbi0.State == MEM_RESERVE &&
+                   mbi0.AllocationBase == (void *)(uintptr_t)GUEST_RESERVE_BASE;
+    }
+#else
     int is_child = 0;
     for (int i = 1; i < argc; ++i)
         if (!strcmp(argv[i], "--child")) is_child = 1;
@@ -311,6 +318,7 @@ int main(int argc, char **argv) {
     MEMORY_BASIC_INFORMATION mbi0;
     int reserved = VirtualQuery((void *)(uintptr_t)GUEST_RESERVE_BASE, &mbi0, sizeof(mbi0)) &&
                    mbi0.State == MEM_RESERVE && mbi0.AllocationBase == (void *)(uintptr_t)GUEST_RESERVE_BASE;
+#endif
     char exe_arg[MAX_PATH] = "", root_arg[MAX_PATH] = "", log_path[MAX_PATH] = "", script_arg[MAX_PATH] = "";
     char cfg_arg[MAX_PATH] = "";
     char guest_args[512] = "";
@@ -590,15 +598,14 @@ int main(int argc, char **argv) {
     while (WaitForSingleObject(th, 3000) == WAIT_TIMEOUT) {
         unsigned long f = ddshim_flip_count();
         if (f == last_flips) {
+#ifdef _WIN64
+            hl_log("watchdog: no flip for 3 s (flips=%lu)", f);
+#else
             CONTEXT c;
             memset(&c, 0, sizeof(c));
             c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
             if (SuspendThread(th) != (DWORD)-1) {
                 if (GetThreadContext(th, &c)) {
-#ifdef _WIN64
-                    hl_log("watchdog: no flip for 3 s (flips=%lu); guest RIP=0x%016llX RSP=0x%016llX", f,
-                           (unsigned long long)c.Rip, (unsigned long long)c.Rsp);
-#else
                     hl_log("watchdog: no flip for 3 s (flips=%lu); guest EIP=0x%08lX ESP=0x%08lX", f,
                            (unsigned long)c.Eip, (unsigned long)c.Esp);
                     const uint32_t *sp = (const uint32_t *)(uintptr_t)c.Esp;
@@ -609,10 +616,10 @@ int main(int argc, char **argv) {
                             ++shown;
                         }
                     }
-#endif
                 }
                 ResumeThread(th);
             }
+#endif
         }
         last_flips = f;
     }

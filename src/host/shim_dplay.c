@@ -16,7 +16,7 @@
  */
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <bcrypt.h>
+#include "host/sha256_pure.h"
 #include <direct.h>
 
 #include "host/dplay_shim.h"
@@ -206,19 +206,8 @@ static ShDPlay *volatile s_active_dp = NULL;
 static char s_mp_cache_dir[MAX_PATH] = "";
 
 static int shdp_sha256_buf(const uint8_t *buf, uint32_t len, uint8_t out_hash[32]) {
-    BCRYPT_ALG_HANDLE alg = NULL;
-    BCRYPT_HASH_HANDLE h = NULL;
-    int rc = -1;
-    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) == 0 &&
-        BCryptCreateHash(alg, &h, NULL, 0, NULL, 0, 0) == 0) {
-        if (BCryptHashData(h, (PUCHAR)buf, (ULONG)len, 0) == 0 &&
-            BCryptFinishHash(h, out_hash, 32, 0) == 0) {
-            rc = 0;
-        }
-    }
-    if (h) BCryptDestroyHash(h);
-    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
-    return rc;
+    sh_sha256_buf(buf, (size_t)len, out_hash);
+    return 0;
 }
 
 static void shdp_cache_path_for_hash(const uint8_t sha256[32], char *out, size_t out_sz) {

@@ -1,0 +1,63 @@
+name: Build MSVC x64 (Enhanced)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [enhanced]
+    paths:
+      - 'src/**'
+      - '.github/workflows/build-msvc-x64.yml'
+
+jobs:
+  build-msvc-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Download SDL2 VC Dev Package
+        shell: pwsh
+        run: |
+          $ver = "2.32.4"
+          $url = "https://github.com/libsdl-org/SDL/releases/download/release-$ver/SDL2-devel-$ver-VC.zip"
+          Invoke-WebRequest -Uri $url -OutFile sdl2.zip
+          Expand-Archive -Path sdl2.zip -DestinationPath third_party
+          Rename-Item "third_party/SDL2-$ver" "third_party/SDL2"
+
+      - name: Compile and Link hulk_enhanced_x64.exe (MSVC x64 /MT)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build/msvc_x64 | Out-Null
+          rc /nologo /I src/host /fo build/msvc_x64/hulk_enhanced_x64.res src/host/hulk_enhanced_x64.rc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $srcs = @(
+            Get-ChildItem -Path src/host/*.c | ForEach-Object { $_.FullName }
+            Get-ChildItem -Path src/reimpl/*.c | ForEach-Object { $_.FullName }
+            Get-ChildItem -Path src/enh/*.c | ForEach-Object { $_.FullName }
+          )
+
+          cl /nologo /std:c11 /O2 /MT /DNDEBUG /W3 /wd4996 /wd4244 /wd4267 /wd4018 /wd4146 /wd4311 /wd4312 `
+             /DWIN32_LEAN_AND_MEAN /D_WIN32_WINNT=0x0601 /DSDL_MAIN_HANDLED /DSH_STANDALONE /DSH_ENHANCED `
+             /D_CRT_SECURE_NO_WARNINGS /Isrc /Ithird_party/SDL2/include `
+             /Fo:build/msvc_x64/ /Fe:build/msvc_x64/hulk_enhanced_x64.exe `
+             $srcs build/msvc_x64/hulk_enhanced_x64.res `
+             /link /LIBPATH:third_party/SDL2/lib/x64 SDL2.lib gdi32.lib winmm.lib ole32.lib ws2_32.lib opengl32.lib user32.lib `
+             /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /TSAWARE /MANIFEST:NO /SUBSYSTEM:CONSOLE,6.01
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Copy-Item third_party/SDL2/lib/x64/SDL2.dll build/msvc_x64/SDL2.dll
+          Get-FileHash -Algorithm SHA256 build/msvc_x64/hulk_enhanced_x64.exe
+
+      - name: Upload MSVC x64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hulk_enhanced_x64_msvc
+          path: |
+            build/msvc_x64/hulk_enhanced_x64.exe
+            build/msvc_x64/SDL2.dll

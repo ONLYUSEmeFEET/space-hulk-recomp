@@ -44,6 +44,12 @@ static BOOL WINAPI sh_CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTE
                                      LPCSTR cwd, LPSTARTUPINFOA si, LPPROCESS_INFORMATION pi) {
     hl_log("CreateProcessA(app=%s, cmd=%s, cwd=%s)", app ? app : "(null)", cmd ? cmd : "(null)",
            cwd ? cwd : "(null)");
+#ifdef SH_STANDALONE
+    (void)pa; (void)ta; (void)inherit; (void)flags; (void)env; (void)si; (void)pi;
+    hl_log("  -> disabled in standalone x64 build");
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+#else
     const char *probe = app ? app : (cmd ? cmd : "");
     if (strstr(probe, "HulkSet") || strstr(probe, "HULKSET") || strstr(probe, "hulkset")) {
         /* Run the original HULKSET.EXE under this host so its registry writes land in
@@ -54,6 +60,7 @@ static BOOL WINAPI sh_CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTE
         return CreateProcessA(g_host.host_exe, line, pa, ta, inherit, flags, env, g_host.root, si, pi);
     }
     return CreateProcessA(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi);
+#endif
 }
 
 static HANDLE WINAPI sh_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa,

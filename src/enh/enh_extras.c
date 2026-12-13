@@ -8,7 +8,7 @@
 #include "host/hostlog.h"
 
 #include <windows.h>
-#include <bcrypt.h>
+#include "host/sha256_pure.h"
 #include <ctype.h>
 #include <direct.h>
 #include <stdio.h>
@@ -47,24 +47,16 @@ static int compute_sha256_and_check_size(const char *path, uint8_t out_hash[32])
     }
     fseek(fp, 0, SEEK_SET);
 
-    BCRYPT_ALG_HANDLE alg = NULL;
-    BCRYPT_HASH_HANDLE h = NULL;
-    int rc = -1;
-    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) == 0 &&
-        BCryptCreateHash(alg, &h, NULL, 0, NULL, 0, 0) == 0) {
-        uint8_t buf[16384];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) {
-            BCryptHashData(h, buf, (ULONG)n, 0);
-        }
-        if (BCryptFinishHash(h, out_hash, 32, 0) == 0) {
-            rc = 0;
-        }
+    sh_sha256_ctx ctx;
+    sh_sha256_init(&ctx);
+    uint8_t buf[16384];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) {
+        sh_sha256_update(&ctx, buf, n);
     }
-    if (h) BCryptDestroyHash(h);
-    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
     fclose(fp);
-    return rc;
+    sh_sha256_final(&ctx, out_hash);
+    return 0;
 }
 
 static void format_mission_title(const char *filename, char *out, size_t out_sz) {

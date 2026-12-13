@@ -1210,8 +1210,8 @@ static uint32_t __cdecl reimpl_Netplay_RunLobby(int32_t mission, char *is_host, 
     if (g_cfg.net_player_name[0] != '\0') {
         snprintf(player_name + 1, 19u, "%s", g_cfg.net_player_name);
     } else {
-        DWORD ulen = 19u;
-        GetUserNameA(player_name + 1, &ulen);
+        const char *u = getenv("USERNAME");
+        snprintf(player_name + 1, 19u, "%s", (u && u[0]) ? u : "Marine");
     }
 
     char sess_name[32];

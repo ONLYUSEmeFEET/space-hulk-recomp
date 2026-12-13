@@ -1025,8 +1025,13 @@ static uint32_t __cdecl reimpl_Math_InitSinCosTables(void) {
     for (int i = 0; i < 0x100; ++i) {
         long double ang = ((long double)i * (long double)c1) * (long double)c2;
         long double cv, sv;
+#ifdef _MSC_VER
+        cv = cos((double)ang);
+        sv = sin((double)ang);
+#else
         __asm__ volatile ("fcos" : "=t"(cv) : "0"(ang));
         __asm__ volatile ("fsin" : "=t"(sv) : "0"(ang));
+#endif
         cos_tbl[i] = (int32_t)(cv * (long double)c3);
         sin_tbl[i] = (int32_t)(sv * (long double)c3);
     }
