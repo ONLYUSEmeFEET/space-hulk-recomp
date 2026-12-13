@@ -79,11 +79,16 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     case WM_LBUTTONDOWN: case WM_LBUTTONUP:
     case WM_RBUTTONDOWN: case WM_RBUTTONUP:
     case WM_MBUTTONDOWN: case WM_MBUTTONUP: {
+        if (g_host.replay_path[0]) return 0;
         int fx = 0, fy = 0;
         ddshim_map_client_to_fb((short)LOWORD(lp), (short)HIWORD(lp), &fx, &fy);
         lp = MAKELPARAM((WORD)fx, (WORD)fy);
         break;
     }
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+        if (g_host.replay_path[0]) return 0;
+        break;
     case WM_PAINT: {
         LRESULT r = CallWindowProcA(s_guest_wndproc, hwnd, msg, wp, lp);
         ddshim_repaint();
@@ -102,9 +107,9 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         if (wp == VK_RETURN) return 0;
         break;
     case WM_ACTIVATEAPP:
-        /* Keep the guest active in deterministic/headless record & replay runs so focus loss
-         * on the desktop never pauses the simulation loop. */
-        if (g_host.deterministic && wp == 0) wp = 1;
+        /* Keep the guest active in deterministic/headless runs AND in netplay mode so
+         * focus loss (Alt-Tab or 2-window same-PC play) never freezes the lockstep loop. */
+        if ((g_host.deterministic || g_cfg.net_enabled) && wp == 0) wp = 1;
         break;
     default:
         break;

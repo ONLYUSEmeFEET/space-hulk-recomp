@@ -74,6 +74,15 @@ static void set_defaults(void) {
     g_cfg.gp_bind[GPA_AIM_MODIFIER]       = GP_RB;
     g_cfg.gp_bind[GPA_CURSOR_LEFT_CLICK]  = GP_A;
     g_cfg.gp_bind[GPA_CURSOR_RIGHT_CLICK] = GP_B;
+
+    g_cfg.difficulty = 128;
+    g_cfg.difficulty_overridden = 0;
+
+    g_cfg.net_enabled = 0;
+    g_cfg.net_port = 23456;
+    g_cfg.net_connect_host[0] = '\0';
+    g_cfg.net_connect_port = 0;
+    g_cfg.net_player_name[0] = '\0';
 }
 
 static char *trim(char *s) {
@@ -221,7 +230,23 @@ static void write_default_ini(const char *path) {
         "btn_look_modifier = LB\n"
         "btn_aim_modifier = RB\n"
         "btn_cursor_left_click = A\n"
-        "btn_cursor_right_click = B\n",
+        "btn_cursor_right_click = B\n"
+        "\n"
+        "[Gameplay]\n"
+        "; Retail HULKSET.EXE difficulty slider: easy (0), normal (128, default), hard (255),\n"
+        "; or any integer 0..255. In multiplayer, the host's difficulty governs the match.\n"
+        "difficulty = normal\n"
+        "\n"
+        "[Network]\n"
+        "; 0 = standard solo Librarium menus (default), 1 = enable vanilla DirectPlay/UDP multiplayer menus\n"
+        "; (can also be enabled per launch via --netplay or --connect <ip>)\n"
+        "enabled = 0\n"
+        "; UDP port for hosting and LAN discovery (1024..65535, default 23456)\n"
+        "port = 23456\n"
+        "; Optional remote host IPv4 or hostname[:port] for Internet/VPN play (blank = LAN + localhost auto-discovery)\n"
+        "connect_host =\n"
+        "; Optional player name up to 18 chars (blank = Windows username)\n"
+        "player_name =\n",
         fp);
     fclose(fp);
     hl_log("cfg: created default %s", path);
@@ -328,6 +353,20 @@ void host_config_load(const char *path) {
                     }
                 }
             }
+        } else if (_stricmp(section, "Gameplay") == 0) {
+            if (_stricmp(key, "difficulty") == 0 && *val) {
+                host_config_set_difficulty(val);
+            }
+        } else if (_stricmp(section, "Network") == 0) {
+            if (_stricmp(key, "enabled") == 0) {
+                g_cfg.net_enabled = atoi(val) != 0 ? 1 : 0;
+            } else if (_stricmp(key, "port") == 0 && *val) {
+                g_cfg.net_port = clamp_int(atoi(val), 1024, 65535);
+            } else if (_stricmp(key, "connect_host") == 0 && *val) {
+                host_config_set_connect(val);
+            } else if (_stricmp(key, "player_name") == 0 && *val) {
+                snprintf(g_cfg.net_player_name, sizeof(g_cfg.net_player_name), "%.18s", val);
+            }
         }
     }
     fclose(fp);
@@ -338,11 +377,11 @@ void host_config_load(const char *path) {
         if (overrides[i] != 0) g_cfg.kb_vk[i] = overrides[i];
     }
 
-    hl_log("cfg: loaded %s (fs=%d scale=%d int_scale=%d vol=%d/%d/%d/%d kb=%s gp=%d)",
+    hl_log("cfg: loaded %s (fs=%d scale=%d int_scale=%d vol=%d/%d/%d/%d kb=%s gp=%d diff=%d net=%d port=%d)",
            path, g_cfg.fullscreen, g_cfg.window_scale, g_cfg.integer_scale,
            g_cfg.master_volume, g_cfg.music_volume, g_cfg.voice_volume, g_cfg.sfx_volume,
            g_cfg.kb_preset_wasd ? "wasd" : (g_cfg.kb_overridden ? "custom" : "retail"),
-           g_cfg.gp_enabled);
+           g_cfg.gp_enabled, g_cfg.difficulty, g_cfg.net_enabled, g_cfg.net_port);
 }
 
 void host_config_save_fullscreen(int fullscreen) {
@@ -402,9 +441,69 @@ void host_config_save_fullscreen(int fullscreen) {
     }
 }
 
+void host_config_set_connect(const char *host_port) {
+    if (!host_port || !*host_port) {
+        g_cfg.net_connect_host[0] = '\0';
+        g_cfg.net_connect_port = 0;
+        return;
+    }
+    const char *colon = strrchr(host_port, ':');
+    if (colon && colon > host_port && isdigit((unsigned char)colon[1])) {
+        size_t hlen = (size_t)(colon - host_port);
+        if (hlen >= sizeof(g_cfg.net_connect_host)) hlen = sizeof(g_cfg.net_connect_host) - 1;
+        memcpy(g_cfg.net_connect_host, host_port, hlen);
+        g_cfg.net_connect_host[hlen] = '\0';
+        g_cfg.net_connect_port = clamp_int(atoi(colon + 1), 1024, 65535);
+    } else {
+        snprintf(g_cfg.net_connect_host, sizeof(g_cfg.net_connect_host), "%s", host_port);
+        g_cfg.net_connect_port = 0;
+    }
+}
+
+void host_config_set_difficulty(const char *val) {
+    if (!val || !*val) return;
+    if (_stricmp(val, "easy") == 0) {
+        g_cfg.difficulty = 0;
+    } else if (_stricmp(val, "normal") == 0) {
+        g_cfg.difficulty = 128;
+    } else if (_stricmp(val, "hard") == 0) {
+        g_cfg.difficulty = 255;
+    } else {
+        g_cfg.difficulty = clamp_int(atoi(val), 0, 255);
+    }
+    g_cfg.difficulty_overridden = 1;
+}
+
 void host_config_apply_keyboard_to_setup(uint8_t setup_cu[48]) {
     if (!setup_cu) return;
     if (g_host.deterministic || g_host.replay_path[0] || g_host.is_setup) return;
     if (!g_cfg.kb_overridden) return;
     memcpy(setup_cu + 0x14, g_cfg.kb_vk, HK_ACTION_COUNT);
+}
+
+void host_config_apply_gameplay_to_setup(uint8_t setup_cu[48]) {
+    if (!setup_cu) return;
+    if (g_host.deterministic || g_host.replay_path[0] || g_host.is_setup) return;
+    if (!g_cfg.difficulty_overridden) return;
+    uint32_t d = (uint32_t)clamp_int(g_cfg.difficulty, 0, 255);
+    memcpy(setup_cu, &d, sizeof(d));
+}
+
+void host_config_apply_network_to_setup(uint8_t setup_lm[0x68]) {
+    if (!setup_lm) return;
+    if (g_host.deterministic || g_host.replay_path[0] || g_host.is_setup) {
+        setup_lm[0x64] = 0;
+        return;
+    }
+    if (g_cfg.net_enabled) {
+        /* Deterministic UDP Service Provider GUID: {5348554C-4B55-4450-9001-000000000001} */
+        static const uint8_t k_udp_sp_guid[16] = {
+            0x4C, 0x55, 0x48, 0x53, 0x55, 0x4B, 0x50, 0x44,
+            0x90, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01
+        };
+        memcpy(setup_lm + 0x04, k_udp_sp_guid, sizeof(k_udp_sp_guid));
+        setup_lm[0x64] = 1;
+    } else {
+        setup_lm[0x64] = 0;
+    }
 }

@@ -78,6 +78,17 @@ typedef struct HostConfig {
     int   gp_right_stick_cursor;     /* 1 = right stick moves 320x240 cursor */
     float gp_cursor_speed;           /* 320x240 pixels/sec */
     HostGpButton gp_bind[GPA_COUNT];
+
+    /* [Gameplay] */
+    int   difficulty;                /* 0..255 (0=easy, 128=normal, 255=hard) */
+    int   difficulty_overridden;
+
+    /* [Network] */
+    int   net_enabled;               /* 0 = solo menus (default), 1 = retail MP menus */
+    int   net_port;                  /* UDP port for host bind & LAN broadcast (default 23456) */
+    char  net_connect_host[128];     /* optional direct IPv4/hostname for WAN/VPN join */
+    int   net_connect_port;          /* optional remote port override (0 = use net_port) */
+    char  net_player_name[20];       /* optional player name override (blank = OS username) */
 } HostConfig;
 
 extern HostConfig g_cfg;
@@ -89,7 +100,17 @@ void host_config_load(const char *path);
 /* Update the fullscreen key in-place inside g_cfg.path (preserving comments). */
 void host_config_save_fullscreen(int fullscreen);
 
-/* Apply configured keyboard bindings into a 48-byte HKCU Setup blob when live. */
+/* Parse "host" or "host:port" into g_cfg.net_connect_host / net_connect_port. */
+void host_config_set_connect(const char *host_port);
+
+/* Parse "easy"/"normal"/"hard" or "0".."255" into g_cfg.difficulty. */
+void host_config_set_difficulty(const char *val);
+
+/* Apply configured keyboard/difficulty overrides into a 48-byte HKCU Setup blob when live. */
 void host_config_apply_keyboard_to_setup(uint8_t setup_cu[48]);
+void host_config_apply_gameplay_to_setup(uint8_t setup_cu[48]);
+
+/* Apply configured [Network] DirectPlay enable/provider GUID into a 104-byte HKLM Setup blob. */
+void host_config_apply_network_to_setup(uint8_t setup_lm[0x68]);
 
 #endif /* SH_HOST_CONFIG_H */

@@ -37,6 +37,7 @@ void reimpl_register_hal_system_crt(void);
 void reimpl_register_hal_ddraw_input(void);
 void reimpl_register_hal_audio_media(void);
 void reimpl_register_hal_netplay_entry(void);
+void reimpl_register_netplay_dplay(void);
 
 void reimpl_register_all(void) {
     reimpl_register_math_rng_grid();
@@ -73,4 +74,5 @@ void reimpl_register_all(void) {
     reimpl_register_hal_ddraw_input();
     reimpl_register_hal_audio_media();
     reimpl_register_hal_netplay_entry();
+    reimpl_register_netplay_dplay();
 }

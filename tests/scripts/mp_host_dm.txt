@@ -1,0 +1,34 @@
+# Host Deathmatch script (HUNT):
+30  key ESCAPE
+160 key RETURN
+260 key RETURN
+# Page 0x0D: Down to "Start network mission", Enter
+340 key DOWN
+360 key RETURN
+# Page 1: Down x4 to "Network Missions", Enter
+400 key DOWN
+415 key DOWN
+430 key DOWN
+445 key DOWN
+460 key RETURN
+# Page 0x0F: Down to "Deathmatch Missions" (item 1), Enter
+500 key DOWN
+515 key RETURN
+# Page 0x11: "Hunt" (HUNT, item 0), Enter
+550 key RETURN
+# Briefing screen: Enter to enter Lobby
+590 key RETURN
+# Lobby: claim Terminator #0 (row 1)
+660 key RETURN
+# Launch once Client claims slot #1
+900 key RETURN
+960 key RETURN
+1020 key RETURN
+# Live Deathmatch ticks
+1100 down UP
+1160 up UP
+1180 key SPACE
+1220 down RIGHT
+1250 up RIGHT
+1280 key SPACE
+1650 quit

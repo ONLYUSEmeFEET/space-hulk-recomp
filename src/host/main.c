@@ -307,6 +307,11 @@ int main(int argc, char **argv) {
     char cfg_arg[MAX_PATH] = "";
     char guest_args[512] = "";
     int cli_windowed = 0;
+    int cli_netplay = 0;
+    int cli_net_port = 0;
+    char cli_connect[128] = "";
+    char cli_player_name[20] = "";
+    char cli_difficulty[32] = "";
     memset(&g_host, 0, sizeof(g_host));
     g_host.win_scale = 3;
     g_host.rng_seed = 0x00125295u; /* original Hal_GetFixedRngSeed (0x00432880) */
@@ -338,6 +343,17 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--fullscreen")) {
             g_host.windowed = 0;
             cli_windowed = 1;
+        } else if (!strcmp(argv[i], "--netplay")) {
+            cli_netplay = 1;
+        } else if (!strcmp(argv[i], "--connect") && i + 1 < argc) {
+            cli_netplay = 1;
+            snprintf(cli_connect, sizeof(cli_connect), "%s", argv[++i]);
+        } else if (!strcmp(argv[i], "--port") && i + 1 < argc) {
+            cli_net_port = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--name") && i + 1 < argc) {
+            snprintf(cli_player_name, sizeof(cli_player_name), "%.18s", argv[++i]);
+        } else if (!strcmp(argv[i], "--difficulty") && i + 1 < argc) {
+            snprintf(cli_difficulty, sizeof(cli_difficulty), "%s", argv[++i]);
         } else if (!strcmp(argv[i], "--")) {
             for (++i; i < argc; ++i) {
                 strncat(guest_args, " ", sizeof(guest_args) - strlen(guest_args) - 1);
@@ -387,6 +403,11 @@ int main(int argc, char **argv) {
     if (cfg_arg[0]) abs_path(cfg_arg, cfg_path);
     else snprintf(cfg_path, sizeof(cfg_path), "%s\\hulk.ini", user_dir);
     host_config_load(cfg_path);
+    if (cli_netplay) g_cfg.net_enabled = 1;
+    if (cli_net_port >= 1024 && cli_net_port <= 65535) g_cfg.net_port = cli_net_port;
+    if (cli_connect[0]) host_config_set_connect(cli_connect);
+    if (cli_player_name[0]) snprintf(g_cfg.net_player_name, sizeof(g_cfg.net_player_name), "%.18s", cli_player_name);
+    if (cli_difficulty[0]) host_config_set_difficulty(cli_difficulty);
     if (!cli_windowed && !g_host.deterministic && !g_host.replay_path[0]) {
         g_host.windowed = g_cfg.fullscreen ? 0 : 1;
         g_host.win_scale = g_cfg.window_scale;

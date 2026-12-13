@@ -5,6 +5,7 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#include "host/hostlog.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -91,6 +92,8 @@ static void __cdecl reimpl_Mission_PollAndSyncInput(void) {
             in_masks[slot] = pmask;
             in_extra[slot] = extra;
             if (pkt[5] != local_crc && (local_flags & 0x202u) == 0 && (flags & 0x202u) == 0) {
+                hl_log("netplay: DESYNC at tick=%u local_slot=%d (crc=%d) remote_slot=%d (crc=%d) -> exit(0x1001)",
+                       (unsigned)G_U32(0x0047A994u), (int)local_idx, (int)local_crc, (int)slot, (int)pkt[5]);
                 CALL_NET_SYNC_RESET();
                 exit(0x1001);
             }

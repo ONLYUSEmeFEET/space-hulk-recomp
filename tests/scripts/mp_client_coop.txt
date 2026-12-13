@@ -1,0 +1,27 @@
+# Client Co-op script (joins Host's SFICE session)
+30  key ESCAPE
+160 key RETURN
+# Skip Librarium door transition TGV
+260 key RETURN
+# Page 0x0D: Down x2 to "Join network mission", Enter (page 0x0E starts EnumSessions thread)
+340 key DOWN
+360 key DOWN
+380 key RETURN
+# Wait for Host session to appear in Page 0x0E, then select item 0
+700 key RETURN
+# Briefing screen: Enter to enter Lobby (joins Host's UDP session!)
+760 key RETURN
+# Lobby: Down to Terminator #1 (row 2), Enter to claim
+820 key DOWN
+840 key RETURN
+# Live co-op gameplay ticks alongside Host
+1100 down UP
+1160 up UP
+1180 key SPACE
+1200 down LEFT
+1230 up LEFT
+1250 key SPACE
+1300 down UP
+1380 up UP
+1400 key SPACE
+1650 quit

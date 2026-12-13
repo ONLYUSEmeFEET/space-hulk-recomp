@@ -17,7 +17,7 @@ LDFLAGS  := -static-libgcc -Wl,--image-base,0x20000000 -Wl,--disable-dynamicbase
             -Wl,--stack=0x20000 -Wl,--heap=0x20000 $(NXFLAG)
 # --disable-nxcompat: the guest image lives in private (non-MEM_IMAGE) memory, and with DEP on
 # ntdll rejects its SEH handlers (STATUS_INVALID_EXCEPTION_HANDLER, 0xC00001A5). See seh_selftest().
-LIBS     := -LC:/msys64/mingw32/lib -lSDL2 -lbcrypt -lgdi32 -lwinmm -lole32 -lm
+LIBS     := -LC:/msys64/mingw32/lib -lSDL2 -lbcrypt -lgdi32 -lwinmm -lole32 -lws2_32 -lm
 SDL2_DLL := C:/msys64/mingw32/bin/SDL2.dll
 
 HOST_SRCS := \
@@ -73,7 +73,8 @@ HOST_SRCS := \
 	src/reimpl/hal_system_crt.c \
 	src/reimpl/hal_ddraw_input.c \
 	src/reimpl/hal_audio_media.c \
-	src/reimpl/hal_netplay_entry.c
+	src/reimpl/hal_netplay_entry.c \
+	src/reimpl/netplay_dplay.c
 
 HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 STND_OBJS := $(patsubst src/%.c,$(BUILD)/standalone/%.o,$(HOST_SRCS))
@@ -88,7 +89,7 @@ X64_CFLAGS  := -std=c11 -O2 -g -Wall -Wextra -Wno-format-truncation -Werror=impl
                -IC:/msys64/ucrt64/include/SDL2 -MMD -MP
 X64_LDFLAGS := -static-libgcc -Wl,--image-base,0x140000000 -Wl,--dynamicbase -Wl,--nxcompat \
                -Wl,--stack=0x20000 -Wl,--heap=0x20000
-X64_LIBS    := -LC:/msys64/ucrt64/lib -lSDL2 -lbcrypt -lgdi32 -lwinmm -lole32 -lm
+X64_LIBS    := -LC:/msys64/ucrt64/lib -lSDL2 -lbcrypt -lgdi32 -lwinmm -lole32 -lws2_32 -lm
 X64_SDL2    := C:/msys64/ucrt64/bin/SDL2.dll
 X64_RES     := $(BUILD)/x64/host/hulk_x64.res
 

@@ -5,11 +5,13 @@ An accurate, native 64-bit Windows port of the 1996 PC release of *Space Hulk: V
 > [!IMPORTANT]
 > This repository and its releases contain **no copyrighted game data**. You must supply your own retail 1996 PC Win95 CD/ISO.
 
-## Highlights (`v1.0.0-vanilla`)
+## Highlights (`v1.1.0-vanilla`)
 
-- **100% Native C11 x64 Binary (`hulk_x64.exe`):** All 642 retail game functions plus 189 HAL/CRT/Audio/Entry functions (831 total) reimplemented in native C11. Zero guest x86 `.text` is mapped or executed (`PAGE_NOACCESS`, native DEP + ASLR enabled); retail `HULKW95.EXE` is used strictly as a data-only asset for `.rdata`/`.data`.
+- **100% Native C11 x64 Binary (`hulk_x64.exe`):** All 642 retail game functions plus 212 HAL/CRT/Audio/Netplay/Entry functions (854 total) reimplemented in native C11. Zero guest x86 `.text` is mapped or executed (`PAGE_NOACCESS`, native DEP + ASLR enabled); retail `HULKW95.EXE` is used strictly as a data-only asset for `.rdata`/`.data`.
 - **Bit-Exact Vanilla Parity:** Proven frame-for-frame identical to the unmodified 1996 executable on both simulation state (`sim_hash`) and 8-bit framebuffer + palette (`fb_hash`) across 7 deterministic `.shrec` replays (12,200 frames, including a 10,000-frame steady-state soak) and all **69 / 69** missions.
+- **Vanilla 1996 Network Multiplayer (LAN & Internet UDP):** Full 2–5 player Co-op and Deathmatch via a native WinSock2 UDP DirectPlay 1.0 shim (zero extra DLLs). Opt-in via `[Network] enabled = 1` in `user\hulk.ini` or `--netplay` / `--connect <ip>` on the command line, with automatic LAN/localhost discovery, direct-IP WAN connect, heartbeat disconnect detection, and wire-level interoperability across `hulk_x64.exe`, `hulk_standalone.exe`, and unmodified `HULKW95.EXE` (`hulkhost.exe --no-reimpl`).
 - **Vanilla-Preserving Host QoL (`user\hulk.ini`, auto-generated on first run):**
+  - Retail difficulty selector (`[Gameplay] difficulty = easy | normal | hard | 0..255`, matching `HULKSET.EXE`, also overridable via `--difficulty`).
   - Live `Alt+Enter` borderless fullscreen / resizable window toggle with persistent settings.
   - Optional exact `integer_scale` for crisp 320×240 multiples with 4:3 letterboxing.
   - Remappable keyboard controls (1996 retail defaults out of the box, one-line `preset = wasd` option, or individual key bindings for all 11 actions).
@@ -75,6 +77,35 @@ Xbox, PlayStation, and Switch Pro controllers are detected automatically (includ
 | `A` (`Cross`) | Virtual Left Mouse Click (confirm / widgets / orders) |
 | `B` (`Circle`) | Virtual Right Mouse Click (secondary widget / cycle) |
 
+### Difficulty & Network Multiplayer (`user\hulk.ini`)
+
+Both `[Gameplay]` difficulty and `[Network]` multiplayer are configured in `user\hulk.ini` (and can be overridden on the command line). Single-player deterministic/replay modes automatically bypass these overrides to preserve bit-exact parity.
+
+```ini
+[Gameplay]
+# Retail HULKSET.EXE difficulty: easy (0), normal (128), hard (255), or 0..255
+difficulty = normal
+
+[Network]
+# Set enabled = 1 (or pass --netplay / --connect) to show the Network Mission menu
+enabled = 0
+port = 23456
+# Leave empty for automatic LAN/localhost discovery, or set Host IP/hostname for Internet play
+connect_host =
+# Optional default multiplayer callsign (up to 19 characters)
+player_name =
+```
+
+- **LAN Play:** Enable multiplayer (`--netplay` or `enabled = 1`). One player chooses **Start network mission** (Co-op or Deathmatch); other players on the same LAN choose **Join network mission** and select the auto-discovered session.
+- **Internet (WAN) Play:** The Host forwards UDP port `23456` (or their custom `--port`) on their router and launches with `--netplay`. Clients launch with `--connect <host-ip>` (or set `connect_host = <host-ip>` in `user\hulk.ini`) and choose **Join network mission**.
+- **Same-PC 2-Window Test:**
+  ```powershell
+  # Window 1 (Host):
+  .\build\x64\hulk_x64.exe --windowed 2 --netplay --name Host1
+  # Window 2 (Client):
+  .\build\x64\hulk_x64.exe --windowed 2 --connect 127.0.0.1 --name Client2
+  ```
+
 ## Building from Source
 
 ### Requirements
@@ -100,7 +131,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 .\build\x64\hulk_x64.exe --windowed 3
 
 # 4. Package a clean Windows x64 release ZIP into dist\
-powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version v1.0.0-vanilla
+powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version v1.1.0-vanilla
 ```
 
 ### Verification Gates
@@ -108,6 +139,9 @@ powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version v1.0
 ```powershell
 # Full build + retail manifest + P1 determinism + P2/P3 A/B & x64 replay + all 69 missions:
 powershell -ExecutionPolicy Bypass -File tools\build.ps1 -VerifyOracle -VerifyAB -VerifyMissions
+
+# Automated 2-instance multiplayer gate (Co-op, Deathmatch, Difficulty, x64 vs. Retail, Disconnect):
+powershell -ExecutionPolicy Bypass -File tools\test_p3_multiplayer.ps1 -TestMode All
 ```
 
 ## Command-Line Options
@@ -117,6 +151,11 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1 -VerifyOracle -VerifyAB
 | `--windowed [N]` | Resizable window, initial client size N×(320×240) (overrides `hulk.ini`) |
 | `--fullscreen` | Borderless fullscreen window (overrides `hulk.ini`) |
 | `--config <file>` | Custom host config `.ini` path (default `user\hulk.ini`) |
+| `--difficulty <val>` | Override retail difficulty (`easy`, `normal`, `hard`, or `0..255`) |
+| `--netplay` | Enable the retail Network Mission menu and UDP DirectPlay 1.0 shim |
+| `--connect <host[:port]>` | Enable netplay and query/join a specific Host IP or hostname (implies `--netplay`) |
+| `--port <N>` | Override UDP port for hosting or direct-IP discovery (default `23456`) |
+| `--name <callsign>` | Override default multiplayer callsign (up to 19 characters) |
 | `--root <dir>` | Directory containing `HULKDATA\` (auto-detected next to or above the host) |
 | `--mission <NAME>` | Skip intro movies and menus; jump straight to a mission (e.g. `TUT1`, `TUT3`, `CMP01`) |
 | `--script <file>` | Frame-indexed input/capture script (see `src/host/script.h`, examples in `tests/scripts/`) |
@@ -148,7 +187,7 @@ The project follows an **oracle-first** architecture (see [CHARTER.md](CHARTER.m
 
 ```text
 src/host/                  Native host, PE loader, shims, config, gamepad, oracle/replay
-src/reimpl/                831 native C11 reimplemented functions (34 modules)
+src/reimpl/                854 native C11 reimplemented functions (35 modules)
 tools/                     build.ps1, package_release.ps1, verification & asset tools
 manifests/                 SHA-256 manifest of retail HULKDATA (hashes only)
 tests/replays/             Deterministic .shrec oracle verification replays

@@ -1,7 +1,7 @@
 # Packages a clean, asset-free Windows x64 Release ZIP for Space Hulk: VOTBA Recomp.
-# Usage: powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 [-Version v1.0.0-vanilla] [-SkipBuild]
+# Usage: powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 [-Version v1.1.0-vanilla] [-SkipBuild]
 param(
-    [string]$Version = "v1.0.0-vanilla",
+    [string]$Version = "v1.1.0-vanilla",
     [switch]$SkipBuild
 )
 

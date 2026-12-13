@@ -286,9 +286,13 @@ static LONG WINAPI sh_RegQueryValueExA(HKEY h, LPCSTR name, LPDWORD res, LPDWORD
             rc = ERROR_MORE_DATA;
         } else {
             memcpy(data, v->data, v->len);
-            if (name && _stricmp(name, "Setup") == 0 && v->len == 0x30u &&
-                _strnicmp(path, "HKCU\\", 5) == 0) {
-                host_config_apply_keyboard_to_setup(data);
+            if (name && _stricmp(name, "Setup") == 0) {
+                if (v->len == 0x30u && _strnicmp(path, "HKCU\\", 5) == 0) {
+                    host_config_apply_keyboard_to_setup(data);
+                    host_config_apply_gameplay_to_setup(data);
+                } else if (v->len == 0x68u && _strnicmp(path, "HKLM\\", 5) == 0) {
+                    host_config_apply_network_to_setup(data);
+                }
             }
             *cb = v->len;
             rc = ERROR_SUCCESS;
