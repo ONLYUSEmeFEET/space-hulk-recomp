@@ -11,6 +11,9 @@
 #include "host/host_config.h"
 #include "host/hostlog.h"
 #include "host/ddshim.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#endif
 
 #include <string.h>
 
@@ -86,6 +89,18 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         break;
     }
     case WM_KEYDOWN:
+        if (g_host.replay_path[0]) return 0;
+#ifdef SH_ENHANCED
+        if (wp == VK_F8 && (lp & (1 << 30)) == 0 && !g_host.deterministic) {
+            g_enh.preset_enhanced = !g_enh.preset_enhanced;
+            enh_config_save();
+            hl_log("enh: live preset switched to %s (F8)",
+                   g_enh.preset_enhanced ? "enhanced" : "authentic");
+            ddshim_repaint();
+            return 0;
+        }
+#endif
+        break;
     case WM_KEYUP:
         if (g_host.replay_path[0]) return 0;
         break;

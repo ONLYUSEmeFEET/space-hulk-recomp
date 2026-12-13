@@ -28,6 +28,10 @@
 #include "host/script.h"
 #include "host/shims.h"
 #include "host/hostlog.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#include "enh/gl_present.h"
+#endif
 
 #include <ddraw.h>
 #include <stdio.h>
@@ -112,6 +116,22 @@ static void present_locked(void) {
     DDSurf *p = s_primary;
     if (!p || !s_dd || !s_dd->hwnd) return;
     HWND hwnd = s_dd->hwnd;
+
+    RECT dst;
+    compute_dst(hwnd, p->w, p->h, &dst);
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+#ifdef SH_ENHANCED
+    if (sh_enh_gl_present_active()) {
+        int cw = rc.right - rc.left;
+        int ch = rc.bottom - rc.top;
+        if (gl_present_surface(hwnd, p->mem, p->w, p->h, p->bpp, p->pitch,
+                               p->pal ? p->pal->e : NULL, &dst, cw, ch)) {
+            s_dst = dst;
+            return;
+        }
+    }
+#endif
     HDC dc = GetDC(hwnd);
     if (!dc) return;
 
@@ -143,10 +163,6 @@ static void present_locked(void) {
         masks[2] = 0x001F;
     }
 
-    RECT dst;
-    compute_dst(hwnd, p->w, p->h, &dst);
-    RECT rc;
-    GetClientRect(hwnd, &rc);
     HBRUSH black = (HBRUSH)GetStockObject(BLACK_BRUSH);
     RECT bar;
     if (dst.top > 0) { SetRect(&bar, 0, 0, rc.right, dst.top); FillRect(dc, &bar, black); }
@@ -474,6 +490,13 @@ static HRESULT WINAPI surf_Flip(DDSurf *self, DDSurf *target, DWORD flags) {
     self->mem = self->back->mem;
     self->back->mem = t;
     ++s_flips;
+#ifdef SH_ENHANCED
+    if (g_host.gl_shot_every && (s_flips % g_host.gl_shot_every) == 0) {
+        char gl_path[MAX_PATH];
+        snprintf(gl_path, sizeof(gl_path), "%s\\gl_flip_%06lu.bmp", g_host.shot_dir, s_flips);
+        gl_present_request_shot(gl_path);
+    }
+#endif
     present_locked();
     if (s_cs_init) LeaveCriticalSection(&s_present_cs);
     if (g_host.shot_every && (s_flips % g_host.shot_every) == 0) {

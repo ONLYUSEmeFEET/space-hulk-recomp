@@ -33,6 +33,7 @@ typedef struct HostCtx {
     int     is_setup;            /* hosting HULKSET.EXE instead of HULKW95.EXE */
     HWND    game_hwnd;           /* window passed to IDirectDraw::SetCooperativeLevel */
     unsigned long shot_every;    /* save the front buffer every N flips (0 = off) */
+    unsigned long gl_shot_every; /* save the live OpenGL framebuffer every N flips (0 = off) */
     unsigned long exit_after;    /* terminate after N flips (0 = never) */
     char    shot_dir[MAX_PATH];  /* where --shot-every writes BMPs */
     char    exe_sha256[65];      /* verified SHA-256 of the mapped guest EXE */

@@ -76,9 +76,15 @@ HOST_SRCS := \
 	src/reimpl/hal_netplay_entry.c \
 	src/reimpl/netplay_dplay.c
 
-HOST_OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
-STND_OBJS := $(patsubst src/%.c,$(BUILD)/standalone/%.o,$(HOST_SRCS))
-X64_OBJS  := $(patsubst src/%.c,$(BUILD)/x64/%.o,$(HOST_SRCS))
+ENH_SRCS := \
+	src/enh/enh_config.c \
+	src/enh/gl_loader.c \
+	src/enh/gl_present.c
+
+HOST_OBJS    := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
+STND_OBJS    := $(patsubst src/%.c,$(BUILD)/standalone/%.o,$(HOST_SRCS))
+X64_OBJS     := $(patsubst src/%.c,$(BUILD)/x64/%.o,$(HOST_SRCS))
+ENH_X64_OBJS := $(patsubst src/%.c,$(BUILD)/enh_x64/%.o,$(HOST_SRCS) $(ENH_SRCS))
 STND_LDFLAGS := -static-libgcc -Wl,--image-base,0x20000000 -Wl,--disable-dynamicbase -Wl,--large-address-aware \
                 -Wl,--stack=0x20000 -Wl,--heap=0x20000
 
@@ -92,14 +98,18 @@ X64_LDFLAGS := -static-libgcc -Wl,--image-base,0x140000000 -Wl,--dynamicbase -Wl
 X64_LIBS    := -LC:/msys64/ucrt64/lib -lSDL2 -lbcrypt -lgdi32 -lwinmm -lole32 -lws2_32 -lm
 X64_SDL2    := C:/msys64/ucrt64/bin/SDL2.dll
 X64_RES     := $(BUILD)/x64/host/hulk_x64.res
+ENH_CFLAGS  := $(X64_CFLAGS) -DSH_ENHANCED
+ENH_LIBS    := $(X64_LIBS) -lopengl32
 
-.PHONY: all standalone x64 clean
+.PHONY: all standalone x64 enhanced clean
 
 all: $(BUILD)/hulkhost.exe
 
 standalone: $(BUILD)/hulk_standalone.exe
 
 x64: $(BUILD)/x64/hulk_x64.exe
+
+enhanced: $(BUILD)/x64/hulk_enhanced_x64.exe
 
 $(BUILD)/hulkhost.exe: $(HOST_OBJS)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LIBS)
@@ -111,6 +121,10 @@ $(BUILD)/hulk_standalone.exe: $(STND_OBJS)
 
 $(BUILD)/x64/hulk_x64.exe: $(X64_OBJS) $(X64_RES)
 	$(X64_CC) -o $@ $^ $(X64_LDFLAGS) $(X64_LIBS)
+	@copy /Y "$(subst /,\,$(X64_SDL2))" "$(BUILD)\x64\SDL2.dll" >nul
+
+$(BUILD)/x64/hulk_enhanced_x64.exe: $(ENH_X64_OBJS) $(X64_RES)
+	$(X64_CC) -o $@ $^ $(X64_LDFLAGS) $(ENH_LIBS)
 	@copy /Y "$(subst /,\,$(X64_SDL2))" "$(BUILD)\x64\SDL2.dll" >nul
 
 $(X64_RES): src/host/hulk_x64.rc src/host/hulk_x64.manifest
@@ -141,9 +155,22 @@ $(BUILD)/x64/reimpl/%.o: src/reimpl/%.c
 	@if not exist "$(BUILD)\x64\reimpl" mkdir "$(BUILD)\x64\reimpl"
 	$(X64_CC) $(X64_CFLAGS) -c -o $@ $<
 
+$(BUILD)/enh_x64/host/%.o: src/host/%.c
+	@if not exist "$(BUILD)\enh_x64\host" mkdir "$(BUILD)\enh_x64\host"
+	$(X64_CC) $(ENH_CFLAGS) -c -o $@ $<
+
+$(BUILD)/enh_x64/reimpl/%.o: src/reimpl/%.c
+	@if not exist "$(BUILD)\enh_x64\reimpl" mkdir "$(BUILD)\enh_x64\reimpl"
+	$(X64_CC) $(ENH_CFLAGS) -c -o $@ $<
+
+$(BUILD)/enh_x64/enh/%.o: src/enh/%.c
+	@if not exist "$(BUILD)\enh_x64\enh" mkdir "$(BUILD)\enh_x64\enh"
+	$(X64_CC) $(ENH_CFLAGS) -c -o $@ $<
+
 clean:
 	@if exist "$(BUILD)" rmdir /s /q "$(BUILD)"
 
 -include $(HOST_OBJS:.o=.d)
 -include $(STND_OBJS:.o=.d)
 -include $(X64_OBJS:.o=.d)
+-include $(ENH_X64_OBJS:.o=.d)

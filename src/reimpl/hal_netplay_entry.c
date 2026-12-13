@@ -791,6 +791,9 @@ static uint32_t __cdecl reimpl_Game_CreateWindow(HINSTANCE hinst) {
 
     WNDCLASSA wc;
     memset(&wc, 0, sizeof(wc));
+#ifdef SH_ENHANCED
+    wc.style = CS_OWNDC;
+#endif
     wc.lpfnWndProc = reimpl_Game_WndProc;
     wc.hInstance = hinst;
     wc.hIcon = s_load_icon(hinst, (LPCSTR)0x66);

@@ -1,7 +1,7 @@
-# Packages a clean, asset-free Windows x64 Release ZIP for Space Hulk: VOTBA Recomp.
-# Usage: powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 [-Version v1.1.0-vanilla] [-SkipBuild]
+# Packages a clean, asset-free Windows x64 Release ZIP for Space Hulk: VOTBA Recomp (Enhanced).
+# Usage: powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 [-Version v2.0.0-enhanced] [-SkipBuild]
 param(
-    [string]$Version = "v1.1.0-vanilla",
+    [string]$Version = "v2.0.0-enhanced",
     [switch]$SkipBuild
 )
 
@@ -14,18 +14,18 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Build failed (exit $LASTEXITCODE)" }
     }
 
-    $exeSrc = Join-Path $RepoRoot "build\x64\hulk_x64.exe"
+    $exeSrc = Join-Path $RepoRoot "build\x64\hulk_enhanced_x64.exe"
     $sdlSrc = Join-Path $RepoRoot "build\x64\SDL2.dll"
     if (-not (Test-Path $exeSrc)) { throw "Missing $exeSrc" }
     if (-not (Test-Path $sdlSrc)) { throw "Missing $sdlSrc" }
 
     # 1. Verify DLL imports (no unexpected MSYS2/MinGW runtime DLLs)
-    Write-Host "[pkg] Checking PE imports of hulk_x64.exe..."
+    Write-Host "[pkg] Checking PE imports of hulk_enhanced_x64.exe..."
     $dllLines = & C:\msys64\ucrt64\bin\objdump.exe -p $exeSrc | Select-String "DLL Name:"
     foreach ($line in $dllLines) {
         $dll = ($line.Line -replace '.*DLL Name:\s*', '').Trim()
         if ($dll -match 'libgcc|libstdc|libwinpthread|msys-') {
-            throw "Unexpected MinGW/MSYS2 runtime dependency in hulk_x64.exe: $dll"
+            throw "Unexpected MinGW/MSYS2 runtime dependency in hulk_enhanced_x64.exe: $dll"
         }
     }
     Write-Host "[pkg] DLL imports OK ($($dllLines.Count) entries, only SDL2.dll bundled)"
@@ -40,14 +40,14 @@ try {
     if (Test-Path $zipPath)  { Remove-Item -Force $zipPath }
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
-    Copy-Item $exeSrc (Join-Path $stageDir "hulk_x64.exe")
+    Copy-Item $exeSrc (Join-Path $stageDir "hulk_enhanced_x64.exe")
     Copy-Item $sdlSrc (Join-Path $stageDir "SDL2.dll")
     Copy-Item (Join-Path $RepoRoot "README.md") (Join-Path $stageDir "README.md")
     Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $stageDir "LICENSE")
     Copy-Item (Join-Path $RepoRoot "THIRD_PARTY_NOTICES.md") (Join-Path $stageDir "THIRD_PARTY_NOTICES.md")
 
-    # Strip debug symbols from staged release binary only (keep build/x64/hulk_x64.exe with symbols for dev)
-    & C:\msys64\ucrt64\bin\strip.exe --strip-unneeded (Join-Path $stageDir "hulk_x64.exe")
+    # Strip debug symbols from staged release binary only (keep build/x64/hulk_enhanced_x64.exe with symbols for dev)
+    & C:\msys64\ucrt64\bin\strip.exe --strip-unneeded (Join-Path $stageDir "hulk_enhanced_x64.exe")
     if ($LASTEXITCODE -ne 0) { throw "strip failed" }
 
     # 3. Clean-PATH smoke test from staged folder (verifies zero missing DLLs under Explorer PATH)
@@ -60,8 +60,10 @@ try {
         $oldPath = $env:PATH
         try {
             $env:PATH = "C:\Windows\System32;C:\Windows"
-            & (Join-Path $stageDir "hulk_x64.exe") --windowed 2 --root $dataRoot --mission TUT1 --deterministic --fast --exit-after 30 --config (Join-Path $scratchDir "hulk.ini") --log (Join-Path $scratchDir "smoke.log")
-            if ($LASTEXITCODE -ne 0) { throw "Staged bare-PATH smoke test failed (exit $LASTEXITCODE)" }
+            & (Join-Path $stageDir "hulk_enhanced_x64.exe") --authentic --windowed 2 --root $dataRoot --mission TUT1 --deterministic --fast --exit-after 30 --config (Join-Path $scratchDir "hulk_enhanced.ini") --log (Join-Path $scratchDir "smoke_auth.log")
+            if ($LASTEXITCODE -ne 0) { throw "Staged bare-PATH Authentic smoke test failed (exit $LASTEXITCODE)" }
+            & (Join-Path $stageDir "hulk_enhanced_x64.exe") --enhanced --windowed 2 --root $dataRoot --mission TUT1 --exit-after 30 --config (Join-Path $scratchDir "hulk_enhanced.ini") --log (Join-Path $scratchDir "smoke_enh.log")
+            if ($LASTEXITCODE -ne 0) { throw "Staged bare-PATH Enhanced smoke test failed (exit $LASTEXITCODE)" }
         } finally {
             $env:PATH = $oldPath
         }
@@ -69,11 +71,11 @@ try {
         $stageUser = Join-Path $stageDir "user"
         if (Test-Path $stageUser) { Remove-Item -Recurse -Force $stageUser }
         Remove-Item -Recurse -Force $scratchDir
-        Write-Host "[pkg] Bare-PATH smoke test PASS"
+        Write-Host "[pkg] Bare-PATH smoke test PASS (Authentic + Enhanced)"
     }
 
     # 4. Asset-cleanliness audit on staged directory
-    $allowed = @("hulk_x64.exe", "SDL2.dll", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md")
+    $allowed = @("hulk_enhanced_x64.exe", "SDL2.dll", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md")
     $stagedFiles = Get-ChildItem -Recurse $stageDir
     foreach ($f in $stagedFiles) {
         if ($f.PSIsContainer -or ($allowed -notcontains $f.Name)) {

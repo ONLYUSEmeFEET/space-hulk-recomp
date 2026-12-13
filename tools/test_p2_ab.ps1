@@ -10,7 +10,8 @@ Set-Location $repo
 
 if (-not (Test-Path 'build\hulkhost.exe'))        { throw "build\hulkhost.exe not found; run tools\build.ps1 first" }
 if (-not (Test-Path 'build\hulk_standalone.exe')) { throw "build\hulk_standalone.exe not found; run tools\build.ps1 first" }
-if (-not (Test-Path 'build\x64\hulk_x64.exe'))    { throw "build\x64\hulk_x64.exe not found; run tools\build.ps1 first" }
+if (-not (Test-Path 'build\x64\hulk_x64.exe'))          { throw "build\x64\hulk_x64.exe not found; run tools\build.ps1 first" }
+if (-not (Test-Path 'build\x64\hulk_enhanced_x64.exe')) { throw "build\x64\hulk_enhanced_x64.exe not found; run tools\build.ps1 first" }
 if (-not (Test-Path 'data\HULKDATA\BIN\HULKW95.EXE')) { throw "data\HULKDATA not found" }
 
 $env:HULKHOST_HEADLESS = '1'
@@ -46,9 +47,11 @@ foreach ($r in $replays) {
     if ($p.ExitCode -ne 0) { throw "A/B VERIFY FAILED on $($r.Name)" }
     $abLogs += $abLog
 
-    foreach ($bin in @(@{n='standalone'; exe='build\hulk_standalone.exe'; log="build\user\stnd_$($r.BaseName).log"},
-                       @{n='x64';        exe='build\x64\hulk_x64.exe';    log="build\x64\user\x64_$($r.BaseName).log"})) {
-        $p2 = Start-Process -FilePath $bin.exe -ArgumentList '--windowed','2','--fast','--replay',$r.FullName,'--log',$bin.log -PassThru
+    foreach ($bin in @(@{n='standalone'; exe='build\hulk_standalone.exe';          log="build\user\stnd_$($r.BaseName).log";        extra=@()},
+                       @{n='x64';        exe='build\x64\hulk_x64.exe';             log="build\x64\user\x64_$($r.BaseName).log";     extra=@()},
+                       @{n='enh-auth';   exe='build\x64\hulk_enhanced_x64.exe';    log="build\x64\user\enh_$($r.BaseName).log";     extra=@('--authentic')})) {
+        $argList = @('--windowed','2','--fast') + $bin.extra + @('--replay',$r.FullName,'--log',$bin.log)
+        $p2 = Start-Process -FilePath $bin.exe -ArgumentList $argList -PassThru
         if (-not $p2.WaitForExit(180000)) {
             Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
             throw "TIMEOUT in $($bin.n) replay on $($r.Name)"

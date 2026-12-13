@@ -1,0 +1,274 @@
+/*
+ * enh_config.c - [Enhanced] INI parser and atomic writer for user/hulk_enhanced.ini.
+ */
+#include "enh/enh_config.h"
+#include "host/hostlog.h"
+
+#include <windows.h>
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+EnhConfig g_enh;
+
+static char *trim_ws(char *s) {
+    while (*s && isspace((unsigned char)*s)) ++s;
+    size_t n = strlen(s);
+    while (n > 0 && isspace((unsigned char)s[n - 1])) s[--n] = '\0';
+    return s;
+}
+
+static float clamp_f(float v, float lo, float hi) {
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+static int clamp_i(int v, int lo, int hi) {
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+static const char *filter_name(EnhTexFilter f) {
+    switch (f) {
+    case ENH_FILTER_SHARP_BILINEAR: return "sharp";
+    case ENH_FILTER_LINEAR:         return "linear";
+    default:                        return "nearest";
+    }
+}
+
+static const char *light_name(EnhLightMode m) {
+    return (m == ENH_LIGHT_SMOOTH) ? "smooth" : "palette";
+}
+
+static const char *pip_layout_name(EnhPipLayout l) {
+    return (l == ENH_PIP_RIGHT) ? "right" : "top";
+}
+
+static const char *pip_size_name(EnhPipSize s) {
+    switch (s) {
+    case ENH_PIP_SMALL: return "small";
+    case ENH_PIP_LARGE: return "large";
+    default:            return "medium";
+    }
+}
+
+static void enh_set_defaults(void) {
+    memset(&g_enh, 0, sizeof(g_enh));
+    g_enh.preset_enhanced    = 1;
+    g_enh.gl_presenter       = 1;
+    g_enh.gpu_3d             = 1;
+    g_enh.widescreen         = 1;
+    g_enh.fov_scale          = 1.00f;
+    g_enh.hud_4_3_safe       = 0;
+    g_enh.texture_filter     = ENH_FILTER_NEAREST;
+    g_enh.lighting_mode      = ENH_LIGHT_PALETTE;
+    g_enh.crt_scanlines      = 0;
+    g_enh.vsync              = 1;
+    g_enh.fps_cap            = 0;
+    g_enh.camera_interp      = 1;
+    g_enh.pip_enabled        = 1;
+    g_enh.pip_layout         = ENH_PIP_RIGHT;
+    g_enh.pip_size           = ENH_PIP_MEDIUM;
+    g_enh.pip_visor_fx       = 1;
+    g_enh.mouse_turn         = 1;
+    g_enh.mouse_sensitivity  = 1.00f;
+    g_enh.mouse_invert_y     = 0;
+    g_enh.gamepad_twin_stick = 1;
+    g_enh.overlay_vk         = VK_F10;
+}
+
+static void write_enhanced_section(FILE *fp) {
+    fprintf(fp,
+        "\n[Enhanced]\n"
+        "# Master preset: enhanced (default) or authentic (100%% bit-exact 1996 320x240)\n"
+        "# Press F8 in-game to toggle Enhanced / Authentic, F9 for PIP Cams, F10 for Settings Overlay.\n"
+        "preset = %s\n"
+        "gl_presenter = %d\n"
+        "gpu_3d = %d\n"
+        "widescreen = %d\n"
+        "fov_scale = %.2f\n"
+        "hud_4_3_safe = %d\n"
+        "# texture_filter: nearest (crisp pixel art), sharp (sharp-bilinear), linear\n"
+        "texture_filter = %s\n"
+        "# lighting_mode: palette (authentic 8-level LUT) or smooth\n"
+        "lighting_mode = %s\n"
+        "crt_scanlines = %d\n"
+        "vsync = %d\n"
+        "fps_cap = %d\n"
+        "camera_interp = %d\n"
+        "pip_enabled = %d\n"
+        "# pip_layout: top or right; pip_size: small, medium, large\n"
+        "pip_layout = %s\n"
+        "pip_size = %s\n"
+        "pip_visor_fx = %d\n"
+        "mouse_turn = %d\n"
+        "mouse_sensitivity = %.2f\n"
+        "mouse_invert_y = %d\n"
+        "gamepad_twin_stick = %d\n",
+        g_enh.preset_enhanced ? "enhanced" : "authentic",
+        g_enh.gl_presenter,
+        g_enh.gpu_3d,
+        g_enh.widescreen,
+        g_enh.fov_scale,
+        g_enh.hud_4_3_safe,
+        filter_name(g_enh.texture_filter),
+        light_name(g_enh.lighting_mode),
+        g_enh.crt_scanlines,
+        g_enh.vsync,
+        g_enh.fps_cap,
+        g_enh.camera_interp,
+        g_enh.pip_enabled,
+        pip_layout_name(g_enh.pip_layout),
+        pip_size_name(g_enh.pip_size),
+        g_enh.pip_visor_fx,
+        g_enh.mouse_turn,
+        g_enh.mouse_sensitivity,
+        g_enh.mouse_invert_y,
+        g_enh.gamepad_twin_stick);
+}
+
+void enh_config_load(const char *path) {
+    enh_set_defaults();
+    if (!path || !*path) return;
+    snprintf(g_enh.path, sizeof(g_enh.path), "%s", path);
+
+    FILE *fp = fopen(path, "r");
+    if (!fp) {
+        FILE *app = fopen(path, "a");
+        if (app) {
+            write_enhanced_section(app);
+            fclose(app);
+        }
+        return;
+    }
+
+    char section[64] = "";
+    char line[512];
+    int found_section = 0;
+
+    while (fgets(line, sizeof(line), fp)) {
+        for (char *p = line; *p; ++p) {
+            if (*p == ';' || *p == '#') { *p = '\0'; break; }
+        }
+        char *s = trim_ws(line);
+        if (*s == '\0') continue;
+        if (*s == '[') {
+            char *end = strchr(s, ']');
+            if (end) {
+                *end = '\0';
+                snprintf(section, sizeof(section), "%s", trim_ws(s + 1));
+                if (_stricmp(section, "Enhanced") == 0) found_section = 1;
+            }
+            continue;
+        }
+        if (_stricmp(section, "Enhanced") != 0) continue;
+
+        char *eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char *key = trim_ws(s);
+        char *val = trim_ws(eq + 1);
+
+        if (_stricmp(key, "preset") == 0) {
+            g_enh.preset_enhanced = (_stricmp(val, "authentic") == 0) ? 0 : 1;
+        } else if (_stricmp(key, "gl_presenter") == 0) {
+            g_enh.gl_presenter = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "gpu_3d") == 0) {
+            g_enh.gpu_3d = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "widescreen") == 0) {
+            g_enh.widescreen = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "fov_scale") == 0) {
+            g_enh.fov_scale = clamp_f((float)atof(val), 0.75f, 1.35f);
+        } else if (_stricmp(key, "hud_4_3_safe") == 0) {
+            g_enh.hud_4_3_safe = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "texture_filter") == 0) {
+            if (_stricmp(val, "linear") == 0) g_enh.texture_filter = ENH_FILTER_LINEAR;
+            else if (_stricmp(val, "sharp") == 0) g_enh.texture_filter = ENH_FILTER_SHARP_BILINEAR;
+            else g_enh.texture_filter = ENH_FILTER_NEAREST;
+        } else if (_stricmp(key, "lighting_mode") == 0) {
+            g_enh.lighting_mode = (_stricmp(val, "smooth") == 0) ? ENH_LIGHT_SMOOTH : ENH_LIGHT_PALETTE;
+        } else if (_stricmp(key, "crt_scanlines") == 0) {
+            g_enh.crt_scanlines = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "vsync") == 0) {
+            g_enh.vsync = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "fps_cap") == 0) {
+            int cap = atoi(val);
+            g_enh.fps_cap = (cap <= 0) ? 0 : clamp_i(cap, 30, 240);
+        } else if (_stricmp(key, "camera_interp") == 0) {
+            g_enh.camera_interp = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "pip_enabled") == 0) {
+            g_enh.pip_enabled = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "pip_layout") == 0) {
+            g_enh.pip_layout = (_stricmp(val, "top") == 0) ? ENH_PIP_TOP : ENH_PIP_RIGHT;
+        } else if (_stricmp(key, "pip_size") == 0) {
+            if (_stricmp(val, "small") == 0) g_enh.pip_size = ENH_PIP_SMALL;
+            else if (_stricmp(val, "large") == 0) g_enh.pip_size = ENH_PIP_LARGE;
+            else g_enh.pip_size = ENH_PIP_MEDIUM;
+        } else if (_stricmp(key, "pip_visor_fx") == 0) {
+            g_enh.pip_visor_fx = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "mouse_turn") == 0) {
+            g_enh.mouse_turn = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "mouse_sensitivity") == 0) {
+            g_enh.mouse_sensitivity = clamp_f((float)atof(val), 0.20f, 4.00f);
+        } else if (_stricmp(key, "mouse_invert_y") == 0) {
+            g_enh.mouse_invert_y = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "gamepad_twin_stick") == 0) {
+            g_enh.gamepad_twin_stick = atoi(val) != 0 ? 1 : 0;
+        }
+    }
+    fclose(fp);
+
+    if (!found_section && !g_host.deterministic && !g_host.replay_path[0]) {
+        FILE *app = fopen(path, "a");
+        if (app) {
+            write_enhanced_section(app);
+            fclose(app);
+            hl_log("enh_cfg: appended default [Enhanced] section to %s", path);
+        }
+    }
+
+    hl_log("enh_cfg: preset=%s gl=%d gpu3d=%d wide=%d filter=%s light=%s crt=%d vsync=%d interp=%d pip=%d(%s/%s)",
+           g_enh.preset_enhanced ? "enhanced" : "authentic",
+           g_enh.gl_presenter, g_enh.gpu_3d, g_enh.widescreen,
+           filter_name(g_enh.texture_filter), light_name(g_enh.lighting_mode),
+           g_enh.crt_scanlines, g_enh.vsync, g_enh.camera_interp,
+           g_enh.pip_enabled, pip_layout_name(g_enh.pip_layout), pip_size_name(g_enh.pip_size));
+}
+
+void enh_config_save(void) {
+    if (!g_enh.path[0] || g_host.deterministic || g_host.replay_path[0]) return;
+
+    char tmp_path[300];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.enh.tmp", g_enh.path);
+    FILE *out = fopen(tmp_path, "w");
+    if (!out) return;
+
+    FILE *in = fopen(g_enh.path, "r");
+    if (in) {
+        char line[512];
+        int in_enh = 0;
+        while (fgets(line, sizeof(line), in)) {
+            char copy[512];
+            snprintf(copy, sizeof(copy), "%s", line);
+            char *s = trim_ws(copy);
+            if (*s == '[') {
+                char *end = strchr(s, ']');
+                if (end) {
+                    *end = '\0';
+                    in_enh = (_stricmp(trim_ws(s + 1), "Enhanced") == 0);
+                }
+                if (!in_enh) fputs(line, out);
+                continue;
+            }
+            if (!in_enh) fputs(line, out);
+        }
+        fclose(in);
+    }
+
+    write_enhanced_section(out);
+    fclose(out);
+    MoveFileExA(tmp_path, g_enh.path, MOVEFILE_REPLACE_EXISTING);
+}

@@ -20,6 +20,10 @@
 #include "host/oracle.h"
 #include "host/script.h"
 #include "host/shims.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#include "enh/gl_present.h"
+#endif
 
 #include <windows.h>
 #include <bcrypt.h>
@@ -219,6 +223,9 @@ static DWORD WINAPI guest_thread(LPVOID entry) {
     hl_log("hulk_standalone: entering native C reimpl_entry_winmain (zero guest .text)");
     reimpl_entry_winmain(GetModuleHandleA(NULL));
     hl_log("hulk_standalone: WinMain returned");
+#ifdef SH_ENHANCED
+    gl_present_shutdown();
+#endif
     hl_close();
     ExitProcess(0);
     return 0;
@@ -312,6 +319,9 @@ int main(int argc, char **argv) {
     char cli_connect[128] = "";
     char cli_player_name[20] = "";
     char cli_difficulty[32] = "";
+#ifdef SH_ENHANCED
+    int cli_preset = -1; /* -1 = use INI, 0 = --authentic, 1 = --enhanced */
+#endif
     memset(&g_host, 0, sizeof(g_host));
     g_host.win_scale = 3;
     g_host.rng_seed = 0x00125295u; /* original Hal_GetFixedRngSeed (0x00432880) */
@@ -325,6 +335,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--setup")) g_host.is_setup = 1;
         else if (!strcmp(argv[i], "--child")) {}
         else if (!strcmp(argv[i], "--shot-every") && i + 1 < argc) g_host.shot_every = strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--gl-shot-every") && i + 1 < argc) g_host.gl_shot_every = strtoul(argv[++i], NULL, 10);
         else if (!strcmp(argv[i], "--exit-after") && i + 1 < argc) g_host.exit_after = strtoul(argv[++i], NULL, 10);
         else if (!strcmp(argv[i], "--script") && i + 1 < argc) snprintf(script_arg, sizeof(script_arg), "%s", argv[++i]);
         else if (!strcmp(argv[i], "--deterministic")) g_host.deterministic = 1;
@@ -354,6 +365,12 @@ int main(int argc, char **argv) {
             snprintf(cli_player_name, sizeof(cli_player_name), "%.18s", argv[++i]);
         } else if (!strcmp(argv[i], "--difficulty") && i + 1 < argc) {
             snprintf(cli_difficulty, sizeof(cli_difficulty), "%s", argv[++i]);
+#ifdef SH_ENHANCED
+        } else if (!strcmp(argv[i], "--authentic")) {
+            cli_preset = 0;
+        } else if (!strcmp(argv[i], "--enhanced")) {
+            cli_preset = 1;
+#endif
         } else if (!strcmp(argv[i], "--")) {
             for (++i; i < argc; ++i) {
                 strncat(guest_args, " ", sizeof(guest_args) - strlen(guest_args) - 1);
@@ -380,9 +397,14 @@ int main(int argc, char **argv) {
     _mkdir(user_dir);
     snprintf(s_crash_log_path, sizeof(s_crash_log_path), "%s\\crashes.log", user_dir);
     snprintf(g_host.shot_dir, sizeof(g_host.shot_dir), "%s\\shots", user_dir);
-    if (g_host.shot_every) _mkdir(g_host.shot_dir);
+    if (g_host.shot_every || g_host.gl_shot_every) _mkdir(g_host.shot_dir);
+#ifdef SH_ENHANCED
+    if (!log_path[0]) snprintf(log_path, sizeof(log_path), "%s\\%s", user_dir,
+                               g_host.is_setup ? "hulk_enhanced_setup.log" : "hulk_enhanced.log");
+#else
     if (!log_path[0]) snprintf(log_path, sizeof(log_path), "%s\\%s", user_dir,
                                g_host.is_setup ? "hulkhost_setup.log" : "hulkhost.log");
+#endif
     hl_open(log_path);
 
     const char *exe_name = g_host.is_setup ? "HULKSET.EXE" : "HULKW95.EXE";
@@ -401,8 +423,17 @@ int main(int argc, char **argv) {
 
     char cfg_path[MAX_PATH];
     if (cfg_arg[0]) abs_path(cfg_arg, cfg_path);
+#ifdef SH_ENHANCED
+    else snprintf(cfg_path, sizeof(cfg_path), "%s\\hulk_enhanced.ini", user_dir);
+#else
     else snprintf(cfg_path, sizeof(cfg_path), "%s\\hulk.ini", user_dir);
+#endif
     host_config_load(cfg_path);
+#ifdef SH_ENHANCED
+    enh_config_load(cfg_path);
+    if (cli_preset == 0) g_enh.preset_enhanced = 0;
+    else if (cli_preset == 1) g_enh.preset_enhanced = 1;
+#endif
     if (cli_netplay) g_cfg.net_enabled = 1;
     if (cli_net_port >= 1024 && cli_net_port <= 65535) g_cfg.net_port = cli_net_port;
     if (cli_connect[0]) host_config_set_connect(cli_connect);
