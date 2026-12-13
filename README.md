@@ -15,7 +15,7 @@ Two native 64-bit Windows executables are built side-by-side (zero extra DLLs be
   - **Atmospheric Squad PIP Helmet-Cams (`F9` / `Shift+F9`) & Direct Switching (`F1`–`F5` / Click):** Live read-only helmet-cam feeds across 3 layouts (`2x2 grid`, `top row`, `sides`) with pulsing crimson attack borders, optional KIA static for fallen marines, Co-op MP player names with automatic Deathmatch anti-peek, and instant **`F1`–`F5`** or **Click-a-PIP-cam** Terminator switching in unlocked single-player missions.
   - **Cross-Port Extras & 3DO Japan Voice-Over Pack (`tools\import_crossport.py`):** Play the hidden retail PC `DEMO.MIS`, drop custom 74,796-byte `.mis` files into `user\extras\missions\`, import curated cut 3DO maps (`cmp08a`, `cmp09a`, `cmp10a`; `--include-dev-maps` for dev stubs) from your own 3DO USA disc, or import all **2,361** Japanese voice clips from your own 3DO Japan disc (`--3do-jp-voice`) with live EN/JP switching in `F10`.
   - **Multiplayer v2 & Local Multi-Instance Same-PC MP (`tools\launch_local_mp.ps1`):** Backward-compatible UDP `SHDP` v2 ping/capability negotiation, live MP Ping / Sync HUD pill, in-overlay `F10` Quick-Connect IP, automatic SHA-256 UDP custom/cut mission sync (`mp_cache\`), and tiled 2–4 player local same-PC multiplayer (`--gamepad-index`, `--bg-gamepad`, `--window-pos`, `--window-size`).
-  - **Modern Input Ergonomics & Redesigned `F10` Options Overlay:** `WM_INPUT` raw relative mouse turning/pitching, 1st-person twin-stick gamepad look, optional Fixed North-Up Mini-Radar & Wall Auto-Turn toggle, and a streamlined 5-tab Blood Angels Gothic `F10` overlay (`1:VIDEO`, `2:HUD/CAMS`, `3:CONTROLS`, `4:EXTRAS`, `5:CHEATS`) with slider bars, toggle pills, live descriptions, and all 9 retail single-player cheats (locked OFF in MP/Authentic).
+  - **Modern Input Ergonomics, Full In-Game Rebinding & Redesigned `F10` Options Overlay:** `WM_INPUT` raw relative mouse turning/pitching, 1st-person twin-stick gamepad look, optional Fixed North-Up Mini-Radar & Wall Auto-Turn toggle, full live in-game rebinding for all **11 gameplay keys**, **9 Enhanced hotkeys (including `Ctrl`/`Shift`/`Alt` combinations and right-side/numpad keys)**, and **9 gamepad buttons** with human-readable key names, and a streamlined 5-tab Blood Angels Gothic `F10` overlay (`1:VIDEO`, `2:HUD/CAMS`, `3:CONTROLS`, `4:EXTRAS`, `5:CHEATS`) with slider bars, toggle pills, live descriptions, and all 9 retail single-player cheats (locked OFF in MP/Authentic).
 
 ### Core Engine (`hulk_x64.exe` & `hulk_enhanced_x64.exe`)
 
@@ -117,6 +117,39 @@ player_name =
   # Window 2 (Client):
   .\build\x64\hulk_x64.exe --windowed 2 --connect 127.0.0.1 --name Client2
   ```
+
+## Enhanced Edition Guide (`hulk_enhanced_x64.exe` – `v3.0.0-enhanced`)
+
+### In-Game Options & Full Control Rebinding (`F10`)
+
+Press **`F10`** at any time to open the 5-tab Blood Angels Options overlay (`1:VIDEO`, `2:HUD/CAMS`, `3:CONTROLS`, `4:EXTRAS`, `5:CHEATS`):
+- **`3:CONTROLS → REBIND KEYBOARD`:** Live-rebind all 11 gameplay keys (including Numpad and right-side keyboard keys) or switch between `RETAIL 1996` and `WASD` presets. Changes apply immediately without restarting.
+- **`3:CONTROLS → REBIND HOTKEYS`:** Live-rebind `OPTIONS MENU` (`F10`), `PRESET TOGGLE` (`F8`), `HELMET CAMS` (`F9`), `CAM LAYOUT` (`Shift+F9`), and `SQUAD SLOT 1`–`5` (`F1`–`F5`) to any key or **`Ctrl`/`Shift`/`Alt` combination**.
+- **`3:CONTROLS → REBIND GAMEPAD`:** Press any button or trigger on your connected Xbox/PlayStation/Switch controller (or cycle with Left/Right) to rebind all 9 gamepad actions live.
+
+### Optional Cross-Port Importer (`tools\import_crossport.py`)
+
+Supply your own legally owned retail 3DO disc images (`.bin`/`.iso` or extracted folders) to unlock optional extras under `user\extras\` (never bundled in releases):
+
+```powershell
+# Import the 3 curated cut/alternate 3DO USA missions (cmp08a, cmp09a, cmp10a)
+# Add --include-dev-maps to also include minor drafts & dev test stubs
+python tools\import_crossport.py --3do-maps "<path-to-3do-usa.bin>" --out user\extras
+
+# Import all 2,361 Japanese voice clips from the retail 3DO Japan disc (live EN/JP toggle in F10 -> 4:EXTRAS)
+python tools\import_crossport.py --3do-jp-voice "<path-to-3do-japan.bin>" --out user\extras
+```
+
+- Hidden retail PC **`DEMO.MIS`** and any 74,796-byte custom `.mis` dropped into `user\extras\missions\` appear automatically in **`F10 → 4:EXTRAS`** (or launch via `--extra-mission <name_or_path>`).
+- In Enhanced UDP Multiplayer, custom/cut missions launched by the host are automatically streamed and SHA-256 verified to MPv2 clients (`user\extras\missions\mp_cache\`).
+
+### Local Multi-Instance Same-PC Multiplayer (`tools\launch_local_mp.ps1`)
+
+Spawn 2–4 tiled windows over `127.0.0.1`, each bound to its own controller (`--gamepad-index 0..3`) with background gamepad input enabled (`--bg-gamepad`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\launch_local_mp.ps1 -Players 2 -Mode enhanced
+```
 
 ## Building from Source
 
