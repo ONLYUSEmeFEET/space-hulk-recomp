@@ -28,6 +28,7 @@
 
 #include <windows.h>
 #include <commdlg.h>
+#include "host/disc_import.h"
 #include "host/sha256_pure.h"
 #include <direct.h>
 #include <stdio.h>
@@ -142,12 +143,79 @@ static void save_saved_root(const char *user_dir, const char *root_path) {
     fclose(fp);
 }
 
+static void pc_extract_progress_cb(int done, int total, const char *status, void *ctx) {
+    sh_progress_update((ShProgressWin *)ctx, done, total, status);
+}
+
+static int is_disc_image_ext(const char *path) {
+    size_t n = strlen(path);
+    return (n >= 4 && (_stricmp(path + n - 4, ".iso") == 0 ||
+                       _stricmp(path + n - 4, ".bin") == 0 ||
+                       _stricmp(path + n - 4, ".img") == 0 ||
+                       _stricmp(path + n - 4, ".cue") == 0));
+}
+
+static int extract_pc_disc_to_user(const char *disc_path, const char *user_dir,
+                                   int interactive, char *out_root) {
+    ShDiscKind kind = sh_disc_detect(disc_path);
+    if (kind == SH_DISC_3DO_OPERAFS) {
+        if (interactive) {
+            MessageBoxA(
+                NULL,
+                "That looks like a 3DO disc image!\n\n"
+                "First select your 1996 PC Space Hulk disc/ISO (containing HULKW95.EXE).\n"
+                "Once in-game, you can import 3DO US/Japan discs from F10 -> Extras.",
+                "Space Hulk: Vengeance of the Blood Angels",
+                MB_OK | MB_ICONINFORMATION);
+        } else {
+            fprintf(stderr, "hulkhost: %s is a 3DO disc image; pass the 1996 PC disc/folder to --root\n", disc_path);
+        }
+        return -1;
+    }
+    if (kind != SH_DISC_PC_ISO9660) {
+        if (interactive) {
+            MessageBoxA(
+                NULL,
+                "The selected disc image is not a valid 1996 PC Space Hulk ISO-9660 disc.\n\n"
+                "Please select HULKW95.EXE or a 1996 PC .iso / .bin / .cue image.",
+                "Space Hulk: Vengeance of the Blood Angels",
+                MB_OK | MB_ICONWARNING);
+        } else {
+            fprintf(stderr, "hulkhost: %s is not a valid ISO-9660 disc image\n", disc_path);
+        }
+        return -1;
+    }
+
+    char dst_root[MAX_PATH];
+    snprintf(dst_root, sizeof(dst_root), "%s\\game_data", user_dir);
+    ShProgressWin *pw = interactive
+        ? sh_progress_open("Space Hulk - Extracting 1996 PC Disc", "Scanning disc image...")
+        : NULL;
+    char err[256] = "";
+    int rc = sh_disc_extract_pc_hulkdata(disc_path, dst_root,
+                                         pw ? pc_extract_progress_cb : NULL, pw,
+                                         err, sizeof(err));
+    if (pw) sh_progress_close(pw);
+    if (rc != 0) {
+        if (interactive) {
+            MessageBoxA(NULL, err[0] ? err : "Failed to extract HULKDATA from disc image.",
+                        "Space Hulk: Vengeance of the Blood Angels", MB_OK | MB_ICONERROR);
+        } else {
+            fprintf(stderr, "hulkhost: %s\n", err[0] ? err : "ISO extraction failed");
+        }
+        return -1;
+    }
+    abs_path(dst_root, out_root);
+    save_saved_root(user_dir, out_root);
+    return 0;
+}
+
 static int pick_game_root_interactive(const char *user_dir, char *out_root) {
     int ans = MessageBoxA(
         NULL,
         "Space Hulk: Vengeance of the Blood Angels (1996 PC) game files were not found.\n\n"
-        "Click OK to locate your retail HULKW95.EXE executable\n"
-        "(inside HULKDATA\\BIN\\HULKW95.EXE).\n\n"
+        "Click OK to select your retail 1996 PC disc image (.iso / .bin / .cue)\n"
+        "or your HULKW95.EXE executable (inside HULKDATA\\BIN\\HULKW95.EXE).\n\n"
         "Your selection will be saved automatically for future launches.",
         "Space Hulk: Vengeance of the Blood Angels",
         MB_OKCANCEL | MB_ICONINFORMATION);
@@ -159,23 +227,29 @@ static int pick_game_root_interactive(const char *user_dir, char *out_root) {
         memset(&ofn, 0, sizeof(ofn));
         ofn.lStructSize = sizeof(ofn);
         ofn.lpstrFilter =
-            "Space Hulk Retail Executable (HULKW95.EXE)\0HULKW95.EXE\0"
-            "All Executables (*.exe)\0*.exe\0"
+            "Space Hulk 1996 PC (HULKW95.EXE, *.iso, *.bin, *.img, *.cue)\0HULKW95.EXE;*.iso;*.bin;*.img;*.cue\0"
+            "PC Disc Images (*.iso, *.bin, *.img, *.cue)\0*.iso;*.bin;*.img;*.cue\0"
+            "Retail Executable (HULKW95.EXE)\0HULKW95.EXE\0"
             "All Files (*.*)\0*.*\0";
         ofn.lpstrFile = file_buf;
         ofn.nMaxFile = sizeof(file_buf);
-        ofn.lpstrTitle = "Select Retail 1996 Space Hulk Executable (HULKW95.EXE)";
+        ofn.lpstrTitle = "Select 1996 PC Space Hulk ISO/BIN or HULKW95.EXE";
         ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
         if (!GetOpenFileNameA(&ofn)) return -1;
 
+        if (is_disc_image_ext(file_buf)) {
+            if (extract_pc_disc_to_user(file_buf, user_dir, 1, out_root) == 0) return 0;
+            continue;
+        }
         if (normalize_root_from_path(file_buf, out_root) == 0) {
             save_saved_root(user_dir, out_root);
             return 0;
         }
         int retry = MessageBoxA(
             NULL,
-            "The selected file is not inside a valid Space Hulk 1996 PC folder.\n\n"
-            "Please select HULKW95.EXE located inside HULKDATA\\BIN\\HULKW95.EXE.",
+            "The selected file is not a valid Space Hulk 1996 PC disc or HULKW95.EXE.\n\n"
+            "Please select a 1996 PC .iso / .bin / .cue disc image, or HULKW95.EXE\n"
+            "inside HULKDATA\\BIN\\HULKW95.EXE.",
             "Space Hulk: Vengeance of the Blood Angels",
             MB_RETRYCANCEL | MB_ICONWARNING);
         if (retry != IDRETRY) return -1;
@@ -530,7 +604,12 @@ int main(int argc, char **argv) {
     _mkdir(user_dir);
 
     if (root_arg[0]) {
-        if (normalize_root_from_path(root_arg, g_host.root) != 0) abs_path(root_arg, g_host.root);
+        if (is_disc_image_ext(root_arg)) {
+            int interactive = (!g_host.deterministic && !g_host.exit_after && !g_host.replay_path[0]);
+            if (extract_pc_disc_to_user(root_arg, user_dir, interactive, g_host.root) != 0) return 2;
+        } else if (normalize_root_from_path(root_arg, g_host.root) != 0) {
+            abs_path(root_arg, g_host.root);
+        }
     } else if (load_saved_root(user_dir, g_host.root) != 0 && find_root(g_host.root) != 0) {
         int allow_prompt = (!g_host.deterministic && !g_host.exit_after && !g_host.replay_path[0]);
         if (!allow_prompt || pick_game_root_interactive(user_dir, g_host.root) != 0) {

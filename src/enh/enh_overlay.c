@@ -12,11 +12,14 @@
 #include "enh/enh_input.h"
 #include "enh/gl_loader.h"
 #include "host/ddshim.h"
+#include "host/disc_import.h"
 #include "host/dplay_shim.h"
 #include "host/host_config.h"
 #include "host/host_gamepad.h"
 #include "host/hostlog.h"
 #include "host/shims.h"
+
+#include <commdlg.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -40,6 +43,62 @@ typedef enum OvCtrlKind {
 static int    s_ready = 0;
 static int    s_open  = 0;
 static int    s_tab   = 0; /* 0=Video, 1=HUD/Cams, 2=Controls, 3=Extras, 4=Cheats */
+static int    s_include_dev_3do = 0;
+
+static void tdo_import_progress_cb(int done, int total, const char *status, void *ctx) {
+    sh_progress_update((ShProgressWin *)ctx, done, total, status);
+}
+
+static void browse_and_import_3do_disc(void) {
+    char file_buf[MAX_PATH] = "";
+    OPENFILENAMEA ofn;
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.lpstrFilter =
+        "3DO Disc Images (*.iso, *.bin, *.img, *.cue)\0*.iso;*.bin;*.img;*.cue\0"
+        "All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = file_buf;
+    ofn.nMaxFile = sizeof(file_buf);
+    ofn.lpstrTitle = "Select 3DO US or Japan Space Hulk Disc Image";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameA(&ofn)) return;
+
+    char user_dir[MAX_PATH], extras_dir[MAX_PATH];
+    snprintf(user_dir, sizeof(user_dir), "%s", g_host.host_exe);
+    char *sl = strrchr(user_dir, '\\');
+    if (sl) *sl = '\0';
+    strncat(user_dir, "\\user", sizeof(user_dir) - strlen(user_dir) - 1);
+    snprintf(extras_dir, sizeof(extras_dir), "%s\\extras", user_dir);
+
+    ShProgressWin *pw = sh_progress_open("Space Hulk - Importing 3DO Disc", "Scanning 3DO disc image...");
+    int maps_n = 0, jp_n = 0;
+    char err[256] = "";
+    int rc = sh_disc_import_3do(file_buf, extras_dir, g_host.root, s_include_dev_3do,
+                                &maps_n, &jp_n, tdo_import_progress_cb, pw, err, sizeof(err));
+    sh_progress_close(pw);
+
+    if (rc != 0) {
+        MessageBoxA(NULL, err[0] ? err : "Failed to import from 3DO disc image.",
+                    "3DO Disc Import", MB_OK | MB_ICONWARNING);
+        return;
+    }
+    enh_extras_scan(g_host.root, user_dir);
+    char summary[256];
+    if (maps_n > 0 && jp_n > 0)
+        snprintf(summary, sizeof(summary),
+                 "Imported %d 3DO mission(s) and %d Japanese voice clips!\n\n"
+                 "You can launch the missions and switch Voice Audio to Japanese right now.",
+                 maps_n, jp_n);
+    else if (jp_n > 0)
+        snprintf(summary, sizeof(summary),
+                 "Imported %d Japanese voice clips!\n\nSwitch Voice Audio to Japanese to enable live.",
+                 jp_n);
+    else
+        snprintf(summary, sizeof(summary),
+                 "Imported %d 3DO mission(s)!\n\nThey are now listed below under Extra Missions.",
+                 maps_n);
+    MessageBoxA(NULL, summary, "3DO Disc Import Complete", MB_OK | MB_ICONINFORMATION);
+}
 static int    s_ctrl_sub = 0; /* 0=Main Controls, 1=Rebind Keyboard, 2=Rebind Hotkeys, 3=Rebind Gamepad */
 static int    s_sel   = 0;
 static int    s_scroll = 0;
@@ -136,7 +195,7 @@ static int get_tab_count(int tab) {
         if (s_ctrl_sub == 2) return 1 + ENH_HK_COUNT + 1;    /* Back + 9 hotkeys + Reset */
         if (s_ctrl_sub == 3) return 1 + GPA_COUNT + 1;       /* Back + 9 buttons + Reset */
         return 8; /* 5 settings + 3 Rebind sub-page buttons */
-    case 3: return 3 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
+    case 3: return 5 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
     case 4: return 9;
     default: return 1;
     }
@@ -370,18 +429,26 @@ static void adjust_item(int tab, int idx, int dir) {
         }
     } else if (tab == 3) {
         if (idx == 0) {
+            if (dir > 0) browse_and_import_3do_disc();
+            return;
+        }
+        if (idx == 1) {
+            s_include_dev_3do = !s_include_dev_3do;
+            return;
+        }
+        if (idx == 2) {
             if (!sh_enh_enabled() || !g_enh_extras.has_voice_jp) return;
             g_enh.voice_lang = (g_enh.voice_lang == ENH_VOICE_JP) ? ENH_VOICE_EN : ENH_VOICE_JP;
             enh_extras_request_voice_reload();
             enh_config_save();
             return;
         }
-        if (idx == 1) {
+        if (idx == 3) {
             g_cfg.net_enabled = !g_cfg.net_enabled;
             hl_log("enh_overlay: MP network mode %s", g_cfg.net_enabled ? "ON" : "OFF");
             return;
         }
-        if (idx == 2) {
+        if (idx == 4) {
             if (dir < 0) {
                 if (g_cfg.net_connect_host[0]) {
                     g_cfg.net_connect_host[0] = '\0';
@@ -405,7 +472,7 @@ static void adjust_item(int tab, int idx, int dir) {
         }
         if (dir <= 0) return;
         if (!sh_enh_enabled() || g_enh_extras.mission_count <= 0) return;
-        int m_idx = idx - 3;
+        int m_idx = idx - 5;
         if (m_idx >= 0 && m_idx < g_enh_extras.mission_count) {
             if (enh_extras_request_launch(m_idx) == 0) {
                 enh_overlay_close();
@@ -722,6 +789,19 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
         }
     } else if (tab == 3) {
         if (idx == 0) {
+            snprintf(R->label, sizeof(R->label), "IMPORT 3DO DISC");
+            snprintf(R->val, sizeof(R->val), "BROWSE");
+            R->is_positive = 1;
+            R->kind = OV_CTRL_ACTION;
+            snprintf(R->desc, sizeof(R->desc), "PICK A 3DO US OR JAPAN .ISO/.BIN TO IMPORT CUT MAPS & JP VOICES.");
+        } else if (idx == 1) {
+            snprintf(R->label, sizeof(R->label), "INCLUDE DEV MAPS");
+            snprintf(R->val, sizeof(R->val), "%s", s_include_dev_3do ? "ON" : "OFF");
+            R->is_positive = s_include_dev_3do;
+            R->is_muted = !s_include_dev_3do;
+            R->kind = OV_CTRL_TOGGLE;
+            snprintf(R->desc, sizeof(R->desc), "WHEN ON, 3DO IMPORT ALSO ADDS THE 5 MINOR DRAFT & DEV TEST MAPS.");
+        } else if (idx == 2) {
             snprintf(R->label, sizeof(R->label), "VOICE AUDIO");
             if (!sh_enh_enabled()) {
                 snprintf(R->val, sizeof(R->val), "LOCKED");
@@ -729,16 +809,17 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             } else if (!g_enh_extras.has_voice_jp) {
                 snprintf(R->val, sizeof(R->val), "ENGLISH");
                 R->is_muted = 1;
-                snprintf(R->desc, sizeof(R->desc), "IMPORT 3DO JAPAN DISC WITH IMPORT_CROSSPORT.PY FOR JP VOICES.");
+                snprintf(R->desc, sizeof(R->desc), "USE IMPORT 3DO DISC ABOVE WITH A 3DO JAPAN DISC FOR JP VOICES.");
             } else {
                 snprintf(R->val, sizeof(R->val), "%s", g_enh.voice_lang == ENH_VOICE_JP ? "JAPANESE" : "ENGLISH");
                 R->is_positive = (g_enh.voice_lang == ENH_VOICE_JP);
                 snprintf(R->desc, sizeof(R->desc), "LIVE SWITCH BETWEEN PC ENGLISH AND 3DO JAPANESE VOICE BANKS.");
             }
             R->kind = OV_CTRL_CYCLE;
-        } else if (idx == 1) {
+        } else if (idx == 3) {
             ShdpNetSnapshot ns;
             dplay_get_net_snapshot(&ns);
+            R->has_divider_above = 1;
             snprintf(R->label, sizeof(R->label), "NETPLAY");
             if (ns.active) {
                 if (ns.session_lost) {
@@ -765,7 +846,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             }
             snprintf(R->desc, sizeof(R->desc), "ENABLES UDP CO-OP & DEATHMATCH LOBBY MENUS (PORT %d).", g_cfg.net_port);
             R->kind = OV_CTRL_TOGGLE;
-        } else if (idx == 2) {
+        } else if (idx == 4) {
             snprintf(R->label, sizeof(R->label), "DIRECT IP");
             if (s_editing_ip) {
                 snprintf(R->val, sizeof(R->val), "%s_", s_ip_buf);
@@ -785,11 +866,11 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             R->has_divider_above = 1;
             snprintf(R->label, sizeof(R->label), "NO EXTRA MISSIONS FOUND");
             snprintf(R->val, sizeof(R->val), "NONE");
-            snprintf(R->desc, sizeof(R->desc), "DROP .MIS FILES INTO USER/EXTRAS/MISSIONS/ OR RUN IMPORT_CROSSPORT.PY.");
+            snprintf(R->desc, sizeof(R->desc), "USE IMPORT 3DO DISC ABOVE OR DROP .MIS FILES INTO USER/EXTRAS/MISSIONS/.");
             R->kind = OV_CTRL_INFO;
             R->is_muted = 1;
         } else {
-            int m_idx = idx - 3;
+            int m_idx = idx - 5;
             if (m_idx == 0) R->has_divider_above = 1;
             if (m_idx >= 0 && m_idx < g_enh_extras.mission_count) {
                 const EnhExtraMission *m = &g_enh_extras.missions[m_idx];

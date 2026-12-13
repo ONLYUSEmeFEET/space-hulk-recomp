@@ -25,6 +25,7 @@ HOST_SRCS := \
 	src/host/hostlog.c \
 	src/host/host_config.c \
 	src/host/host_gamepad.c \
+	src/host/disc_import.c \
 	src/host/low_alloc.c \
 	src/host/pe_loader.c \
 	src/host/shim_resolve.c \
