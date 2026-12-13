@@ -45,6 +45,7 @@ try {
     Copy-Item (Join-Path $RepoRoot "README.md") (Join-Path $stageDir "README.md")
     Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $stageDir "LICENSE")
     Copy-Item (Join-Path $RepoRoot "THIRD_PARTY_NOTICES.md") (Join-Path $stageDir "THIRD_PARTY_NOTICES.md")
+    Copy-Item (Join-Path $RepoRoot "recomplauncher.json") (Join-Path $stageDir "recomplauncher.json")
     $stageTools = Join-Path $stageDir "tools"
     New-Item -ItemType Directory -Force -Path $stageTools | Out-Null
     Copy-Item (Join-Path $RepoRoot "tools\import_crossport.py") (Join-Path $stageTools "import_crossport.py")
@@ -79,7 +80,7 @@ try {
     }
 
     # 4. Asset-cleanliness audit on staged directory
-    $allowedFiles = @("hulk_enhanced_x64.exe", "SDL2.dll", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "import_crossport.py", "launch_local_mp.ps1")
+    $allowedFiles = @("hulk_enhanced_x64.exe", "SDL2.dll", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "recomplauncher.json", "import_crossport.py", "launch_local_mp.ps1")
     $allowedDirs  = @("tools")
     $stagedFiles = Get-ChildItem -Recurse $stageDir
     foreach ($f in $stagedFiles) {

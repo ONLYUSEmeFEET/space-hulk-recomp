@@ -1,0 +1,206 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Space Hulk: Vengeance of the Blood Angels (Enhanced)",
+  "repo": "ONLYUSEmeFEET/space-hulk-recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Space Hulk: Vengeance of the Blood Angels (1996 PC) Game Folder",
+      "help": "Select the folder containing HULKDATA\\BIN\\HULKW95.EXE from your legally owned 1996 PC Win95 retail CD/ISO.",
+      "role": "game",
+      "formats": [
+        { "type": "directory" }
+      ],
+      "check": {
+        "file": "HULKDATA/BIN/HULKW95.EXE"
+      }
+    }
+  ],
+  "start": {
+    "program": ["hulk_enhanced_x64.exe"],
+    "args": ["--root", "{input:game}"]
+  },
+  "saves": [
+    "{install}/user"
+  ],
+  "looks": {
+    "graphics": "opengl",
+    "lines": 240
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        { "path": "{install}/user/hulk_enhanced.ini" }
+      ],
+      "new": {
+        "Display/fullscreen": "0",
+        "Display/window_scale": "3",
+        "Display/integer_scale": "0",
+        "Audio/master_volume": "100",
+        "Audio/music_volume": "100",
+        "Audio/voice_volume": "100",
+        "Audio/sfx_volume": "100",
+        "Keyboard/preset": "retail",
+        "Gamepad/enabled": "1",
+        "Gameplay/difficulty": "normal",
+        "Network/enabled": "0",
+        "Network/port": "23456",
+        "Enhanced/preset": "enhanced",
+        "Enhanced/widescreen": "1",
+        "Enhanced/fov_scale": "1.00",
+        "Enhanced/hud_4_3_safe": "0",
+        "Enhanced/fixed_radar": "0",
+        "Enhanced/texture_filter": "nearest",
+        "Enhanced/lighting_mode": "palette",
+        "Enhanced/crt_scanlines": "0",
+        "Enhanced/vsync": "1",
+        "Enhanced/fps_cap": "0",
+        "Enhanced/camera_interp": "1",
+        "Enhanced/pip_enabled": "1",
+        "Enhanced/pip_layout": "right_grid",
+        "Enhanced/pip_size": "medium",
+        "Enhanced/pip_visor_fx": "0",
+        "Enhanced/pip_keep_kia": "1",
+        "Enhanced/mouse_turn": "1",
+        "Enhanced/mouse_sensitivity": "1.00",
+        "Enhanced/mouse_invert_y": "0",
+        "Enhanced/gamepad_twin_stick": "1",
+        "Enhanced/no_auto_turn": "0",
+        "Enhanced/voice_lang": "en"
+      }
+    }
+  ],
+  "folders": {
+    "saves": [
+      { "path": "{install}/user" }
+    ],
+    "logs": [
+      { "path": "{install}/user" }
+    ],
+    "mods": [
+      { "path": "{install}/user/extras" }
+    ]
+  },
+  "exit_codes": {
+    "2": "Could not find a folder containing HULKDATA\\BIN\\HULKW95.EXE. Pick your retail 1996 PC Space Hulk folder on the game's page."
+  },
+  "settings": [
+    {
+      "id": "preset",
+      "label": "Visual Mode",
+      "help": "Enhanced enables OpenGL 3.3 HD widescreen, 60/165+ FPS interpolation, and Squad PIP Helmet-Cams; Authentic runs bit-exact 1996 320x240. Toggle live with F8.",
+      "choices": [
+        { "label": "Enhanced HD (Default)", "set": { "Enhanced/preset": "enhanced" } },
+        { "label": "Authentic 1996 (Bit-Exact)", "set": { "Enhanced/preset": "authentic" } }
+      ],
+      "defaults": { "Enhanced/preset": "enhanced" }
+    },
+    {
+      "id": "window",
+      "label": "Display Mode",
+      "help": "Borderless Fullscreen fills your monitor cleanly; Windowed opens a resizable window. Toggle live with Alt+Enter.",
+      "choices": [
+        { "label": "Windowed", "set": { "Display/fullscreen": "0" } },
+        { "label": "Borderless Fullscreen", "set": { "Display/fullscreen": "1" } }
+      ],
+      "defaults": { "Display/fullscreen": "0" }
+    },
+    {
+      "id": "aspect",
+      "label": "Aspect Ratio",
+      "help": "16:9 Hor+ expands horizontal field of view natively; Classic 4:3 preserves original 1996 framing.",
+      "choices": [
+        { "label": "16:9 Widescreen (Hor+)", "set": { "Enhanced/widescreen": "1" } },
+        { "label": "Classic 4:3", "set": { "Enhanced/widescreen": "0" } }
+      ],
+      "defaults": { "Enhanced/widescreen": "1" }
+    },
+    {
+      "id": "filter",
+      "label": "Texture Filter",
+      "help": "Nearest keeps crisp 1996 pixel art; Sharp and Linear smooth corridor walls and sprites.",
+      "choices": [
+        { "label": "Nearest (Crisp Pixels)", "set": { "Enhanced/texture_filter": "nearest" } },
+        { "label": "Sharp Bilinear", "set": { "Enhanced/texture_filter": "sharp" } },
+        { "label": "Linear", "set": { "Enhanced/texture_filter": "linear" } }
+      ],
+      "defaults": { "Enhanced/texture_filter": "nearest" }
+    },
+    {
+      "id": "lighting",
+      "label": "Corridor Lighting",
+      "help": "Classic uses the authentic 8-level 1996 palette LUT; Smooth blends corridor shading continuously.",
+      "choices": [
+        { "label": "Classic 1996 LUT", "set": { "Enhanced/lighting_mode": "palette" } },
+        { "label": "Smooth 60+ FPS", "set": { "Enhanced/lighting_mode": "smooth" } }
+      ],
+      "defaults": { "Enhanced/lighting_mode": "palette" }
+    },
+    {
+      "id": "pip",
+      "label": "Squad Helmet-Cams (PIP)",
+      "help": "Live read-only helmet-cam feeds for your squadmates. Toggle with F9, cycle layouts with Shift+F9, or click/F1-F5 to switch marines.",
+      "choices": [
+        { "label": "2x2 Right Grid (Default)", "set": { "Enhanced/pip_enabled": "1", "Enhanced/pip_layout": "right_grid" } },
+        { "label": "Split Sides (2 Left / 2 Right)", "set": { "Enhanced/pip_enabled": "1", "Enhanced/pip_layout": "sides" } },
+        { "label": "Top Row", "set": { "Enhanced/pip_enabled": "1", "Enhanced/pip_layout": "top" } },
+        { "label": "Off", "set": { "Enhanced/pip_enabled": "0" } }
+      ],
+      "defaults": { "Enhanced/pip_enabled": "1", "Enhanced/pip_layout": "right_grid" }
+    },
+    {
+      "id": "radar",
+      "label": "Mini-Radar Orientation",
+      "help": "Rotating matches the 1996 original; Fixed North-Up keeps the radar oriented like the Tactical Map.",
+      "choices": [
+        { "label": "Rotating (Authentic)", "set": { "Enhanced/fixed_radar": "0" } },
+        { "label": "Fixed North-Up", "set": { "Enhanced/fixed_radar": "1" } }
+      ],
+      "defaults": { "Enhanced/fixed_radar": "0" }
+    },
+    {
+      "id": "keyboard_preset",
+      "label": "Keyboard Preset",
+      "help": "Choose 1996 Arrow defaults or WASD. All keys, hotkeys (with combos), and gamepad buttons can be rebound live inside F10 -> Controls.",
+      "choices": [
+        { "label": "1996 Retail (Arrow Keys)", "set": { "Keyboard/preset": "retail" } },
+        { "label": "Modern WASD", "set": { "Keyboard/preset": "wasd" } }
+      ],
+      "defaults": { "Keyboard/preset": "retail" }
+    },
+    {
+      "id": "difficulty",
+      "label": "Difficulty",
+      "help": "Matches retail HULKSET.EXE difficulty scaling.",
+      "choices": [
+        { "label": "Easy", "set": { "Gameplay/difficulty": "easy" } },
+        { "label": "Normal", "set": { "Gameplay/difficulty": "normal" } },
+        { "label": "Hard", "set": { "Gameplay/difficulty": "hard" } }
+      ],
+      "defaults": { "Gameplay/difficulty": "normal" }
+    },
+    {
+      "id": "voice_lang",
+      "label": "Voice Audio",
+      "help": "Switch between retail PC English and optional 3DO Japan voice pack (imported via tools\\import_crossport.py --3do-jp-voice).",
+      "choices": [
+        { "label": "English (PC Retail)", "set": { "Enhanced/voice_lang": "en" } },
+        { "label": "Japanese (3DO Pack)", "set": { "Enhanced/voice_lang": "jp" } }
+      ],
+      "defaults": { "Enhanced/voice_lang": "en" }
+    },
+    {
+      "id": "netplay",
+      "label": "Network Multiplayer (UDP)",
+      "help": "Enables the Co-op & Deathmatch network lobby menus (UDP port 23456).",
+      "choices": [
+        { "label": "Off (Solo)", "set": { "Network/enabled": "0" } },
+        { "label": "Enabled (LAN / WAN UDP)", "set": { "Network/enabled": "1" } }
+      ],
+      "defaults": { "Network/enabled": "0" }
+    }
+  ]
+}
