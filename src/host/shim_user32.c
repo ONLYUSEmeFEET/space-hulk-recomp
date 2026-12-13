@@ -14,6 +14,7 @@
 #ifdef SH_ENHANCED
 #include "enh/enh_config.h"
 #include "enh/enh_input.h"
+#include "enh/enh_overlay.h"
 #endif
 
 #include <string.h>
@@ -83,8 +84,21 @@ static void toggle_fullscreen(HWND hwnd) {
 
 static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 #ifdef SH_ENHANCED
-    if (!g_host.replay_path[0] && enh_input_handle_wndproc(hwnd, msg, wp, lp)) {
-        return 0;
+    if (!g_host.replay_path[0]) {
+        if ((msg == WM_SYSKEYDOWN || msg == WM_KEYDOWN) &&
+            wp == g_enh.overlay_vk && (lp & (1 << 30)) == 0 && !g_host.deterministic) {
+            enh_overlay_toggle();
+            return 0;
+        }
+        if ((msg == WM_SYSKEYUP || msg == WM_KEYUP) && wp == g_enh.overlay_vk) {
+            return 0;
+        }
+        if (enh_overlay_handle_wndproc(hwnd, msg, wp, lp)) {
+            return 0;
+        }
+        if (enh_input_handle_wndproc(hwnd, msg, wp, lp)) {
+            return 0;
+        }
     }
 #endif
     switch (msg) {

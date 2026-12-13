@@ -5,6 +5,7 @@
 #include "enh/enh_config.h"
 #include "enh/enh_input.h"
 #include "enh/enh_interp.h"
+#include "enh/enh_overlay.h"
 #include "enh/enh_scene.h"
 #include "enh/gl_loader.h"
 #include "enh/gl_world.h"
@@ -250,6 +251,7 @@ int gl_present_surface(HWND hwnd,
     if (sh_enh_gpu_3d_active() && bpp == 8) {
         if (g_enh_scene.death_static_active) {
             if (gl_world_render_death_static(cw, ch, pixels, w, h, pitch, pal256)) {
+                enh_overlay_render(cw, ch);
                 if (s_pending_shot[0]) {
                     char shot_path[MAX_PATH];
                     snprintf(shot_path, sizeof(shot_path), "%s", s_pending_shot);
@@ -263,6 +265,7 @@ int gl_present_surface(HWND hwnd,
         } else if (g_enh_scene.has_3d_frame) {
             const uint8_t *hud_src = g_enh_scene.fade_out_active ? NULL : pixels;
             if (gl_world_render_frame(cw, ch, hud_src, w, h, pitch, pal256)) {
+                enh_overlay_render(cw, ch);
                 if (s_pending_shot[0]) {
                     char shot_path[MAX_PATH];
                     snprintf(shot_path, sizeof(shot_path), "%s", s_pending_shot);
@@ -349,6 +352,8 @@ int gl_present_surface(HWND hwnd,
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
 
+    enh_overlay_render(cw, ch);
+
     if (s_pending_shot[0]) {
         char shot_path[MAX_PATH];
         snprintf(shot_path, sizeof(shot_path), "%s", s_pending_shot);
@@ -429,6 +434,7 @@ void gl_present_shutdown(void) {
     }
     if (s_hglrc && GetCurrentThreadId() == s_owner_tid) {
         wglMakeCurrent(s_hdc, s_hglrc);
+        enh_overlay_shutdown();
         gl_world_shutdown();
         enh_scene_shutdown();
         if (s_tex_fb)  { glDeleteTextures(1, &s_tex_fb);  s_tex_fb = 0; }

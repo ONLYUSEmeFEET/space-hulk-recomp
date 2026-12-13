@@ -5,7 +5,18 @@ An accurate, native 64-bit Windows port of the 1996 PC release of *Space Hulk: V
 > [!IMPORTANT]
 > This repository and its releases contain **no copyrighted game data**. You must supply your own retail 1996 PC Win95 CD/ISO.
 
-## Highlights (`v1.1.0-vanilla`)
+## Highlights (`v2.0.0-enhanced` & `v1.1.0-vanilla`)
+
+Two native 64-bit Windows executables are built side-by-side (zero extra DLLs beyond `SDL2.dll`):
+- **`hulk_x64.exe` (Vanilla `v1.1.0-vanilla`):** 100% pure 1996 retail port (`user\hulk.ini`).
+- **`hulk_enhanced_x64.exe` (Phase 4 Enhanced `v2.0.0-enhanced`):** Opt-in OpenGL 3.3 Core remaster (`user\hulk_enhanced.ini`) with instant **`F8`** switching to 100% bit-exact Authentic 1996 mode and full vanilla multiplayer lockstep compatibility:
+  - **Native HD & Hor+ Widescreen 3D Renderer:** OpenGL 3.3 Core 3D world rendering at full native resolution (1080p/1440p/4K), true Hor+ 16:9 FOV, 5-rect edge-anchored HUD (or 4:3-safe), aspect-preserving 16:9 Close Assault & First-Person weapons, full-16:9 Death Visor-Static, authentic stage clear colors (including icy white-out fog on ice missions), and selectable texture filtering (`nearest` / `sharp` / `linear`), lighting (`palette` / `smooth`), and optional CRT scanlines.
+  - **60 / 120 / 165+ FPS Full-World Interpolation:** Zero-latency sub-frame interpolation for camera pose, 3D moving entities (Genestealers, Terminators, projectiles), first-person weapon swings, screen shake, Death Static, and Tactical Map cursor while keeping the deterministic 12.5 Hz simulation untouched.
+  - **Atmospheric Squad PIP Helmet-Cams (`F9` / `Shift+F9`):** Live read-only helmet-cam feeds for the 4 other marines in your current 5-man squad across 3 layouts (`right_grid` 2×2 default, `top` row, `sides` 2-left/2-right) with marine name tags, pulsing crimson attack borders, and animated snow static + `KIA` labels when squadmates fall.
+  - **Modern Input Ergonomics & QoL:** `WM_INPUT` raw relative mouse turning/pitching (auto-releasing on Tactical Map, Pause, Menus, and Alt-Tab), 1st-person twin-stick gamepad look, optional **Fixed North-Up Mini-Radar** (`fixed_radar = 1`), and optional **Disable Wall-Edge Auto-Turn** (`no_auto_turn = 1`, SP-only, off by default).
+  - **In-Game Blood Angels Gothic Settings Overlay (`F10`):** Pure-C11 live configuration menu across 4 tabs (`Display`, `Timing/PIP`, `Controls`, `Cheats`) with atomic INI persistence and all 9 verified retail single-player cheats (strictly locked OFF in Multiplayer and Authentic modes).
+
+### Core Engine (`hulk_x64.exe` & `hulk_enhanced_x64.exe`)
 
 - **100% Native C11 x64 Binary (`hulk_x64.exe`):** All 642 retail game functions plus 212 HAL/CRT/Audio/Netplay/Entry functions (854 total) reimplemented in native C11. Zero guest x86 `.text` is mapped or executed (`PAGE_NOACCESS`, native DEP + ASLR enabled); retail `HULKW95.EXE` is used strictly as a data-only asset for `.rdata`/`.data`.
 - **Bit-Exact Vanilla Parity:** Proven frame-for-frame identical to the unmodified 1996 executable on both simulation state (`sim_hash`) and 8-bit framebuffer + palette (`fb_hash`) across 7 deterministic `.shrec` replays (12,200 frames, including a 10,000-frame steady-state soak) and all **69 / 69** missions.
