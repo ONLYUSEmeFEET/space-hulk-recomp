@@ -17,7 +17,7 @@ LDFLAGS  := -static-libgcc -Wl,--image-base,0x20000000 -Wl,--disable-dynamicbase
             -Wl,--stack=0x20000 -Wl,--heap=0x20000 $(NXFLAG)
 # --disable-nxcompat: the guest image lives in private (non-MEM_IMAGE) memory, and with DEP on
 # ntdll rejects its SEH handlers (STATUS_INVALID_EXCEPTION_HANDLER, 0xC00001A5). See seh_selftest().
-LIBS     := -LC:/msys64/mingw32/lib -lSDL2 -lgdi32 -lwinmm -lole32 -lws2_32 -lm
+LIBS     := -LC:/msys64/mingw32/lib -lSDL2 -lgdi32 -lcomdlg32 -lwinmm -lole32 -lws2_32 -lm
 SDL2_DLL := C:/msys64/mingw32/bin/SDL2.dll
 
 HOST_SRCS := \
@@ -106,7 +106,7 @@ X64_LDFLAGS := -static-libgcc -Wl,--image-base,0x140000000 -Wl,--dynamicbase -Wl
                -Wl,--high-entropy-va -Wl,--tsaware \
                -Wl,--major-os-version,6 -Wl,--minor-os-version,1 \
                -Wl,--major-subsystem-version,6 -Wl,--minor-subsystem-version,1
-X64_LIBS    := -LC:/msys64/ucrt64/lib -lSDL2 -lgdi32 -lwinmm -lole32 -lws2_32 -lm
+X64_LIBS    := -LC:/msys64/ucrt64/lib -lSDL2 -lgdi32 -lcomdlg32 -lwinmm -lole32 -lws2_32 -lm
 X64_SDL2    := C:/msys64/ucrt64/bin/SDL2.dll
 X64_RES     := $(BUILD)/x64/host/hulk_x64.res
 ENH_RES     := $(BUILD)/enh_x64/host/hulk_enhanced_x64.res

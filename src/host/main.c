@@ -27,6 +27,7 @@
 #endif
 
 #include <windows.h>
+#include <commdlg.h>
 #include "host/sha256_pure.h"
 #include <direct.h>
 #include <stdio.h>
@@ -91,6 +92,94 @@ static int find_root(char *out) {
         return 0;
     }
     return -1;
+}
+
+static int normalize_root_from_path(const char *picked_path, char *out_root) {
+    char cur[MAX_PATH];
+    abs_path(picked_path, cur);
+    DWORD attr = GetFileAttributesA(cur);
+    if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        char *slash = strrchr(cur, '\\');
+        if (slash) *slash = '\0';
+    }
+    /* Walk up to 3 levels so picking HULKW95.EXE, HULKDATA\BIN, HULKDATA, or the root all work. */
+    for (int depth = 0; depth < 4; ++depth) {
+        if (dir_has_hulkdata(cur)) {
+            abs_path(cur, out_root);
+            return 0;
+        }
+        char *slash = strrchr(cur, '\\');
+        if (!slash || (slash == cur + 2 && cur[1] == ':')) break;
+        *slash = '\0';
+    }
+    return -1;
+}
+
+static int load_saved_root(const char *user_dir, char *out_root) {
+    char p[MAX_PATH];
+    snprintf(p, sizeof(p), "%s\\game_root.txt", user_dir);
+    FILE *fp = fopen(p, "rb");
+    if (!fp) return -1;
+    char line[MAX_PATH] = "";
+    if (!fgets(line, sizeof(line), fp)) {
+        fclose(fp);
+        return -1;
+    }
+    fclose(fp);
+    size_t len = strlen(line);
+    while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == '\n' || line[len - 1] == ' '))
+        line[--len] = '\0';
+    if (!line[0]) return -1;
+    return normalize_root_from_path(line, out_root);
+}
+
+static void save_saved_root(const char *user_dir, const char *root_path) {
+    char p[MAX_PATH];
+    snprintf(p, sizeof(p), "%s\\game_root.txt", user_dir);
+    FILE *fp = fopen(p, "wb");
+    if (!fp) return;
+    fprintf(fp, "%s\n", root_path);
+    fclose(fp);
+}
+
+static int pick_game_root_interactive(const char *user_dir, char *out_root) {
+    int ans = MessageBoxA(
+        NULL,
+        "Space Hulk: Vengeance of the Blood Angels (1996 PC) game files were not found.\n\n"
+        "Click OK to locate your retail HULKW95.EXE executable\n"
+        "(inside HULKDATA\\BIN\\HULKW95.EXE).\n\n"
+        "Your selection will be saved automatically for future launches.",
+        "Space Hulk: Vengeance of the Blood Angels",
+        MB_OKCANCEL | MB_ICONINFORMATION);
+    if (ans != IDOK) return -1;
+
+    for (;;) {
+        char file_buf[MAX_PATH] = "";
+        OPENFILENAMEA ofn;
+        memset(&ofn, 0, sizeof(ofn));
+        ofn.lStructSize = sizeof(ofn);
+        ofn.lpstrFilter =
+            "Space Hulk Retail Executable (HULKW95.EXE)\0HULKW95.EXE\0"
+            "All Executables (*.exe)\0*.exe\0"
+            "All Files (*.*)\0*.*\0";
+        ofn.lpstrFile = file_buf;
+        ofn.nMaxFile = sizeof(file_buf);
+        ofn.lpstrTitle = "Select Retail 1996 Space Hulk Executable (HULKW95.EXE)";
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameA(&ofn)) return -1;
+
+        if (normalize_root_from_path(file_buf, out_root) == 0) {
+            save_saved_root(user_dir, out_root);
+            return 0;
+        }
+        int retry = MessageBoxA(
+            NULL,
+            "The selected file is not inside a valid Space Hulk 1996 PC folder.\n\n"
+            "Please select HULKW95.EXE located inside HULKDATA\\BIN\\HULKW95.EXE.",
+            "Space Hulk: Vengeance of the Blood Angels",
+            MB_RETRYCANCEL | MB_ICONWARNING);
+        if (retry != IDRETRY) return -1;
+    }
 }
 
 static char s_crash_log_path[MAX_PATH];
@@ -432,12 +521,6 @@ int main(int argc, char **argv) {
         }
     }
 
-    if (root_arg[0]) abs_path(root_arg, g_host.root);
-    else if (find_root(g_host.root) != 0) {
-        fprintf(stderr, "hulkhost: cannot find a directory containing HULKDATA\\BIN (use --root)\n");
-        return 2;
-    }
-
     char host_dir[MAX_PATH];
     snprintf(host_dir, sizeof(host_dir), "%s", g_host.host_exe);
     char *slash = strrchr(host_dir, '\\');
@@ -445,6 +528,17 @@ int main(int argc, char **argv) {
     char user_dir[MAX_PATH];
     snprintf(user_dir, sizeof(user_dir), "%s\\user", host_dir);
     _mkdir(user_dir);
+
+    if (root_arg[0]) {
+        if (normalize_root_from_path(root_arg, g_host.root) != 0) abs_path(root_arg, g_host.root);
+    } else if (load_saved_root(user_dir, g_host.root) != 0 && find_root(g_host.root) != 0) {
+        int allow_prompt = (!g_host.deterministic && !g_host.exit_after && !g_host.replay_path[0]);
+        if (!allow_prompt || pick_game_root_interactive(user_dir, g_host.root) != 0) {
+            fprintf(stderr, "hulkhost: cannot find a directory containing HULKDATA\\BIN (use --root)\n");
+            return 2;
+        }
+    }
+
     snprintf(s_crash_log_path, sizeof(s_crash_log_path), "%s\\crashes.log", user_dir);
     snprintf(g_host.shot_dir, sizeof(g_host.shot_dir), "%s\\shots", user_dir);
     if (g_host.shot_every || g_host.gl_shot_every) _mkdir(g_host.shot_dir);

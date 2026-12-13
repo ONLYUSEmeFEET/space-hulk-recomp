@@ -47,7 +47,7 @@ jobs:
              /D_CRT_SECURE_NO_WARNINGS /Isrc /Ithird_party/SDL2/include `
              /Fo:build/msvc_x64/ /Fe:build/msvc_x64/hulk_enhanced_x64.exe `
              $srcs build/msvc_x64/hulk_enhanced_x64.res `
-             /link /LIBPATH:third_party/SDL2/lib/x64 SDL2.lib gdi32.lib winmm.lib ole32.lib ws2_32.lib opengl32.lib user32.lib `
+             /link /LIBPATH:third_party/SDL2/lib/x64 SDL2.lib gdi32.lib comdlg32.lib winmm.lib ole32.lib ws2_32.lib opengl32.lib user32.lib `
              /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /TSAWARE /MANIFEST:NO /SUBSYSTEM:CONSOLE,6.01
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
