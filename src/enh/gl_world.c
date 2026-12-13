@@ -1163,10 +1163,19 @@ int gl_world_render_frame(int cw, int ch,
             GLuint tex = enh_texcache_get_ex(ov->pdat, ov->w, ov->h, ov->pitch, ov->bpp, ov->force_refresh);
             if (!tex) continue;
 
-            /* Keep FP weapons & Close Assault overlays at original 12.5 Hz cadence
-             * so fist/weapon swings match Genestealer Close Assault animation rate. */
+            /* Interpolate FP weapon swings at 60/165+ FPS while roaming/bashing doors,
+             * and drop to 12.5 Hz during active Genestealer Close Assault (0x0049D4F0 != 0)
+             * so weapon cadence matches the Genestealer Close Assault cels. */
+            int in_ca = (*(volatile int32_t *)(uintptr_t)0x0049D4F0u != 0);
+            EnhOverlayQuad ov_eval = *ov;
+            if (!in_ca && interp_alpha > 0.0005f && ov->has_interp) {
+                ov_eval.x0 = ov->x0 + (ov->target_x0 - ov->x0) * interp_alpha;
+                ov_eval.y0 = ov->y0 + (ov->target_y0 - ov->y0) * interp_alpha;
+                ov_eval.x1 = ov->x1 + (ov->target_x1 - ov->x1) * interp_alpha;
+                ov_eval.y1 = ov->y1 + (ov->target_y1 - ov->y1) * interp_alpha;
+            }
             float ox0, oy0, ox1, oy1;
-            compute_overlay_rect(ov, vp_w, vp_h,
+            compute_overlay_rect(&ov_eval, vp_w, vp_h,
                                  g_enh_scene.shake_x * shake_scale,
                                  g_enh_scene.shake_y * shake_scale,
                                  &ox0, &oy0, &ox1, &oy1);
