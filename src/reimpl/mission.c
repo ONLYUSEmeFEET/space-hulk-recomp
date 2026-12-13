@@ -8,6 +8,7 @@
 #include "host/shims.h"
 #ifdef SH_ENHANCED
 #include "enh/enh_config.h"
+#include "enh/enh_extras.h"
 #include "enh/enh_scene.h"
 #endif
 
@@ -580,6 +581,18 @@ AB_WRAP_V0(0x00415370u, Mission_ShutdownAndDebrief)
  * @va 0x004154C0 @name LoadMission @status VERIFIED_AB
  * ========================================================================= */
 static int32_t __cdecl reimpl_LoadMission(char *name) {
+#ifdef SH_ENHANCED
+    if (sh_enh_enabled() && enh_extras_has_override()) {
+        int ov = enh_extras_load_override((void *)(uintptr_t)0x00460500u);
+        if (ov < 0) return -1;
+        if (ov > 0) {
+            /* Unlock squad switching on hidden/cut/custom maps so all Terminators are playable. */
+            G_U32(0x00472928u) |= 0x4000u;
+            reimpl_ScaleMissionDifficulty(G_I32(0x004A27E8u));
+            return 0;
+        }
+    }
+#endif
     char path[80];
     snprintf(path, sizeof(path), "%s%s%s",
              (const char *)(uintptr_t)0x0045D82Cu, name, (const char *)(uintptr_t)0x0045D824u);

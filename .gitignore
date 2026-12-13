@@ -12,6 +12,7 @@ dist/
 data/
 packs/
 saves/
+user/
 config.ini
 
 # Reference retail ISOs/manuals/tools and local gameplay reference frames kept strictly local

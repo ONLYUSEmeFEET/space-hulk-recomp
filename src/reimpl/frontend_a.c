@@ -7,6 +7,10 @@
 #include "host/ab_verify.h"
 #include "host/oracle.h"
 #include "host/shims.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#include "enh/enh_extras.h"
+#endif
 
 #include <windows.h>
 #include <stdint.h>
@@ -636,6 +640,12 @@ static uint32_t __cdecl reimpl_MainGame(void) {
 
         if (oracle_start_mission() != 0) {
             while (G_U8(0x0045F29Cu) == 0) {
+#ifdef SH_ENHANCED
+                if (sh_enh_enabled() && g_enh_extras.launch_requested) {
+                    G_U8(0x0045F29Cu) = 1u;
+                    break;
+                }
+#endif
                 while (G_I32(0x0049EB88u) == 0 || PeekMessageA(&msg, NULL, 0, 0, PM_NOREMOVE) != 0) {
                     if (GetMessageA(&msg, NULL, 0, 0) == 0) {
                         G_U8(0x0045F29Cu) = 1;
@@ -650,6 +660,22 @@ static uint32_t __cdecl reimpl_MainGame(void) {
 
         CALL_END_MISSION();
         G_U8(0x0045F29Cu) = 0;
+#ifdef SH_ENHANCED
+        if (sh_enh_enabled() && g_enh_extras.launch_requested) {
+            g_enh_extras.launch_requested = 0;
+            G_U8(0x004A2F6Cu) = 1u;
+            G_U8(0x004A2F6Du) = 0u;
+            G_U8(0x004A2F6Eu) = 0u;
+            G_U8(0x004A2F70u) = 0u;
+            G_U32(0x004A2F68u) = 0u;
+            reimpl_Frontend_InitMissionSquadRoster((uint8_t *)(uintptr_t)0x004A2E50u);
+            state = 0;
+            continue;
+        }
+        if (sh_enh_enabled() && enh_extras_has_override() && !g_host.mission[0]) {
+            enh_extras_clear_override();
+        }
+#endif
         reimpl_Frontend_EnterHall();
         state = CALL_DEBRIEF_RUN(0x004A2E50u);
     }
@@ -786,6 +812,13 @@ static uint32_t __cdecl reimpl_Frontend_HallLoop(void) {
     CALL_PAL_FADE(G_I32(0x004A2DE4u), 0);
 
     for (;;) {
+#ifdef SH_ENHANCED
+        if (sh_enh_enabled() && g_enh_extras.launch_requested) {
+            CALL_VOICE_STOP();
+            CALL_MUSIC_STOP();
+            return 0xEEu;
+        }
+#endif
         if (G_U8(0x0045B32Cu) == 0 && G_U8(0x0045B184u) == 0 && enter_stage == 0) {
             CALL_MUSIC_PLAY((const char *)(uintptr_t)0x0045B390u);
         }
@@ -958,6 +991,18 @@ AB_WRAP_R0(0x0040F660u, Frontend_HallLoop, uint32_t)
 static uint8_t __cdecl reimpl_Frontend_DispatchHallSelection(void) {
     CALL_HALL_PAL_ON();
     uint32_t sel = reimpl_Frontend_HallLoop();
+#ifdef SH_ENHANCED
+    if (sel == 0xEEu && sh_enh_enabled() && g_enh_extras.launch_requested) {
+        g_enh_extras.launch_requested = 0;
+        G_U8(0x004A2F6Cu) = 1u;
+        G_U8(0x004A2F6Du) = 0u;
+        G_U8(0x004A2F6Eu) = 0u;
+        G_U8(0x004A2F70u) = 0u;
+        G_U32(0x004A2F68u) = 0u;
+        reimpl_Frontend_InitMissionSquadRoster((uint8_t *)(uintptr_t)0x004A2E50u);
+        return 1;
+    }
+#endif
     if (sel == 0) {
         fe_sleep(0);
         CALL_PAL_FADE(G_I32(0x004A2DE4u), 0x1F);

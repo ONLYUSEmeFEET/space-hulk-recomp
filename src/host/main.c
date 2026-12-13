@@ -22,6 +22,7 @@
 #include "host/shims.h"
 #ifdef SH_ENHANCED
 #include "enh/enh_config.h"
+#include "enh/enh_extras.h"
 #include "enh/gl_present.h"
 #endif
 
@@ -325,6 +326,7 @@ int main(int argc, char **argv) {
     int cli_no_auto_turn = -1;
     int cli_pip_enabled = -1;
     int cli_pip_layout = -1;
+    char cli_extra_mission[MAX_PATH] = "";
 #endif
     memset(&g_host, 0, sizeof(g_host));
     g_host.win_scale = 3;
@@ -386,6 +388,8 @@ int main(int argc, char **argv) {
             else if (!_stricmp(pl, "sides")) cli_pip_layout = (int)ENH_PIP_SIDES;
             else cli_pip_layout = (int)ENH_PIP_RIGHT_GRID;
             cli_pip_enabled = 1;
+        } else if (!strcmp(argv[i], "--extra-mission") && i + 1 < argc) {
+            snprintf(cli_extra_mission, sizeof(cli_extra_mission), "%s", argv[++i]);
 #endif
         } else if (!strcmp(argv[i], "--")) {
             for (++i; i < argc; ++i) {
@@ -453,6 +457,15 @@ int main(int argc, char **argv) {
     if (cli_no_auto_turn == 1) g_enh.no_auto_turn = 1;
     if (cli_pip_enabled >= 0) g_enh.pip_enabled = cli_pip_enabled;
     if (cli_pip_layout >= 0) g_enh.pip_layout = (EnhPipLayout)cli_pip_layout;
+    enh_extras_scan(g_host.root, user_dir);
+    if (cli_extra_mission[0]) {
+        if (enh_extras_set_cli_override(cli_extra_mission, g_host.root, user_dir) != 0) {
+            hl_fatal("cannot load --extra-mission '%s' (must be a 74796-byte PC .mis file)", cli_extra_mission);
+        }
+        if (!g_host.mission[0]) {
+            snprintf(g_host.mission, sizeof(g_host.mission), "ORIG1");
+        }
+    }
 #endif
     if (cli_netplay) g_cfg.net_enabled = 1;
     if (cli_net_port >= 1024 && cli_net_port <= 65535) g_cfg.net_port = cli_net_port;

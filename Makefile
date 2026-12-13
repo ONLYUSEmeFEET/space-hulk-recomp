@@ -78,6 +78,7 @@ HOST_SRCS := \
 
 ENH_SRCS := \
 	src/enh/enh_config.c \
+	src/enh/enh_extras.c \
 	src/enh/enh_font.c \
 	src/enh/enh_input.c \
 	src/enh/enh_interp.c \

@@ -1,0 +1,210 @@
+/*
+ * enh_extras.c - Phase 5 cross-port & custom mission discovery and loader.
+ */
+#include "enh/enh_extras.h"
+#include "host/hostlog.h"
+
+#include <windows.h>
+#include <bcrypt.h>
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+EnhExtrasState g_enh_extras;
+
+typedef struct KnownExtraTitle {
+    const char *stem;
+    const char *title;
+} KnownExtraTitle;
+
+static const KnownExtraTitle k_known_titles[] = {
+    { "demo",      "PC HIDDEN: DEMO MISSION" },
+    { "cmp02a",    "3DO CUT: CAMPAIGN 02 ALT" },
+    { "cmp04a",    "3DO CUT: CAMPAIGN 04 ALT" },
+    { "cmp04good", "3DO CUT: CAMPAIGN 04 GOOD" },
+    { "cmp08a",    "3DO CUT: CAMPAIGN 08 ALT" },
+    { "cmp09a",    "3DO CUT: CAMPAIGN 09 ALT" },
+    { "cmp10a",    "3DO CUT: CAMPAIGN 10 ALT" },
+    { "nicktest",  "3DO CUT: NICK'S TEST MAP" },
+    { "objtest",   "3DO CUT: OBJECTIVE TEST" },
+};
+
+static int compute_sha256_and_check_size(const char *path, uint8_t out_hash[32]) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fclose(fp);
+        return -1;
+    }
+    long sz = ftell(fp);
+    if (sz != (long)ENH_MIS_FILE_SIZE) {
+        fclose(fp);
+        return -1;
+    }
+    fseek(fp, 0, SEEK_SET);
+
+    BCRYPT_ALG_HANDLE alg = NULL;
+    BCRYPT_HASH_HANDLE h = NULL;
+    int rc = -1;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) == 0 &&
+        BCryptCreateHash(alg, &h, NULL, 0, NULL, 0, 0) == 0) {
+        uint8_t buf[16384];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) {
+            BCryptHashData(h, buf, (ULONG)n, 0);
+        }
+        if (BCryptFinishHash(h, out_hash, 32, 0) == 0) {
+            rc = 0;
+        }
+    }
+    if (h) BCryptDestroyHash(h);
+    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    fclose(fp);
+    return rc;
+}
+
+static void format_mission_title(const char *filename, char *out, size_t out_sz) {
+    char stem[64];
+    snprintf(stem, sizeof(stem), "%s", filename);
+    char *dot = strrchr(stem, '.');
+    if (dot) *dot = '\0';
+
+    for (size_t i = 0; i < sizeof(k_known_titles) / sizeof(k_known_titles[0]); ++i) {
+        if (_stricmp(stem, k_known_titles[i].stem) == 0) {
+            snprintf(out, out_sz, "%s", k_known_titles[i].title);
+            return;
+        }
+    }
+
+    char upper[40];
+    size_t k = 0;
+    for (; stem[k] && k + 1 < sizeof(upper); ++k) {
+        upper[k] = (char)toupper((unsigned char)stem[k]);
+    }
+    upper[k] = '\0';
+    snprintf(out, out_sz, "CUSTOM: %s", upper);
+}
+
+static void try_add_mission(const char *full_path, const char *filename, int is_demo) {
+    if (g_enh_extras.mission_count >= ENH_EXTRAS_MAX_MISSIONS) return;
+    uint8_t hash[32];
+    if (compute_sha256_and_check_size(full_path, hash) != 0) return;
+
+    EnhExtraMission *m = &g_enh_extras.missions[g_enh_extras.mission_count++];
+    memset(m, 0, sizeof(*m));
+    snprintf(m->path, sizeof(m->path), "%s", full_path);
+    snprintf(m->filename, sizeof(m->filename), "%s", filename);
+    format_mission_title(filename, m->title, sizeof(m->title));
+    memcpy(m->sha256, hash, 32);
+    m->is_builtin_demo = is_demo;
+}
+
+void enh_extras_scan(const char *game_root, const char *user_dir) {
+    g_enh_extras.mission_count = 0;
+
+    if (game_root && game_root[0]) {
+        char demo_path[MAX_PATH];
+        snprintf(demo_path, sizeof(demo_path), "%s\\HULKDATA\\Missions\\DEMO.MIS", game_root);
+        try_add_mission(demo_path, "DEMO.MIS", 1);
+    }
+
+    if (user_dir && user_dir[0]) {
+        char pattern[MAX_PATH];
+        snprintf(pattern, sizeof(pattern), "%s\\extras\\missions\\*.mis", user_dir);
+        WIN32_FIND_DATAA fd;
+        HANDLE hf = FindFirstFileA(pattern, &fd);
+        if (hf != INVALID_HANDLE_VALUE) {
+            do {
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                char full[MAX_PATH];
+                snprintf(full, sizeof(full), "%s\\extras\\missions\\%s", user_dir, fd.cFileName);
+                try_add_mission(full, fd.cFileName, 0);
+            } while (FindNextFileA(hf, &fd));
+            FindClose(hf);
+        }
+    }
+
+    hl_log("enh_extras: discovered %d extra mission(s)", g_enh_extras.mission_count);
+}
+
+int enh_extras_set_cli_override(const char *arg, const char *game_root, const char *user_dir) {
+    if (!arg || !arg[0]) return -1;
+
+    char candidates[5][MAX_PATH];
+    int n = 0;
+    if (GetFullPathNameA(arg, MAX_PATH, candidates[n], NULL)) ++n;
+    if (user_dir && user_dir[0]) {
+        snprintf(candidates[n++], MAX_PATH, "%s\\extras\\missions\\%s", user_dir, arg);
+        snprintf(candidates[n++], MAX_PATH, "%s\\extras\\missions\\%s.mis", user_dir, arg);
+    }
+    if (game_root && game_root[0]) {
+        snprintf(candidates[n++], MAX_PATH, "%s\\HULKDATA\\Missions\\%s", game_root, arg);
+        snprintf(candidates[n++], MAX_PATH, "%s\\HULKDATA\\Missions\\%s.mis", game_root, arg);
+    }
+
+    uint8_t hash[32];
+    for (int i = 0; i < n; ++i) {
+        if (compute_sha256_and_check_size(candidates[i], hash) == 0) {
+            snprintf(g_enh_extras.override_mis_path, sizeof(g_enh_extras.override_mis_path),
+                     "%s", candidates[i]);
+            const char *base = strrchr(candidates[i], '\\');
+            base = base ? base + 1 : candidates[i];
+            format_mission_title(base, g_enh_extras.active_title, sizeof(g_enh_extras.active_title));
+            hl_log("enh_extras: CLI override armed -> %s (%s)",
+                   g_enh_extras.override_mis_path, g_enh_extras.active_title);
+            return 0;
+        }
+    }
+
+    hl_log("enh_extras: ERROR could not resolve valid 74796-byte .mis for '%s'", arg);
+    return -1;
+}
+
+int enh_extras_request_launch(int index) {
+    if (index < 0 || index >= g_enh_extras.mission_count) return -1;
+    const EnhExtraMission *m = &g_enh_extras.missions[index];
+    snprintf(g_enh_extras.override_mis_path, sizeof(g_enh_extras.override_mis_path), "%s", m->path);
+    snprintf(g_enh_extras.active_title, sizeof(g_enh_extras.active_title), "%s", m->title);
+    g_enh_extras.launch_requested = 1;
+    hl_log("enh_extras: launch requested -> [%d] %s (%s)", index, m->title, m->path);
+    return 0;
+}
+
+void enh_extras_clear_override(void) {
+    g_enh_extras.override_mis_path[0] = '\0';
+    g_enh_extras.active_title[0] = '\0';
+}
+
+int enh_extras_has_override(void) {
+    return g_enh_extras.override_mis_path[0] != '\0';
+}
+
+int enh_extras_load_override(void *dst) {
+    if (!g_enh_extras.override_mis_path[0] || !dst) return 0;
+    FILE *fp = fopen(g_enh_extras.override_mis_path, "rb");
+    if (!fp) {
+        hl_log("enh_extras: failed to open override '%s'", g_enh_extras.override_mis_path);
+        return -1;
+    }
+    size_t got = fread(dst, 1, ENH_MIS_FILE_SIZE, fp);
+    fclose(fp);
+    if (got != ENH_MIS_FILE_SIZE) {
+        hl_log("enh_extras: short read %lu != %u for '%s'",
+               (unsigned long)got, (unsigned)ENH_MIS_FILE_SIZE, g_enh_extras.override_mis_path);
+        return -1;
+    }
+    /* Sanitize stale 1995 editor order-script pointers (e.g. 0x00414340+i*0x320 inside .text)
+     * on inactive tracks (such as 3DO cut map cmp02a.mis) so CALL_SCRIPT_FF reads the real
+     * mission order buffer at 0x0046F838 + i*800 instead of faulting on PAGE_NOACCESS .text. */
+    {
+        uint8_t *base = (uint8_t *)dst;
+        for (uint32_t i = 0; i < 10u; ++i) {
+            uint32_t *ptr_slot = (uint32_t *)(base + 0x1127Cu + i * 8u);
+            if (*ptr_slot != 0u && *ptr_slot < 0x00460500u) {
+                *ptr_slot = 0x0046F838u + i * 0x320u;
+            }
+        }
+    }
+    hl_log("enh_extras: loaded %u bytes from '%s'", (unsigned)got, g_enh_extras.override_mis_path);
+    return 1;
+}

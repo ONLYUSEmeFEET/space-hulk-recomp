@@ -3,6 +3,7 @@
  */
 #include "enh/enh_overlay.h"
 #include "enh/enh_config.h"
+#include "enh/enh_extras.h"
 #include "enh/enh_font.h"
 #include "enh/enh_input.h"
 #include "enh/gl_loader.h"
@@ -20,8 +21,9 @@
 
 static int    s_ready = 0;
 static int    s_open  = 0;
-static int    s_tab   = 0; /* 0=Display, 1=Timing/PIP, 2=Controls, 3=Cheats */
+static int    s_tab   = 0; /* 0=Display, 1=Timing/PIP, 2=Controls, 3=Extras/MP, 4=Cheats */
 static int    s_sel   = 0;
+static int    s_scroll = 0;
 static int    s_last_cw = 1280;
 static int    s_last_ch = 720;
 
@@ -45,11 +47,36 @@ static const char *k_rect_fs =
     "    frag_color = u_col;\n"
     "}\n";
 
-static const char *k_tab_names[4] = {
-    "1:DISPLAY", "2:TIMING/PIP", "3:CONTROLS", "4:CHEATS"
+#define OV_NUM_TABS 5
+#define OV_MAX_ROWS 9
+
+static const char *k_tab_names[OV_NUM_TABS] = {
+    "1:DISPLAY", "2:TIMING/PIP", "3:CONTROLS", "4:EXTRAS/MP", "5:CHEATS"
 };
 
-static const int k_tab_counts[4] = { 8, 8, 5, 9 };
+static int get_tab_count(int tab) {
+    switch (tab) {
+    case 0: return 8;
+    case 1: return 8;
+    case 2: return 5;
+    case 3: return (g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1;
+    case 4: return 9;
+    default: return 1;
+    }
+}
+
+static void clamp_scroll(int cnt) {
+    if (s_sel < 0) s_sel = 0;
+    if (s_sel >= cnt) s_sel = cnt - 1;
+    if (cnt <= OV_MAX_ROWS) {
+        s_scroll = 0;
+        return;
+    }
+    if (s_sel < s_scroll) s_scroll = s_sel;
+    if (s_sel >= s_scroll + OV_MAX_ROWS) s_scroll = s_sel - OV_MAX_ROWS + 1;
+    if (s_scroll < 0) s_scroll = 0;
+    if (s_scroll > cnt - OV_MAX_ROWS) s_scroll = cnt - OV_MAX_ROWS;
+}
 
 static const char *k_cheat_names[9] = {
     "AUTO-WIN CLOSE ASSAULT",
@@ -195,6 +222,15 @@ static void adjust_item(int tab, int idx, int dir) {
         case 4: g_enh.no_auto_turn = !g_enh.no_auto_turn; break;
         }
     } else if (tab == 3) {
+        if (dir <= 0) return; /* Launch only on Enter/Space/Right/LeftClick */
+        if (!sh_enh_enabled() || g_enh_extras.mission_count <= 0) return;
+        if (idx >= 0 && idx < g_enh_extras.mission_count) {
+            if (enh_extras_request_launch(idx) == 0) {
+                enh_overlay_close();
+            }
+        }
+        return;
+    } else if (tab == 4) {
         if (!cheats_allowed() || idx < 0 || idx >= 9) return;
         uint32_t bit = k_cheat_bits[idx];
         uint32_t nv = G_U32(0x004A2848u) ^ bit;
@@ -245,7 +281,23 @@ static void get_item_text(int tab, int idx, char *label, size_t lsz, char *val, 
         case 3: snprintf(label, lsz, "TWIN-STICK GAMEPAD");     snprintf(val, vsz, "%s", g_enh.gamepad_twin_stick ? "ON" : "OFF"); break;
         case 4: snprintf(label, lsz, "NO WALL AUTO-TURN (SP)"); snprintf(val, vsz, "%s", g_enh.no_auto_turn ? "ON" : "OFF"); break;
         }
-    } else if (tab == 3 && idx >= 0 && idx < 9) {
+    } else if (tab == 3) {
+        if (g_enh_extras.mission_count <= 0) {
+            snprintf(label, lsz, "NO EXTRA MISSIONS IN USER/EXTRAS/MISSIONS");
+            snprintf(val, vsz, "NONE");
+        } else if (idx >= 0 && idx < g_enh_extras.mission_count) {
+            const EnhExtraMission *m = &g_enh_extras.missions[idx];
+            snprintf(label, lsz, "%s", m->title);
+            if (!sh_enh_enabled()) {
+                snprintf(val, vsz, "LOCKED");
+            } else if (enh_extras_has_override() &&
+                       _stricmp(g_enh_extras.override_mis_path, m->path) == 0) {
+                snprintf(val, vsz, "PLAYING");
+            } else {
+                snprintf(val, vsz, "LAUNCH");
+            }
+        }
+    } else if (tab == 4 && idx >= 0 && idx < 9) {
         snprintf(label, lsz, "%s", k_cheat_names[idx]);
         if (!cheats_allowed()) {
             snprintf(val, vsz, "LOCKED");
@@ -275,9 +327,9 @@ static void compute_layout(int cw, int ch, OvLayout *L) {
     L->fscale = (L->ph >= 500.0f) ? 2.0f : 1.5f;
     L->tab_y  = L->py + 52.0f;
     L->tab_h  = 30.0f;
-    L->tab_w  = (L->pw - 24.0f) / 4.0f;
+    L->tab_w  = (L->pw - 24.0f) / (float)OV_NUM_TABS;
     L->list_y = L->tab_y + L->tab_h + 16.0f;
-    L->row_h  = (L->ph - (L->list_y - L->py) - 44.0f) / 9.0f;
+    L->row_h  = (L->ph - (L->list_y - L->py) - 44.0f) / (float)OV_MAX_ROWS;
     if (L->row_h < 28.0f) L->row_h = 28.0f;
 }
 
@@ -287,31 +339,35 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     switch (msg) {
     case WM_KEYDOWN: {
-        int cnt = k_tab_counts[s_tab];
+        int cnt = get_tab_count(s_tab);
         if (wp == VK_ESCAPE || wp == VK_F10) {
             enh_overlay_close();
             return 1;
         }
         if (wp == VK_TAB) {
-            int dir = (GetKeyState(VK_SHIFT) & 0x8000) ? 3 : 1;
-            s_tab = (s_tab + dir) % 4;
+            int dir = (GetKeyState(VK_SHIFT) & 0x8000) ? (OV_NUM_TABS - 1) : 1;
+            s_tab = (s_tab + dir) % OV_NUM_TABS;
             s_sel = 0;
+            s_scroll = 0;
             ddshim_repaint();
             return 1;
         }
-        if (wp >= '1' && wp <= '4') {
+        if (wp >= '1' && wp <= ('0' + OV_NUM_TABS)) {
             s_tab = (int)(wp - '1');
             s_sel = 0;
+            s_scroll = 0;
             ddshim_repaint();
             return 1;
         }
         if (wp == VK_UP || wp == 'W') {
             s_sel = (s_sel + cnt - 1) % cnt;
+            clamp_scroll(cnt);
             ddshim_repaint();
             return 1;
         }
         if (wp == VK_DOWN || wp == 'S') {
             s_sel = (s_sel + 1) % cnt;
+            clamp_scroll(cnt);
             ddshim_repaint();
             return 1;
         }
@@ -341,24 +397,35 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (my >= L.tab_y && my <= L.tab_y + L.tab_h &&
             mx >= L.px + 12.0f && mx <= L.px + L.pw - 12.0f) {
             int t = (int)((mx - (L.px + 12.0f)) / L.tab_w);
-            if (t >= 0 && t < 4 && msg == WM_LBUTTONDOWN) {
+            if (t >= 0 && t < OV_NUM_TABS && msg == WM_LBUTTONDOWN) {
                 s_tab = t;
                 s_sel = 0;
+                s_scroll = 0;
                 ddshim_repaint();
             }
             return 1;
         }
         /* Row hit test */
-        int cnt = k_tab_counts[s_tab];
+        int cnt = get_tab_count(s_tab);
+        int vis = (cnt > OV_MAX_ROWS) ? OV_MAX_ROWS : cnt;
         if (mx >= L.px + 14.0f && mx <= L.px + L.pw - 14.0f &&
-            my >= L.list_y && my < L.list_y + (float)cnt * L.row_h) {
-            int r = (int)((my - L.list_y) / L.row_h);
+            my >= L.list_y && my < L.list_y + (float)vis * L.row_h) {
+            int r = s_scroll + (int)((my - L.list_y) / L.row_h);
             if (r >= 0 && r < cnt) {
                 if (s_sel != r) { s_sel = r; ddshim_repaint(); }
                 if (msg == WM_LBUTTONDOWN) { adjust_item(s_tab, r, +1); ddshim_repaint(); }
                 if (msg == WM_RBUTTONDOWN) { adjust_item(s_tab, r, -1); ddshim_repaint(); }
             }
         }
+        return 1;
+    }
+    case WM_MOUSEWHEEL: {
+        int cnt = get_tab_count(s_tab);
+        int delta = (short)HIWORD(wp);
+        if (delta > 0 && s_sel > 0) --s_sel;
+        else if (delta < 0 && s_sel + 1 < cnt) ++s_sel;
+        clamp_scroll(cnt);
+        ddshim_repaint();
         return 1;
     }
     case WM_LBUTTONUP:
@@ -430,7 +497,7 @@ void enh_overlay_render(int cw, int ch) {
                   g_enh.preset_enhanced ? 0.45f : 0.35f, 1.0f, 1, badge);
 
     /* Tabs */
-    for (int t = 0; t < 4; ++t) {
+    for (int t = 0; t < OV_NUM_TABS; ++t) {
         float tx = L.px + 12.0f + (float)t * L.tab_w;
         int active = (t == s_tab);
         draw_rect(cw, ch, tx + 2.0f, L.tab_y, L.tab_w - 4.0f, L.tab_h,
@@ -441,22 +508,25 @@ void enh_overlay_render(int cw, int ch) {
                     active ? 0.88f : 0.38f,
                     active ? 0.68f : 0.24f,
                     active ? 0.24f : 0.20f, 0.95f);
-        float ts = L.fscale * 0.78f;
+        float ts = L.fscale * 0.72f;
         float tw = enh_font_measure_w(k_tab_names[t], ts);
         enh_font_draw(cw, ch, tx + (L.tab_w - tw) * 0.5f, L.tab_y + (L.tab_h - 7.0f * ts) * 0.5f,
                       ts, active ? 1.0f : 0.72f, active ? 0.88f : 0.70f, active ? 0.45f : 0.68f, 1.0f, 1, k_tab_names[t]);
     }
 
     /* Item rows */
-    int cnt = k_tab_counts[s_tab];
+    int cnt = get_tab_count(s_tab);
+    clamp_scroll(cnt);
+    int vis = (cnt > OV_MAX_ROWS) ? OV_MAX_ROWS : cnt;
     float rs = L.fscale * 0.88f;
-    for (int i = 0; i < cnt; ++i) {
-        float ry = L.list_y + (float)i * L.row_h;
+    for (int row = 0; row < vis; ++row) {
+        int i = s_scroll + row;
+        float ry = L.list_y + (float)row * L.row_h;
         int sel = (i == s_sel);
         if (sel) {
             draw_rect(cw, ch, L.px + 14.0f, ry, L.pw - 28.0f, L.row_h - 3.0f, 0.38f, 0.09f, 0.10f, 0.88f);
             draw_border(cw, ch, L.px + 14.0f, ry, L.pw - 28.0f, L.row_h - 3.0f, 1.5f, 0.86f, 0.68f, 0.26f, 0.95f);
-        } else if (i & 1) {
+        } else if (row & 1) {
             draw_rect(cw, ch, L.px + 14.0f, ry, L.pw - 28.0f, L.row_h - 3.0f, 0.10f, 0.07f, 0.08f, 0.55f);
         }
 
@@ -468,9 +538,10 @@ void enh_overlay_render(int cw, int ch) {
 
         float vw = enh_font_measure_w(val, rs);
         float vr = 0.95f, vg = 0.82f, vb = 0.36f;
-        if (strcmp(val, "OFF") == 0 || strcmp(val, "LOCKED") == 0) {
+        if (strcmp(val, "OFF") == 0 || strcmp(val, "LOCKED") == 0 || strcmp(val, "NONE") == 0) {
             vr = 0.62f; vg = 0.52f; vb = 0.52f;
-        } else if (strcmp(val, "ACTIVE") == 0 || strcmp(val, "ON") == 0) {
+        } else if (strcmp(val, "ACTIVE") == 0 || strcmp(val, "ON") == 0 ||
+                   strcmp(val, "LAUNCH") == 0 || strcmp(val, "PLAYING") == 0) {
             vr = 0.35f; vg = 0.95f; vb = 0.45f;
         }
         enh_font_draw(cw, ch, L.px + L.pw - 26.0f - vw, ty, rs, vr, vg, vb, 1.0f, 1, val);
@@ -479,8 +550,10 @@ void enh_overlay_render(int cw, int ch) {
     /* Footer hint bar */
     float fy = L.py + L.ph - 28.0f;
     draw_rect(cw, ch, L.px + 10.0f, fy - 4.0f, L.pw - 20.0f, 22.0f, 0.14f, 0.05f, 0.06f, 0.90f);
-    const char *hint = (s_tab == 3 && !cheats_allowed())
+    const char *hint = (s_tab == 4 && !cheats_allowed())
         ? "CHEATS LOCKED IN MULTIPLAYER & AUTHENTIC MODE  -  F10/ESC: CLOSE"
+        : (s_tab == 3)
+        ? "UP/DOWN: SELECT MAP  -  ENTER/CLICK: LAUNCH MISSION  -  TAB: CATEGORY  -  F10/ESC: CLOSE"
         : "UP/DOWN: SELECT  -  LEFT/RIGHT/CLICK: CHANGE  -  TAB: CATEGORY  -  F10/ESC: SAVE";
     float hs = L.fscale * 0.62f;
     float hw = enh_font_measure_w(hint, hs);
