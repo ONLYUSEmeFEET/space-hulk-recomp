@@ -7,6 +7,7 @@
 #ifdef SH_ENHANCED
 #include "enh/enh_config.h"
 #include "enh/enh_interp.h"
+#include "enh/enh_pip.h"
 #include "enh/enh_scene.h"
 #include "enh/enh_texcache.h"
 #endif
@@ -244,10 +245,44 @@ static void __cdecl reimpl_Draw_Hulk(uint32_t *cam) {
         reimpl_Renderer_RasterizeBuckets((void *)0x00497D30u, (void *)0x004965B0u, G_I32(0x004927A4u));
     }
 #ifdef SH_ENHANCED
-    if (g_enh_scene.in_3d_capture) enh_scene_end_3d();
+    if (g_enh_scene.in_3d_capture) {
+        enh_scene_end_3d();
+        if (sh_enh_pip_active()) {
+            int cam_tidx = (int)(((uintptr_t)cam - (uintptr_t)0x00472008u) / (0x2Eu * sizeof(uint32_t)));
+            enh_pip_capture_all(cam_tidx);
+        }
+    }
 #endif
 }
 AB_WRAP_V1(0x0042B430u, Draw_Hulk, uint32_t *)
+
+#ifdef SH_ENHANCED
+void enh_renderer_capture_pip_view(uint32_t *cam) {
+    if (!cam || cam[3] == 0u) return;
+    /* Save renderer globals that Draw_Hulk writes so main viewport & sim stay 100% untouched. */
+    int32_t  sv_pitch = G_I32(0x004928A8u);
+    void    *sv_cam   = G_PTR(0x0049CEE4u);
+    uint32_t sv_yaw   = G_U32(0x0049CE00u);
+    int32_t  sv_bob   = G_I32(0x0048F274u);
+
+    G_I32(0x004928A8u) = ((const int32_t *)0x00492850u)[((uint8_t *)cam)[0x86]];
+    G_SET_PTR(0x0049CEE4u, cam);
+    G_U32(0x0049CE00u) = *cam & 0xFFu;
+    G_I32(0x0048F274u) = (int32_t)(cam[0x2C] << 8);
+
+    reimpl_Renderer_ResetLocalVisGrid((uint32_t)(uintptr_t)cam);
+    reimpl_Renderer_CastVisibilityRays(cam);
+    if (G_I32(0x004927A4u) != 0) {
+        reimpl_Renderer_TransformVertices();
+        reimpl_Renderer_RasterizeBuckets((void *)0x00497D30u, (void *)0x004965B0u, G_I32(0x004927A4u));
+    }
+
+    G_I32(0x004928A8u) = sv_pitch;
+    G_SET_PTR(0x0049CEE4u, sv_cam);
+    G_U32(0x0049CE00u) = sv_yaw;
+    G_I32(0x0048F274u) = sv_bob;
+}
+#endif
 
 /* =========================================================================
  * @va 0x0042B850 @name Renderer_InitWallTemplates @status VERIFIED_AB
@@ -275,6 +310,7 @@ static void __cdecl reimpl_Renderer_InitSceneBuffers(void) {
 #ifdef SH_ENHANCED
     enh_texcache_clear();
     enh_scene_clear_3d();
+    enh_pip_reset();
 #endif
     reimpl_Renderer_InitWallTemplates();
     G_I32(0x004928ACu) = 1;
@@ -1049,8 +1085,17 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                 if ((t0 & 0x80800000u) == 0x80000000u) {
                     uint32_t ca_l = 0, ca_r = 0;
                     if ((t0 & 0x100000u) != 0) {
-                        if ((CALL_RAND_FAST() & 1u) != 0) ca_l = 10u;
-                        if ((CALL_RAND_FAST() & 2u) != 0) ca_r = 10u;
+#ifdef SH_ENHANCED
+                        if (g_enh_pip.in_pip_capture) {
+                            uint32_t ph = G_U32(0x0047A994u) ^ (uint32_t)(uintptr_t)t;
+                            if ((ph & 1u) != 0) ca_l = 10u;
+                            if ((ph & 2u) != 0) ca_r = 10u;
+                        } else
+#endif
+                        {
+                            if ((CALL_RAND_FAST() & 1u) != 0) ca_l = 10u;
+                            if ((CALL_RAND_FAST() & 2u) != 0) ca_r = 10u;
+                        }
                     }
                     uint32_t af = ((*t & 0x10000u) == 0)
                                   ? (uint32_t)(int32_t)((const int8_t *)0x004790B0u)[oct]
@@ -1162,7 +1207,11 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
                         if ((int32_t)shield_sc > 0x1450000) shield_sc = 0x1450000u;
                         reimpl_Renderer_InsertSortedSprite(st, G_U32(0x0049D114u), 0, 0, shield_sc, 0, (uint32_t)(sdepth * 4));
                     }
+#ifdef SH_ENHANCED
+                    if (!g_enh_pip.in_pip_capture && (st[9] & 3u) == 0) st[0x0B] &= 0xFBFFFFFFu;
+#else
                     if ((st[9] & 3u) == 0) st[0x0B] &= 0xFBFFFFFFu;
+#endif
                     reimpl_Renderer_InsertSortedSprite(st,
                         ((const uint32_t *)0x0049D100u)[mf], 0, 0, 0xE10000u, 0, (uint32_t)(sdepth * 4));
                     if ((((uint8_t *)st)[0x2E] & 2u) != 0) {
@@ -1179,7 +1228,11 @@ static void __cdecl reimpl_Renderer_EmitTileContents(
             }
 
             if ((st[0x0B] & 0x400u) != 0 &&
-                ((uint32_t *)0x00472008u + G_I32(0x0047A98Cu) * 0x2E != (uint32_t *)(uintptr_t)st[7] || (st[0x0B] & 0x100u) == 0)) {
+                (
+#ifdef SH_ENHANCED
+                 g_enh_pip.in_pip_capture ||
+#endif
+                 (uint32_t *)0x00472008u + G_I32(0x0047A98Cu) * 0x2E != (uint32_t *)(uintptr_t)st[7] || (st[0x0B] & 0x100u) == 0)) {
                 uint32_t cel, aux, zoff, sc, fl;
                 if ((st[0x0C] & 0x40u) == 0 && (*st & 0x800000u) == 0) {
                     uint32_t h = CALL_HEADING((uint32_t)(uintptr_t)cam, (uint32_t)(uintptr_t)st);

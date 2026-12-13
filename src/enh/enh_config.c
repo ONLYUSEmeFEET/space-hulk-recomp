@@ -44,7 +44,11 @@ static const char *light_name(EnhLightMode m) {
 }
 
 static const char *pip_layout_name(EnhPipLayout l) {
-    return (l == ENH_PIP_RIGHT) ? "right" : "top";
+    switch (l) {
+    case ENH_PIP_TOP:   return "top";
+    case ENH_PIP_SIDES: return "sides";
+    default:            return "right_grid";
+    }
 }
 
 static const char *pip_size_name(EnhPipSize s) {
@@ -71,9 +75,9 @@ static void enh_set_defaults(void) {
     g_enh.fps_cap            = 0;
     g_enh.camera_interp      = 1;
     g_enh.pip_enabled        = 1;
-    g_enh.pip_layout         = ENH_PIP_RIGHT;
+    g_enh.pip_layout         = ENH_PIP_RIGHT_GRID;
     g_enh.pip_size           = ENH_PIP_MEDIUM;
-    g_enh.pip_visor_fx       = 1;
+    g_enh.pip_visor_fx       = 0;
     g_enh.mouse_turn         = 1;
     g_enh.mouse_sensitivity  = 1.00f;
     g_enh.mouse_invert_y     = 0;
@@ -103,7 +107,7 @@ static void write_enhanced_section(FILE *fp) {
         "fps_cap = %d\n"
         "camera_interp = %d\n"
         "pip_enabled = %d\n"
-        "# pip_layout: top or right; pip_size: small, medium, large\n"
+        "# pip_layout: right_grid (2x2 top-right), top (4 across top), sides (2 left + 2 right); pip_size: small, medium, large\n"
         "pip_layout = %s\n"
         "pip_size = %s\n"
         "pip_visor_fx = %d\n"
@@ -210,7 +214,9 @@ void enh_config_load(const char *path) {
         } else if (_stricmp(key, "pip_enabled") == 0) {
             g_enh.pip_enabled = atoi(val) != 0 ? 1 : 0;
         } else if (_stricmp(key, "pip_layout") == 0) {
-            g_enh.pip_layout = (_stricmp(val, "top") == 0) ? ENH_PIP_TOP : ENH_PIP_RIGHT;
+            if (_stricmp(val, "top") == 0) g_enh.pip_layout = ENH_PIP_TOP;
+            else if (_stricmp(val, "sides") == 0) g_enh.pip_layout = ENH_PIP_SIDES;
+            else g_enh.pip_layout = ENH_PIP_RIGHT_GRID;
         } else if (_stricmp(key, "pip_size") == 0) {
             if (_stricmp(val, "small") == 0) g_enh.pip_size = ENH_PIP_SMALL;
             else if (_stricmp(val, "large") == 0) g_enh.pip_size = ENH_PIP_LARGE;

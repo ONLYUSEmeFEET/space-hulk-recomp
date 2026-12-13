@@ -1,0 +1,247 @@
+/*
+ * enh_font.c - Compact 5x7 ASCII bitmap font (0x20..0x5F) rendered via OpenGL 3.3 Core.
+ */
+#include "enh/enh_font.h"
+
+#include <ctype.h>
+#include <string.h>
+
+/* 64 glyphs: ASCII 0x20 (' ') through 0x5F ('_'). Each glyph is 5 columns x 7 rows (row-major, bit 4 = left). */
+static const uint8_t k_font5x7[64][7] = {
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* ' ' 0x20 */
+    {0x04,0x04,0x04,0x04,0x04,0x00,0x04}, /* '!' 0x21 */
+    {0x0A,0x0A,0x00,0x00,0x00,0x00,0x00}, /* '"' 0x22 */
+    {0x0A,0x1F,0x0A,0x0A,0x1F,0x0A,0x00}, /* '#' 0x23 */
+    {0x04,0x0F,0x14,0x0E,0x05,0x1E,0x04}, /* '$' 0x24 */
+    {0x19,0x19,0x02,0x04,0x08,0x13,0x13}, /* '%' 0x25 */
+    {0x0C,0x12,0x14,0x08,0x15,0x12,0x0D}, /* '&' 0x26 */
+    {0x04,0x04,0x00,0x00,0x00,0x00,0x00}, /* ''' 0x27 */
+    {0x02,0x04,0x08,0x08,0x08,0x04,0x02}, /* '(' 0x28 */
+    {0x08,0x04,0x02,0x02,0x02,0x04,0x08}, /* ')' 0x29 */
+    {0x00,0x0A,0x04,0x1F,0x04,0x0A,0x00}, /* '*' 0x2A */
+    {0x00,0x04,0x04,0x1F,0x04,0x04,0x00}, /* '+' 0x2B */
+    {0x00,0x00,0x00,0x00,0x00,0x04,0x08}, /* ',' 0x2C */
+    {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}, /* '-' 0x2D */
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x04}, /* '.' 0x2E */
+    {0x01,0x01,0x02,0x04,0x08,0x10,0x10}, /* '/' 0x2F */
+    {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, /* '0' 0x30 */
+    {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}, /* '1' 0x31 */
+    {0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}, /* '2' 0x32 */
+    {0x1F,0x02,0x04,0x06,0x01,0x11,0x0E}, /* '3' 0x33 */
+    {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, /* '4' 0x34 */
+    {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}, /* '5' 0x35 */
+    {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, /* '6' 0x36 */
+    {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}, /* '7' 0x37 */
+    {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, /* '8' 0x38 */
+    {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}, /* '9' 0x39 */
+    {0x00,0x00,0x04,0x00,0x04,0x00,0x00}, /* ':' 0x3A */
+    {0x00,0x00,0x04,0x00,0x04,0x04,0x08}, /* ';' 0x3B */
+    {0x02,0x04,0x08,0x10,0x08,0x04,0x02}, /* '<' 0x3C */
+    {0x00,0x00,0x1F,0x00,0x1F,0x00,0x00}, /* '=' 0x3D */
+    {0x08,0x04,0x02,0x01,0x02,0x04,0x08}, /* '>' 0x3E */
+    {0x0E,0x11,0x01,0x06,0x04,0x00,0x04}, /* '?' 0x3F */
+    {0x0E,0x11,0x17,0x15,0x17,0x10,0x0E}, /* '@' 0x40 */
+    {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}, /* 'A' 0x41 */
+    {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}, /* 'B' 0x42 */
+    {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, /* 'C' 0x43 */
+    {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C}, /* 'D' 0x44 */
+    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, /* 'E' 0x45 */
+    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}, /* 'F' 0x46 */
+    {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}, /* 'G' 0x47 */
+    {0x11,0x11,0x11,0x1F,0x11,0x11,0x11}, /* 'H' 0x48 */
+    {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, /* 'I' 0x49 */
+    {0x07,0x02,0x02,0x02,0x02,0x12,0x0C}, /* 'J' 0x4A */
+    {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, /* 'K' 0x4B */
+    {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}, /* 'L' 0x4C */
+    {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, /* 'M' 0x4D */
+    {0x11,0x11,0x19,0x15,0x13,0x11,0x11}, /* 'N' 0x4E */
+    {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, /* 'O' 0x4F */
+    {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}, /* 'P' 0x50 */
+    {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}, /* 'Q' 0x51 */
+    {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, /* 'R' 0x52 */
+    {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, /* 'S' 0x53 */
+    {0x1F,0x04,0x04,0x04,0x04,0x04,0x04}, /* 'T' 0x54 */
+    {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, /* 'U' 0x55 */
+    {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}, /* 'V' 0x56 */
+    {0x11,0x11,0x11,0x15,0x15,0x1B,0x11}, /* 'W' 0x57 */
+    {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}, /* 'X' 0x58 */
+    {0x11,0x11,0x0A,0x04,0x04,0x04,0x04}, /* 'Y' 0x59 */
+    {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}, /* 'Z' 0x5A */
+    {0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}, /* '[' 0x5B */
+    {0x10,0x10,0x08,0x04,0x02,0x01,0x01}, /* '\' 0x5C */
+    {0x0E,0x02,0x02,0x02,0x02,0x02,0x0E}, /* ']' 0x5D */
+    {0x04,0x0A,0x11,0x00,0x00,0x00,0x00}, /* '^' 0x5E */
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x1F}, /* '_' 0x5F */
+};
+
+static int    s_ready = 0;
+static GLuint s_prog  = 0;
+static GLuint s_vao   = 0;
+static GLuint s_vbo   = 0;
+static GLuint s_tex   = 0;
+static GLint  s_u_tex = -1;
+static GLint  s_u_col = -1;
+
+static const char *k_font_vs =
+    "#version 330 core\n"
+    "layout(location = 0) in vec2 a_pos;\n"
+    "layout(location = 1) in vec2 a_uv;\n"
+    "out vec2 v_uv;\n"
+    "void main() {\n"
+    "    v_uv = a_uv;\n"
+    "    gl_Position = vec4(a_pos, 0.0, 1.0);\n"
+    "}\n";
+
+static const char *k_font_fs =
+    "#version 330 core\n"
+    "in vec2 v_uv;\n"
+    "out vec4 frag_color;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform vec4 u_col;\n"
+    "void main() {\n"
+    "    float m = texture(u_tex, v_uv).r;\n"
+    "    if (m < 0.5) discard;\n"
+    "    frag_color = u_col;\n"
+    "}\n";
+
+static GLuint compile_sh(GLenum type, const char *src) {
+    GLuint sh = g_gl.CreateShader(type);
+    g_gl.ShaderSource(sh, 1, &src, NULL);
+    g_gl.CompileShader(sh);
+    GLint ok = 0;
+    g_gl.GetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok) { g_gl.DeleteShader(sh); return 0; }
+    return sh;
+}
+
+int enh_font_init(void) {
+    if (s_ready) return 1;
+    GLuint vs = compile_sh(GL_VERTEX_SHADER, k_font_vs);
+    GLuint fs = compile_sh(GL_FRAGMENT_SHADER, k_font_fs);
+    if (!vs || !fs) return 0;
+    s_prog = g_gl.CreateProgram();
+    g_gl.AttachShader(s_prog, vs);
+    g_gl.AttachShader(s_prog, fs);
+    g_gl.LinkProgram(s_prog);
+    g_gl.DeleteShader(vs);
+    g_gl.DeleteShader(fs);
+    GLint ok = 0;
+    g_gl.GetProgramiv(s_prog, GL_LINK_STATUS, &ok);
+    if (!ok) { g_gl.DeleteProgram(s_prog); s_prog = 0; return 0; }
+
+    s_u_tex = g_gl.GetUniformLocation(s_prog, "u_tex");
+    s_u_col = g_gl.GetUniformLocation(s_prog, "u_col");
+
+    /* Build 64-glyph horizontal atlas: 64 * 6 = 384 x 8 (1px padding right & bottom) */
+    uint8_t atlas[384 * 8];
+    memset(atlas, 0, sizeof(atlas));
+    for (int g = 0; g < 64; ++g) {
+        int gx = g * 6;
+        for (int row = 0; row < 7; ++row) {
+            uint8_t bits = k_font5x7[g][row];
+            for (int col = 0; col < 5; ++col) {
+                if ((bits >> (4 - col)) & 1u) {
+                    atlas[row * 384 + gx + col] = 255u;
+                }
+            }
+        }
+    }
+
+    g_gl.ActiveTexture(GL_TEXTURE0);
+    glGenTextures(1, &s_tex);
+    glBindTexture(GL_TEXTURE_2D, s_tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 384, 8, 0, GL_RED, GL_UNSIGNED_BYTE, atlas);
+
+    g_gl.GenVertexArrays(1, &s_vao);
+    g_gl.GenBuffers(1, &s_vbo);
+    g_gl.BindVertexArray(s_vao);
+    g_gl.BindBuffer(GL_ARRAY_BUFFER, s_vbo);
+    g_gl.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(256 * 6 * 4 * sizeof(float)), NULL, GL_STREAM_DRAW);
+    g_gl.EnableVertexAttribArray(0);
+    g_gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void *)0);
+    g_gl.EnableVertexAttribArray(1);
+    g_gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void *)(2 * sizeof(float)));
+    g_gl.BindVertexArray(0);
+
+    s_ready = 1;
+    return 1;
+}
+
+void enh_font_shutdown(void) {
+    if (!s_ready) return;
+    if (s_tex)  glDeleteTextures(1, &s_tex);
+    if (s_vbo)  g_gl.DeleteBuffers(1, &s_vbo);
+    if (s_vao)  g_gl.DeleteVertexArrays(1, &s_vao);
+    if (s_prog) g_gl.DeleteProgram(s_prog);
+    s_tex = s_vbo = s_vao = s_prog = 0;
+    s_ready = 0;
+}
+
+float enh_font_measure_w(const char *text, float scale) {
+    if (!text) return 0.0f;
+    size_t n = strlen(text);
+    if (n == 0) return 0.0f;
+    return (float)(n * 6 - 1) * scale;
+}
+
+static void draw_pass(int vp_w, int vp_h, float x, float y, float scale,
+                      float r, float g, float b, float a, const char *text) {
+    float verts[128 * 6 * 4];
+    int vcount = 0;
+    float cx = x;
+    float gw = 5.0f * scale;
+    float gh = 7.0f * scale;
+    float adv = 6.0f * scale;
+
+    for (const char *p = text; *p && vcount < 128 * 6; ++p) {
+        unsigned char ch = (unsigned char)toupper((unsigned char)*p);
+        if (ch < 0x20 || ch > 0x5F) ch = '?';
+        int gi = (int)(ch - 0x20);
+        if (gi != 0) {
+            float x0 = (cx / (float)vp_w) * 2.0f - 1.0f;
+            float x1 = ((cx + gw) / (float)vp_w) * 2.0f - 1.0f;
+            float y0 = 1.0f - (y / (float)vp_h) * 2.0f;
+            float y1 = 1.0f - ((y + gh) / (float)vp_h) * 2.0f;
+            float u0 = (float)(gi * 6) / 384.0f;
+            float u1 = (float)(gi * 6 + 5) / 384.0f;
+            float v0 = 0.0f;
+            float v1 = 7.0f / 8.0f;
+            float *q = &verts[vcount * 4];
+            q[0]  = x0; q[1]  = y0; q[2]  = u0; q[3]  = v0;
+            q[4]  = x1; q[5]  = y0; q[6]  = u1; q[7]  = v0;
+            q[8]  = x1; q[9]  = y1; q[10] = u1; q[11] = v1;
+            q[12] = x0; q[13] = y0; q[14] = u0; q[15] = v0;
+            q[16] = x1; q[17] = y1; q[18] = u1; q[19] = v1;
+            q[20] = x0; q[21] = y1; q[22] = u0; q[23] = v1;
+            vcount += 6;
+        }
+        cx += adv;
+    }
+    if (vcount == 0) return;
+
+    g_gl.UseProgram(s_prog);
+    g_gl.ActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s_tex);
+    g_gl.Uniform1i(s_u_tex, 0);
+    g_gl.Uniform4f(s_u_col, r, g, b, a);
+    g_gl.BindVertexArray(s_vao);
+    g_gl.BindBuffer(GL_ARRAY_BUFFER, s_vbo);
+    g_gl.BufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(vcount * 4 * sizeof(float)), verts);
+    glDrawArrays(GL_TRIANGLES, 0, vcount);
+    g_gl.BindVertexArray(0);
+}
+
+void enh_font_draw(int vp_w, int vp_h, float x, float y, float scale,
+                   float r, float g, float b, float a, int shadow, const char *text) {
+    if (!s_ready || !text || !*text || vp_w <= 0 || vp_h <= 0) return;
+    if (shadow) {
+        float off = (scale >= 2.0f) ? 2.0f : 1.0f;
+        draw_pass(vp_w, vp_h, x + off, y + off, scale, 0.0f, 0.0f, 0.0f, a * 0.85f, text);
+    }
+    draw_pass(vp_w, vp_h, x, y, scale, r, g, b, a, text);
+}

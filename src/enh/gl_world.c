@@ -5,7 +5,9 @@
  */
 #include "enh/gl_world.h"
 #include "enh/enh_config.h"
+#include "enh/enh_font.h"
 #include "enh/enh_interp.h"
+#include "enh/enh_pip.h"
 #include "enh/enh_scene.h"
 #include "enh/enh_texcache.h"
 #include "enh/gl_loader.h"
@@ -44,6 +46,21 @@ static GLuint s_vao_death;
 static GLuint s_tex_death_snap;
 static int    s_death_snap_w;
 static int    s_death_snap_h;
+
+/* Squad PIP Helmet-Cam FBOs & compositor shader */
+#define ENH_PIP_FBO_W 256
+#define ENH_PIP_FBO_H 192
+static GLuint   s_pip_fbo[ENH_PIP_MAX_SLOTS];
+static GLuint   s_pip_col[ENH_PIP_MAX_SLOTS];
+static GLuint   s_pip_rbo[ENH_PIP_MAX_SLOTS];
+static uint32_t s_pip_rendered_gen;
+static GLuint   s_prog_pip;
+static GLint    s_upip_tex;
+static GLint    s_upip_box_px;
+static GLint    s_upip_border_col;
+static GLint    s_upip_mode;
+static GLint    s_upip_visor_fx;
+static GLint    s_upip_time;
 
 /* 3D shader uniforms */
 static GLint s_u3d_proj;
@@ -358,6 +375,50 @@ static const char *k_death_fs =
     "    frag_color = vec4(vec3(snow), 1.0);\n"
     "}\n";
 
+static const char *k_pip_fs =
+    "#version 330 core\n"
+    "in vec2 v_uv;\n"
+    "out vec4 frag_color;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform vec2  u_box_px;\n"
+    "uniform vec4  u_border_col;\n"
+    "uniform int   u_mode;\n"
+    "uniform int   u_visor_fx;\n"
+    "uniform float u_time;\n"
+    "float pip_hash(vec2 p) {\n"
+    "    vec3 p3 = fract(vec3(p.xyx) * 0.1031);\n"
+    "    p3 += dot(p3, p3.yzx + 33.33);\n"
+    "    return fract((p3.x + p3.y) * p3.z);\n"
+    "}\n"
+    "void main() {\n"
+    "    vec2 px = v_uv * u_box_px;\n"
+    "    float bw = 2.0;\n"
+    "    if (px.x < bw || px.x > u_box_px.x - bw || px.y < bw || px.y > u_box_px.y - bw) {\n"
+    "        frag_color = u_border_col;\n"
+    "        return;\n"
+    "    }\n"
+    "    vec3 col;\n"
+    "    if (u_mode == 1) {\n"
+    "        /* KIA signal-lost animated snow static */\n"
+    "        vec2 cell = floor(vec2(v_uv.x * 160.0, v_uv.y * 120.0));\n"
+    "        float tstep = floor(u_time * 30.0);\n"
+    "        float n = pip_hash(cell + vec2(tstep * 17.3, tstep * 31.7));\n"
+    "        float band = pip_hash(vec2(floor(v_uv.y * 40.0), tstep * 7.1));\n"
+    "        float snow = (n > 0.72) ? (0.45 + 0.40 * n) : (0.06 + 0.18 * n);\n"
+    "        if (band > 0.90) snow *= 1.35;\n"
+    "        col = vec3(snow * 0.92, snow * 0.88, snow * 0.90);\n"
+    "    } else {\n"
+    "        /* FBO color texture is bottom-up, v_uv is top-down */\n"
+    "        vec2 tuv = vec2(v_uv.x, 1.0 - v_uv.y);\n"
+    "        col = texture(u_tex, tuv).rgb;\n"
+    "        if (u_visor_fx != 0) {\n"
+    "            float sl = 0.88 + 0.12 * sin(px.y * 3.14159);\n"
+    "            col *= sl;\n"
+    "        }\n"
+    "    }\n"
+    "    frag_color = vec4(col, 0.96);\n"
+    "}\n";
+
 int gl_world_ensure_init(void) {
     if (s_ready) return 1;
 
@@ -383,6 +444,16 @@ int gl_world_ensure_init(void) {
         g_gl.DeleteProgram(s_prog_ov); s_prog_ov = 0;
         g_gl.DeleteProgram(s_prog_hud); s_prog_hud = 0;
         return 0;
+    }
+
+    s_prog_pip = sh_gl_build_program(k_ov_vs, k_pip_fs, "pipcam");
+    if (s_prog_pip) {
+        s_upip_tex        = g_gl.GetUniformLocation(s_prog_pip, "u_tex");
+        s_upip_box_px     = g_gl.GetUniformLocation(s_prog_pip, "u_box_px");
+        s_upip_border_col = g_gl.GetUniformLocation(s_prog_pip, "u_border_col");
+        s_upip_mode       = g_gl.GetUniformLocation(s_prog_pip, "u_mode");
+        s_upip_visor_fx   = g_gl.GetUniformLocation(s_prog_pip, "u_visor_fx");
+        s_upip_time       = g_gl.GetUniformLocation(s_prog_pip, "u_time");
     }
 
     s_u3d_proj          = g_gl.GetUniformLocation(s_prog_3d, "u_proj");
@@ -496,7 +567,34 @@ int gl_world_ensure_init(void) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 
+    /* Allocate 4 offscreen FBOs (256x192 4:3) for squadmate PIP helmet-cams */
+    if (g_gl.GenFramebuffers && g_gl.GenRenderbuffers) {
+        g_gl.GenFramebuffers(ENH_PIP_MAX_SLOTS, s_pip_fbo);
+        glGenTextures(ENH_PIP_MAX_SLOTS, s_pip_col);
+        g_gl.GenRenderbuffers(ENH_PIP_MAX_SLOTS, s_pip_rbo);
+        for (int i = 0; i < ENH_PIP_MAX_SLOTS; ++i) {
+            glBindTexture(GL_TEXTURE_2D, s_pip_col[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ENH_PIP_FBO_W, ENH_PIP_FBO_H,
+                         0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+
+            g_gl.BindRenderbuffer(GL_RENDERBUFFER, s_pip_rbo[i]);
+            g_gl.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, ENH_PIP_FBO_W, ENH_PIP_FBO_H);
+
+            g_gl.BindFramebuffer(GL_FRAMEBUFFER, s_pip_fbo[i]);
+            g_gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_pip_col[i], 0);
+            g_gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, s_pip_rbo[i]);
+        }
+        g_gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+        g_gl.BindRenderbuffer(GL_RENDERBUFFER, 0);
+    }
+    s_pip_rendered_gen = 0;
+
     enh_texcache_init();
+    enh_font_init();
     s_ready = 1;
     hl_log("gl_world: OpenGL 3.3 3D renderer, 16:9 overlays, death static & HUD initialized");
     return 1;
@@ -589,6 +687,254 @@ static void compute_overlay_rect(const EnhOverlayQuad *ov, int vp_w, int vp_h,
     }
 }
 
+static void gl_pip_update_fbos(void) {
+    if (!sh_enh_pip_active() || !s_prog_pip || !s_pip_fbo[0]) return;
+    if (g_enh_pip.capture_gen == s_pip_rendered_gen) return;
+    s_pip_rendered_gen = g_enh_pip.capture_gen;
+
+    static const float k_ident[16] = {
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f
+    };
+    float proj_y = 256.0f / 120.0f;
+    float proj_x = proj_y / (4.0f / 3.0f);
+    float z_near = 4.0f, z_far = 8192.0f;
+    float zr_x = (z_far + z_near) / (z_far - z_near);
+    float zr_y = (-2.0f * z_far * z_near) / (z_far - z_near);
+
+    for (int s = 0; s < g_enh_pip.slot_count && s < ENH_PIP_MAX_SLOTS; ++s) {
+        const EnhPipSlot *slot = &g_enh_pip.slots[s];
+        if (!slot->active || !slot->alive) continue;
+
+        enh_plut_begin_frame();
+        int nq = slot->count;
+        int *prows = NULL, *brows = NULL;
+        if (nq > 0) {
+            prows = (int *)malloc((size_t)nq * sizeof(int));
+            brows = (int *)malloc((size_t)nq * sizeof(int));
+            if (prows && brows) {
+                for (int i = 0; i < nq; ++i) {
+                    prows[i] = enh_plut_intern(slot->quads[i].plut);
+                    brows[i] = enh_plut_intern(slot->quads[i].base_plut);
+                }
+            }
+        }
+        int total_rows = 0;
+        GLuint plut_tex = enh_plut_upload_and_get(&total_rows);
+        (void)total_rows;
+
+        g_gl.BindFramebuffer(GL_FRAMEBUFFER, s_pip_fbo[s]);
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(0, 0, ENH_PIP_FBO_W, ENH_PIP_FBO_H);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glDepthMask(GL_TRUE);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDisable(GL_CULL_FACE);
+
+        g_gl.UseProgram(s_prog_3d);
+        g_gl.Uniform2f(s_u3d_proj, proj_x, proj_y);
+        g_gl.Uniform2f(s_u3d_zrange, zr_x, zr_y);
+        g_gl.Uniform2f(s_u3d_shake, 0.0f, 0.0f);
+        g_gl.UniformMatrix4fv(s_u3d_cam_xform, 1, GL_FALSE, k_ident);
+        g_gl.Uniform1i(s_u3d_tex, 0);
+        g_gl.Uniform1i(s_u3d_pluts, 1);
+        g_gl.Uniform1i(s_u3d_pal, 2);
+        g_gl.Uniform1i(s_u3d_filter, (g_enh.texture_filter == ENH_FILTER_LINEAR) ? 1 : 0);
+        g_gl.Uniform1i(s_u3d_light_mode, (g_enh.lighting_mode == ENH_LIGHT_SMOOTH) ? 1 : 0);
+        g_gl.Uniform1f(s_u3d_dim, 1.0f);
+
+        g_gl.ActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, plut_tex);
+        g_gl.ActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, s_tex_pal);
+        g_gl.ActiveTexture(GL_TEXTURE0);
+
+        g_gl.BindVertexArray(s_vao_3d);
+        g_gl.BindBuffer(GL_ARRAY_BUFFER, s_vbo_3d);
+
+        if (prows && brows) {
+            for (int pass = 0; pass < 3; ++pass) {
+                if (pass == 0) {
+                    glDepthMask(GL_TRUE);
+                    glDisable(GL_BLEND);
+                    glDisable(GL_POLYGON_OFFSET_FILL);
+                } else if (pass == 1) {
+                    glDepthMask(GL_FALSE);
+                    glEnable(GL_BLEND);
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    glEnable(GL_POLYGON_OFFSET_FILL);
+                    glPolygonOffset(-1.0f, -2.0f);
+                } else {
+                    glDepthMask(GL_FALSE);
+                    glEnable(GL_BLEND);
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    glDisable(GL_POLYGON_OFFSET_FILL);
+                }
+
+                for (int i = 0; i < nq; ++i) {
+                    const EnhQuad *q = &slot->quads[i];
+                    if ((int)q->kind != pass) continue;
+                    GLuint tex = enh_texcache_get(q->pdat, q->w, q->h, q->pitch, q->bpp);
+                    if (!tex) continue;
+
+                    g_gl.ActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, tex);
+                    g_gl.Uniform2f(s_u3d_tex_size, (GLfloat)q->w, (GLfloat)q->h);
+                    g_gl.Uniform1i(s_u3d_plut_row, prows[i]);
+                    g_gl.Uniform1i(s_u3d_base_plut_row, brows[i]);
+                    g_gl.Uniform1i(s_u3d_blend_mode, (int)q->blend_mode);
+                    g_gl.Uniform1i(s_u3d_thresh, (int)q->thresh);
+                    g_gl.Uniform1f(s_u3d_dist, q->dist);
+                    g_gl.Uniform1f(s_u3d_light_boost, q->light_boost);
+
+                    WorldVert verts[6];
+                    static const int k_idx[6] = { 0, 1, 2, 0, 2, 3 };
+                    float z_bias = (pass == 2) ? 0.992f : 1.0f;
+                    for (int k = 0; k < 6; ++k) {
+                        int vi = k_idx[k];
+                        verts[k].x = q->pos[vi][0];
+                        verts[k].y = q->pos[vi][1];
+                        verts[k].z = q->pos[vi][2] * z_bias;
+                        verts[k].u = q->uv[vi][0];
+                        verts[k].v = q->uv[vi][1];
+                    }
+                    g_gl.BufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
+                    glDrawArrays(GL_TRIANGLES, 0, 6);
+                }
+            }
+        }
+        glDepthMask(GL_TRUE);
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDisable(GL_BLEND);
+        free(prows);
+        free(brows);
+    }
+    g_gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+static void gl_pip_composite(int cw, int ch) {
+    if (!sh_enh_pip_active() || !s_prog_pip || !s_pip_fbo[0]) return;
+    if (g_enh_pip.slot_count <= 0) return;
+    /* Keep visible in 1st-person & Close Assault; auto-hide on Tactical Map, Pause, Death, Fade. */
+    if (g_enh_scene.death_static_active || g_enh_scene.fade_out_active) return;
+    if (g_enh_scene.dim_factor < 0.95f) return;
+    if (*(volatile uint32_t *)(uintptr_t)0x004A4F34u != 0u) return;
+
+    float size_frac = 0.180f;
+    if (g_enh.pip_size == ENH_PIP_SMALL)      size_frac = 0.145f;
+    else if (g_enh.pip_size == ENH_PIP_LARGE) size_frac = 0.215f;
+
+    float box_h = (float)ch * size_frac;
+    float box_w = box_h * (4.0f / 3.0f);
+    float pad   = (float)ch * 0.012f;
+    if (pad < 8.0f) pad = 8.0f;
+
+    int count = g_enh_pip.slot_count;
+    if (count > ENH_PIP_MAX_SLOTS) count = ENH_PIP_MAX_SLOTS;
+
+    if (g_enh.pip_layout == ENH_PIP_TOP) {
+        float total_w = (float)count * box_w + (float)(count - 1) * pad;
+        float max_w   = (float)cw - 2.0f * pad;
+        if (total_w > max_w && total_w > 1.0f) {
+            float s = max_w / total_w;
+            box_w *= s;
+            box_h *= s;
+            pad   *= s;
+        }
+    }
+
+    double now = enh_pip_now_sec();
+    float pulse = 0.5f + 0.5f * sinf((float)(now * 9.0));
+    float font_scale = (box_h >= 165.0f) ? 2.0f : ((box_h >= 100.0f) ? 1.5f : 1.0f);
+
+    glViewport(0, 0, cw, ch);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    for (int i = 0; i < count; ++i) {
+        const EnhPipSlot *slot = &g_enh_pip.slots[i];
+        if (!slot->active) continue;
+
+        float x0 = 0.0f, y0 = 0.0f;
+        if (g_enh.pip_layout == ENH_PIP_TOP) {
+            float total_w = (float)count * box_w + (float)(count - 1) * pad;
+            float start_x = ((float)cw - total_w) * 0.5f;
+            x0 = start_x + (float)i * (box_w + pad);
+            y0 = pad;
+        } else if (g_enh.pip_layout == ENH_PIP_SIDES) {
+            if (i < 2) {
+                x0 = pad;
+                y0 = pad + (float)i * (box_h + pad);
+            } else {
+                x0 = (float)cw - pad - box_w;
+                y0 = pad + (float)(i - 2) * (box_h + pad);
+            }
+        } else {
+            /* ENH_PIP_RIGHT_GRID: 2x2 grid in top-right corner */
+            int cols = (count <= 1) ? 1 : 2;
+            int col  = i % 2;
+            int row  = i / 2;
+            float grid_x0 = (float)cw - pad - (float)cols * box_w - (float)(cols - 1) * pad;
+            x0 = grid_x0 + (float)col * (box_w + pad);
+            y0 = pad + (float)row * (box_h + pad);
+        }
+
+        float br = 0.36f, bg = 0.40f, bb = 0.44f, ba = 0.92f;
+        int alert = slot->alive && (slot->in_ca || now < slot->dmg_alert_until);
+        if (!slot->alive) {
+            br = 0.62f; bg = 0.12f; bb = 0.12f; ba = 0.95f;
+        } else if (alert) {
+            br = 0.72f + 0.28f * pulse;
+            bg = 0.08f + 0.10f * pulse;
+            bb = 0.06f;
+            ba = 1.0f;
+        }
+
+        float verts[6 * 4];
+        int nv = 0;
+        push_2d_quad(verts, &nv, x0, y0, x0 + box_w, y0 + box_h, cw, ch, 0.0f, 0.0f, 1.0f, 1.0f);
+
+        g_gl.UseProgram(s_prog_pip);
+        g_gl.ActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, s_pip_col[i]);
+        g_gl.Uniform1i(s_upip_tex, 0);
+        g_gl.Uniform2f(s_upip_box_px, box_w, box_h);
+        g_gl.Uniform4f(s_upip_border_col, br, bg, bb, ba);
+        g_gl.Uniform1i(s_upip_mode, slot->alive ? 0 : 1);
+        g_gl.Uniform1i(s_upip_visor_fx, g_enh.pip_visor_fx ? 1 : 0);
+        g_gl.Uniform1f(s_upip_time, (GLfloat)now);
+
+        g_gl.BindVertexArray(s_vao_ov);
+        g_gl.BindBuffer(GL_ARRAY_BUFFER, s_vbo_ov);
+        g_gl.BufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+
+        /* Crisp marine name tag (top-left inside box) */
+        if (slot->name[0]) {
+            float nr = slot->alive ? (alert ? 1.0f : 0.92f) : 0.95f;
+            float ng = slot->alive ? (alert ? 0.35f : 0.96f) : 0.28f;
+            float nb = slot->alive ? (alert ? 0.28f : 0.92f) : 0.24f;
+            enh_font_draw(cw, ch, x0 + 6.0f, y0 + 5.0f, font_scale, nr, ng, nb, 0.95f, 1, slot->name);
+        }
+
+        /* Bold centered KIA indicator over animated static when dead */
+        if (!slot->alive) {
+            float ks = font_scale * 1.5f;
+            float kw = enh_font_measure_w("KIA", ks);
+            float kh = 7.0f * ks;
+            enh_font_draw(cw, ch, x0 + (box_w - kw) * 0.5f, y0 + (box_h - kh) * 0.5f,
+                          ks, 1.0f, 0.18f, 0.14f, 0.98f, 1, "KIA");
+        }
+    }
+    glDisable(GL_BLEND);
+}
+
 int gl_world_render_frame(int cw, int ch,
                           const uint8_t *hud_pixels, int hud_w, int hud_h, int hud_pitch,
                           const PALETTEENTRY *pal256) {
@@ -622,6 +968,9 @@ int gl_world_render_frame(int cw, int ch,
     glBindTexture(GL_TEXTURE_2D, s_tex_pal);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, pal_rgba);
+
+    /* Update squadmate PIP FBOs once per 12.5 Hz sim tick before building main-scene PLUTs. */
+    gl_pip_update_fbos();
 
     g_gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     glDisable(GL_SCISSOR_TEST);
@@ -941,6 +1290,9 @@ int gl_world_render_frame(int cw, int ch,
         glDisable(GL_BLEND);
     }
 
+    /* Composite squadmate PIP helmet-cam feeds on top of gameplay HUD. */
+    gl_pip_composite(cw, ch);
+
     return 1;
 }
 
@@ -1011,7 +1363,22 @@ int gl_world_render_death_static(int cw, int ch,
 }
 
 void gl_world_shutdown(void) {
+    enh_font_shutdown();
     enh_texcache_shutdown();
+    if (s_pip_fbo[0] && g_gl.DeleteFramebuffers) {
+        g_gl.DeleteFramebuffers(ENH_PIP_MAX_SLOTS, s_pip_fbo);
+        memset(s_pip_fbo, 0, sizeof(s_pip_fbo));
+    }
+    if (s_pip_col[0]) {
+        glDeleteTextures(ENH_PIP_MAX_SLOTS, s_pip_col);
+        memset(s_pip_col, 0, sizeof(s_pip_col));
+    }
+    if (s_pip_rbo[0] && g_gl.DeleteRenderbuffers) {
+        g_gl.DeleteRenderbuffers(ENH_PIP_MAX_SLOTS, s_pip_rbo);
+        memset(s_pip_rbo, 0, sizeof(s_pip_rbo));
+    }
+    if (s_prog_pip && g_gl.DeleteProgram) { g_gl.DeleteProgram(s_prog_pip); s_prog_pip = 0; }
+    s_pip_rendered_gen = 0;
     if (s_tex_death_snap) { glDeleteTextures(1, &s_tex_death_snap); s_tex_death_snap = 0; }
     if (s_tex_hud_idx)    { glDeleteTextures(1, &s_tex_hud_idx);    s_tex_hud_idx = 0; }
     if (s_tex_hud_alpha)  { glDeleteTextures(1, &s_tex_hud_alpha);  s_tex_hud_alpha = 0; }

@@ -323,6 +323,8 @@ int main(int argc, char **argv) {
     int cli_preset = -1; /* -1 = use INI, 0 = --authentic, 1 = --enhanced */
     int cli_fixed_radar = -1;
     int cli_no_auto_turn = -1;
+    int cli_pip_enabled = -1;
+    int cli_pip_layout = -1;
 #endif
     memset(&g_host, 0, sizeof(g_host));
     g_host.win_scale = 3;
@@ -376,6 +378,14 @@ int main(int argc, char **argv) {
             cli_fixed_radar = 1;
         } else if (!strcmp(argv[i], "--no-auto-turn")) {
             cli_no_auto_turn = 1;
+        } else if (!strcmp(argv[i], "--no-pip")) {
+            cli_pip_enabled = 0;
+        } else if (!strcmp(argv[i], "--pip-layout") && i + 1 < argc) {
+            const char *pl = argv[++i];
+            if (!_stricmp(pl, "top")) cli_pip_layout = (int)ENH_PIP_TOP;
+            else if (!_stricmp(pl, "sides")) cli_pip_layout = (int)ENH_PIP_SIDES;
+            else cli_pip_layout = (int)ENH_PIP_RIGHT_GRID;
+            cli_pip_enabled = 1;
 #endif
         } else if (!strcmp(argv[i], "--")) {
             for (++i; i < argc; ++i) {
@@ -441,6 +451,8 @@ int main(int argc, char **argv) {
     else if (cli_preset == 1) g_enh.preset_enhanced = 1;
     if (cli_fixed_radar == 1) g_enh.fixed_radar = 1;
     if (cli_no_auto_turn == 1) g_enh.no_auto_turn = 1;
+    if (cli_pip_enabled >= 0) g_enh.pip_enabled = cli_pip_enabled;
+    if (cli_pip_layout >= 0) g_enh.pip_layout = (EnhPipLayout)cli_pip_layout;
 #endif
     if (cli_netplay) g_cfg.net_enabled = 1;
     if (cli_net_port >= 1024 && cli_net_port <= 65535) g_cfg.net_port = cli_net_port;

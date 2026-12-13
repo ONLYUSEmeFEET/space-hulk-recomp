@@ -23,8 +23,9 @@ typedef enum EnhLightMode {
 } EnhLightMode;
 
 typedef enum EnhPipLayout {
-    ENH_PIP_TOP = 0,
-    ENH_PIP_RIGHT
+    ENH_PIP_RIGHT_GRID = 0,     /* 2x2 grid in top-right corner (default) */
+    ENH_PIP_TOP,                /* 4 across the top edge */
+    ENH_PIP_SIDES               /* 2 stacked top-left + 2 stacked top-right */
 } EnhPipLayout;
 
 typedef enum EnhPipSize {
@@ -57,9 +58,9 @@ typedef struct EnhConfig {
 
     /* [Enhanced] Squad PIP Helmet-Cams (read-only atmospheric telemetry) */
     int          pip_enabled;       /* SH_ENH_PIP */
-    EnhPipLayout pip_layout;        /* top | right */
+    EnhPipLayout pip_layout;        /* right_grid | top | sides */
     EnhPipSize   pip_size;          /* small | medium | large */
-    int          pip_visor_fx;      /* 1 = subtle scanline/visor tint on PIP feeds */
+    int          pip_visor_fx;      /* 0 = crisp minimalist (default), 1 = subtle scanlines */
 
     /* [Enhanced] Input Ergonomics (authentic tank feel, MP lockstep safe) */
     int          mouse_turn;        /* SH_ENH_INPUT: captured mouse turning/pitching */

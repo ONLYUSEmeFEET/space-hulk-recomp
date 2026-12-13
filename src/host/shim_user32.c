@@ -103,6 +103,20 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             ddshim_repaint();
             return 0;
         }
+        if (wp == VK_F9 && (lp & (1 << 30)) == 0 && !g_host.deterministic) {
+            if (GetKeyState(VK_SHIFT) & 0x8000) {
+                g_enh.pip_enabled = 1;
+                g_enh.pip_layout = (EnhPipLayout)(((int)g_enh.pip_layout + 1) % 3);
+                enh_config_save();
+                hl_log("enh: PIP layout cycled to %d (Shift+F9)", (int)g_enh.pip_layout);
+            } else {
+                g_enh.pip_enabled = !g_enh.pip_enabled;
+                enh_config_save();
+                hl_log("enh: PIP helmet-cams %s (F9)", g_enh.pip_enabled ? "ON" : "OFF");
+            }
+            ddshim_repaint();
+            return 0;
+        }
 #endif
         break;
     case WM_KEYUP:
