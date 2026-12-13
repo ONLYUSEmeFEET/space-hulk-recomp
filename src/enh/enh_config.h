@@ -61,6 +61,7 @@ typedef struct EnhConfig {
     EnhPipLayout pip_layout;        /* right_grid | top | sides */
     EnhPipSize   pip_size;          /* small | medium | large */
     int          pip_visor_fx;      /* 0 = crisp minimalist (default), 1 = subtle scanlines */
+    int          pip_keep_kia;      /* 1 = keep fallen marines as KIA static (default), 0 = hide */
 
     /* [Enhanced] Input Ergonomics (authentic tank feel, MP lockstep safe) */
     int          mouse_turn;        /* SH_ENH_INPUT: captured mouse turning/pitching */

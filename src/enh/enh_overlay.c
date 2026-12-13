@@ -49,7 +49,7 @@ static const char *k_tab_names[4] = {
     "1:DISPLAY", "2:TIMING/PIP", "3:CONTROLS", "4:CHEATS"
 };
 
-static const int k_tab_counts[4] = { 8, 7, 5, 9 };
+static const int k_tab_counts[4] = { 8, 8, 5, 9 };
 
 static const char *k_cheat_names[9] = {
     "AUTO-WIN CLOSE ASSAULT",
@@ -180,6 +180,7 @@ static void adjust_item(int tab, int idx, int dir) {
         case 4: g_enh.pip_layout = (EnhPipLayout)(((int)g_enh.pip_layout + (dir < 0 ? 2 : 1)) % 3); break;
         case 5: g_enh.pip_size = (EnhPipSize)(((int)g_enh.pip_size + (dir < 0 ? 2 : 1)) % 3); break;
         case 6: g_enh.pip_visor_fx = !g_enh.pip_visor_fx; break;
+        case 7: g_enh.pip_keep_kia = !g_enh.pip_keep_kia; break;
         }
     } else if (tab == 2) {
         switch (idx) {
@@ -234,6 +235,7 @@ static void get_item_text(int tab, int idx, char *label, size_t lsz, char *val, 
                          g_enh.pip_size == ENH_PIP_SMALL ? "SMALL" :
                          (g_enh.pip_size == ENH_PIP_LARGE ? "LARGE" : "MEDIUM")); break;
         case 6: snprintf(label, lsz, "PIP VISOR SCANLINES");    snprintf(val, vsz, "%s", g_enh.pip_visor_fx ? "ON" : "OFF"); break;
+        case 7: snprintf(label, lsz, "PIP FALLEN MARINES");     snprintf(val, vsz, "%s", g_enh.pip_keep_kia ? "KEEP STATIC" : "HIDE DEAD"); break;
         }
     } else if (tab == 2) {
         switch (idx) {

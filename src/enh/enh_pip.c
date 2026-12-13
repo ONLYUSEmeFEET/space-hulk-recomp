@@ -50,7 +50,10 @@ void enh_pip_capture_all(int player_idx) {
     for (int i = base; i < base + 5 && k < ENH_PIP_MAX_SLOTS; ++i) {
         if (i == player_idx) continue;
         uint32_t *t = (uint32_t *)(uintptr_t)0x00472008u + i * 0x2E;
-        if ((*t & 0x80000000u) == 0u) continue; /* unused roster slot */
+        int is_active = ((*t & 0x80000000u) != 0u) ? 1 : 0;
+        int is_kia    = ((*t & 0x800000u) != 0u) ? 1 : 0;
+        if (!is_active && !is_kia) continue; /* unused roster slot */
+        if (is_kia && !g_enh.pip_keep_kia) continue; /* hide dead marines when option is off */
 
         EnhPipSlot *slot = &g_enh_pip.slots[k++];
         int same_marine = (slot->active && slot->term_idx == i);
@@ -61,7 +64,7 @@ void enh_pip_capture_all(int player_idx) {
         const char *mname = (const char *)(uintptr_t)(0x0047ACD0u + (uint32_t)name_id * 10u);
         snprintf(slot->name, sizeof(slot->name), "%.10s", mname);
 
-        int alive = ((*t & 0x800000u) == 0u) ? 1 : 0;
+        int alive = (is_active && !is_kia) ? 1 : 0;
         int32_t hp = (int32_t)t[0x18];
         if (same_marine && alive && slot->last_hp > 0 && hp < slot->last_hp) {
             slot->dmg_alert_until = now + 2.0;

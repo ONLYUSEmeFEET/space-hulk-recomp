@@ -78,6 +78,7 @@ static void enh_set_defaults(void) {
     g_enh.pip_layout         = ENH_PIP_RIGHT_GRID;
     g_enh.pip_size           = ENH_PIP_MEDIUM;
     g_enh.pip_visor_fx       = 0;
+    g_enh.pip_keep_kia       = 1;
     g_enh.mouse_turn         = 1;
     g_enh.mouse_sensitivity  = 1.00f;
     g_enh.mouse_invert_y     = 0;
@@ -111,6 +112,7 @@ static void write_enhanced_section(FILE *fp) {
         "pip_layout = %s\n"
         "pip_size = %s\n"
         "pip_visor_fx = %d\n"
+        "pip_keep_kia = %d\n"
         "mouse_turn = %d\n"
         "mouse_sensitivity = %.2f\n"
         "mouse_invert_y = %d\n"
@@ -133,6 +135,7 @@ static void write_enhanced_section(FILE *fp) {
         pip_layout_name(g_enh.pip_layout),
         pip_size_name(g_enh.pip_size),
         g_enh.pip_visor_fx,
+        g_enh.pip_keep_kia,
         g_enh.mouse_turn,
         g_enh.mouse_sensitivity,
         g_enh.mouse_invert_y,
@@ -223,6 +226,8 @@ void enh_config_load(const char *path) {
             else g_enh.pip_size = ENH_PIP_MEDIUM;
         } else if (_stricmp(key, "pip_visor_fx") == 0) {
             g_enh.pip_visor_fx = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "pip_keep_kia") == 0) {
+            g_enh.pip_keep_kia = atoi(val) != 0 ? 1 : 0;
         } else if (_stricmp(key, "mouse_turn") == 0) {
             g_enh.mouse_turn = atoi(val) != 0 ? 1 : 0;
         } else if (_stricmp(key, "mouse_sensitivity") == 0) {
