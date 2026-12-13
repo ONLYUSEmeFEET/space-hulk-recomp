@@ -532,48 +532,51 @@ static void compute_overlay_rect(const EnhOverlayQuad *ov, int vp_w, int vp_h,
     float sy_px = -shake_y * (fvh * 0.5f);
 
     if (ov->anchor == ENH_OV_FULL_COVER) {
-        /* Close Assault Genestealer: fill full widescreen width (zero 4:3 cutoff),
-         * with gentle vertical cover zoom anchored near bottom-center so head stays framed. */
-        float y_zoom = aspect_ratio;
-        if (y_zoom > 1.16f) y_zoom = 1.16f;
-        float h_draw = fvh * y_zoom;
-        float top_bleed = (h_draw - fvh) * 0.25f;
-        *ox0 = (ov->x0 / 320.0f) * fvw + sx_px;
-        *ox1 = (ov->x1 / 320.0f) * fvw + sx_px;
-        *oy0 = (ov->y0 / 240.0f) * h_draw - top_bleed + sy_px;
-        *oy1 = (ov->y1 / 240.0f) * h_draw - top_bleed + sy_px;
+        /* Close Assault Genestealer: strict 1:1 aspect-preserving cover zoom (zero horizontal
+         * stretch). Fills full widescreen width so claws/shoulders never hit a 4:3 cutoff,
+         * anchored near the top so the head/eyes/jaws stay framed while extra height extends
+         * naturally off the bottom edge behind the HUD. */
+        float scale  = (fvw / 320.0f > fvh / 240.0f) ? (fvw / 320.0f) : (fvh / 240.0f);
+        float w_draw = 320.0f * scale;
+        float h_draw = 240.0f * scale;
+        float x_pad  = (fvw - w_draw) * 0.5f;
+        float y_pad  = (fvh - h_draw) * 0.08f;
+        *ox0 = x_pad + (ov->x0 / 320.0f) * w_draw + sx_px;
+        *ox1 = x_pad + (ov->x1 / 320.0f) * w_draw + sx_px;
+        *oy0 = y_pad + (ov->y0 / 240.0f) * h_draw + sy_px;
+        *oy1 = y_pad + (ov->y1 / 240.0f) * h_draw + sy_px;
     } else if (ov->anchor == ENH_OV_LEFT_WEAPON) {
-        /* Left-hand weapon: preserve crisp shape (max 1.15x wide), keep arm anchored off left
-         * 16:9 edge whenever x0 <= 0, while weapon tip swings cleanly into 16:9 center. */
-        float w_ratio = (aspect_ratio > 1.15f) ? 1.15f : aspect_ratio;
-        float w_draw = (ov->x1 - ov->x0) * scale_y * w_ratio;
-        float tip_x  = (ov->x1 / 320.0f) * fvw;
-        float left_x = tip_x - w_draw;
+        /* Left-hand weapon: strict 1:1 aspect ratio (zero stretch), anchored off left
+         * widescreen edge whenever x0 <= 0 while scaling uniformly to reach center. */
+        float u_scale = scale_y * ((aspect_ratio > 1.15f) ? 1.15f : aspect_ratio);
+        float w_draw  = (ov->x1 - ov->x0) * u_scale;
+        float h_draw  = (ov->y1 - ov->y0) * u_scale;
+        float tip_x   = (ov->x1 / 320.0f) * fvw;
+        float left_x  = tip_x - w_draw;
         if (ov->x0 <= 0.0f && left_x > 0.0f) {
-            *ox0 = sx_px;
-            *ox1 = tip_x + sx_px;
-        } else {
-            *ox0 = left_x + sx_px;
-            *ox1 = left_x + w_draw + sx_px;
+            left_x = 0.0f;
         }
-        *oy0 = ov->y0 * scale_y + sy_px;
-        *oy1 = ov->y1 * scale_y + sy_px;
+        float bot_y = ov->y1 * scale_y;
+        *ox0 = left_x + sx_px;
+        *ox1 = left_x + w_draw + sx_px;
+        *oy0 = bot_y - h_draw + sy_px;
+        *oy1 = bot_y + sy_px;
     } else if (ov->anchor == ENH_OV_RIGHT_WEAPON) {
-        /* Right-hand weapon (mirrored across 320): tip reaches mirrored 16:9 center while
-         * butt stays anchored cleanly off the right 16:9 edge whenever x0 <= 0. */
-        float w_ratio = (aspect_ratio > 1.15f) ? 1.15f : aspect_ratio;
-        float w_draw  = (ov->x1 - ov->x0) * scale_y * w_ratio;
+        /* Right-hand weapon (mirrored across 320): strict 1:1 aspect ratio (zero stretch),
+         * anchored off right widescreen edge whenever x0 <= 0. */
+        float u_scale = scale_y * ((aspect_ratio > 1.15f) ? 1.15f : aspect_ratio);
+        float w_draw  = (ov->x1 - ov->x0) * u_scale;
+        float h_draw  = (ov->y1 - ov->y0) * u_scale;
         float tip_x   = ((320.0f - ov->x1) / 320.0f) * fvw;
         float right_x = tip_x + w_draw;
         if (ov->x0 <= 0.0f && right_x < fvw) {
-            *ox0 = tip_x + sx_px;
-            *ox1 = fvw + sx_px;
-        } else {
-            *ox0 = right_x - w_draw + sx_px;
-            *ox1 = right_x + sx_px;
+            right_x = fvw;
         }
-        *oy0 = ov->y0 * scale_y + sy_px;
-        *oy1 = ov->y1 * scale_y + sy_px;
+        float bot_y = ov->y1 * scale_y;
+        *ox0 = right_x - w_draw + sx_px;
+        *ox1 = right_x + sx_px;
+        *oy0 = bot_y - h_draw + sy_px;
+        *oy1 = bot_y + sy_px;
     } else {
         /* ENH_OV_FULL_STRETCH (self-destruct explosion flame quads) */
         *ox0 = (ov->x0 / 320.0f) * fvw + sx_px;
