@@ -113,4 +113,17 @@ void host_config_apply_gameplay_to_setup(uint8_t setup_cu[48]);
 /* Apply configured [Network] DirectPlay enable/provider GUID into a 104-byte HKLM Setup blob. */
 void host_config_apply_network_to_setup(uint8_t setup_lm[0x68]);
 
+/* Friendly key / gamepad button naming & live rebinding helpers. */
+void        host_vk_to_display_name(uint8_t vk, char *out, size_t out_sz);
+void        host_vk_to_ini_name(uint8_t vk, char *out, size_t out_sz);
+uint8_t     host_parse_vk_name(const char *s);
+const char *host_gp_button_display_name(HostGpButton b);
+const char *host_gp_button_ini_name(HostGpButton b);
+
+/* Apply g_cfg.kb_vk immediately into live guest memory (0x004A30A0) and persist [Keyboard]/[Gamepad]. */
+void host_config_sync_live_keyboard(void);
+void host_config_reset_keyboard(int wasd_preset);
+void host_config_reset_gamepad(void);
+void host_config_save_controls(void);
+
 #endif /* SH_HOST_CONFIG_H */

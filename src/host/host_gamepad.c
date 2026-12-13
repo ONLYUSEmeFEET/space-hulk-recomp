@@ -278,3 +278,22 @@ uint32_t host_gamepad_poll_bits(void) {
 
     return bits;
 }
+
+HostGpButton host_gamepad_poll_any_button(void) {
+    if (g_host.deterministic || g_host.replay_path[0]) return GP_NONE;
+    if (!s_sdl_inited) host_gamepad_init();
+    if (!s_sdl_inited) return GP_NONE;
+    SDL_GameControllerUpdate();
+    if (!s_ctrl) try_open_controller();
+    if (!s_ctrl || !SDL_GameControllerGetAttached(s_ctrl)) return GP_NONE;
+
+    static const HostGpButton k_order[] = {
+        GP_A, GP_B, GP_X, GP_Y, GP_LB, GP_RB, GP_LT, GP_RT,
+        GP_BACK, GP_START, GP_L3, GP_R3,
+        GP_DPAD_UP, GP_DPAD_DOWN, GP_DPAD_LEFT, GP_DPAD_RIGHT
+    };
+    for (size_t i = 0; i < sizeof(k_order) / sizeof(k_order[0]); ++i) {
+        if (button_down(s_ctrl, k_order[i])) return k_order[i];
+    }
+    return GP_NONE;
+}

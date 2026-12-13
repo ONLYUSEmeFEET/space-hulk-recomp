@@ -507,3 +507,243 @@ void host_config_apply_network_to_setup(uint8_t setup_lm[0x68]) {
         setup_lm[0x64] = 0;
     }
 }
+
+uint8_t host_parse_vk_name(const char *s) {
+    return parse_vk(s);
+}
+
+void host_vk_to_display_name(uint8_t vk, char *out, size_t out_sz) {
+    if (!out || out_sz == 0) return;
+    if (vk == 0) { snprintf(out, out_sz, "UNBOUND"); return; }
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) {
+        snprintf(out, out_sz, "%c", (char)vk);
+        return;
+    }
+    if (vk >= VK_F1 && vk <= VK_F12) {
+        snprintf(out, out_sz, "F%d", (int)(vk - VK_F1 + 1));
+        return;
+    }
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) {
+        snprintf(out, out_sz, "NUM %d", (int)(vk - VK_NUMPAD0));
+        return;
+    }
+    switch (vk) {
+    case VK_UP:       snprintf(out, out_sz, "UP");        return;
+    case VK_DOWN:     snprintf(out, out_sz, "DOWN");      return;
+    case VK_LEFT:     snprintf(out, out_sz, "LEFT");      return;
+    case VK_RIGHT:    snprintf(out, out_sz, "RIGHT");     return;
+    case VK_SPACE:    snprintf(out, out_sz, "SPACE");     return;
+    case VK_TAB:      snprintf(out, out_sz, "TAB");       return;
+    case VK_BACK:     snprintf(out, out_sz, "BACKSPACE"); return;
+    case VK_RETURN:   snprintf(out, out_sz, "ENTER");     return;
+    case VK_ESCAPE:   snprintf(out, out_sz, "ESC");       return;
+    case VK_SHIFT:    snprintf(out, out_sz, "SHIFT");     return;
+    case VK_CONTROL:  snprintf(out, out_sz, "CTRL");      return;
+    case VK_MENU:     snprintf(out, out_sz, "ALT");       return;
+    case VK_PAUSE:    snprintf(out, out_sz, "PAUSE");     return;
+    case VK_CAPITAL:  snprintf(out, out_sz, "CAPS LOCK"); return;
+    case VK_PRIOR:    snprintf(out, out_sz, "PAGE UP");   return;
+    case VK_NEXT:     snprintf(out, out_sz, "PAGE DOWN"); return;
+    case VK_END:      snprintf(out, out_sz, "END");       return;
+    case VK_HOME:     snprintf(out, out_sz, "HOME");      return;
+    case VK_INSERT:   snprintf(out, out_sz, "INSERT");    return;
+    case VK_DELETE:   snprintf(out, out_sz, "DELETE");    return;
+    case VK_MULTIPLY: snprintf(out, out_sz, "NUM *");     return;
+    case VK_ADD:      snprintf(out, out_sz, "NUM +");     return;
+    case VK_SUBTRACT: snprintf(out, out_sz, "NUM -");     return;
+    case VK_DECIMAL:  snprintf(out, out_sz, "NUM .");     return;
+    case VK_DIVIDE:   snprintf(out, out_sz, "NUM /");     return;
+    case 0xBA:        snprintf(out, out_sz, ";");         return;
+    case 0xBB:        snprintf(out, out_sz, "=");         return;
+    case 0xBC:        snprintf(out, out_sz, ",");         return;
+    case 0xBD:        snprintf(out, out_sz, "-");         return;
+    case 0xBE:        snprintf(out, out_sz, ".");         return;
+    case 0xBF:        snprintf(out, out_sz, "/");         return;
+    case 0xC0:        snprintf(out, out_sz, "~");         return;
+    case 0xDB:        snprintf(out, out_sz, "[");         return;
+    case 0xDC:        snprintf(out, out_sz, "\\");        return;
+    case 0xDD:        snprintf(out, out_sz, "]");         return;
+    case 0xDE:        snprintf(out, out_sz, "'");         return;
+    default:          snprintf(out, out_sz, "KEY %02X", (unsigned)vk); return;
+    }
+}
+
+void host_vk_to_ini_name(uint8_t vk, char *out, size_t out_sz) {
+    if (!out || out_sz == 0) return;
+    if (vk == 0) { snprintf(out, out_sz, "None"); return; }
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) {
+        snprintf(out, out_sz, "%c", (char)vk);
+        return;
+    }
+    if (vk >= VK_F1 && vk <= VK_F12) {
+        snprintf(out, out_sz, "F%d", (int)(vk - VK_F1 + 1));
+        return;
+    }
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) {
+        snprintf(out, out_sz, "Num%d", (int)(vk - VK_NUMPAD0));
+        return;
+    }
+    switch (vk) {
+    case VK_UP:       snprintf(out, out_sz, "Up");        return;
+    case VK_DOWN:     snprintf(out, out_sz, "Down");      return;
+    case VK_LEFT:     snprintf(out, out_sz, "Left");      return;
+    case VK_RIGHT:    snprintf(out, out_sz, "Right");     return;
+    case VK_SPACE:    snprintf(out, out_sz, "Space");     return;
+    case VK_TAB:      snprintf(out, out_sz, "Tab");       return;
+    case VK_BACK:     snprintf(out, out_sz, "Backspace"); return;
+    case VK_RETURN:   snprintf(out, out_sz, "Enter");     return;
+    case VK_ESCAPE:   snprintf(out, out_sz, "Escape");    return;
+    case VK_SHIFT:    snprintf(out, out_sz, "Shift");     return;
+    case VK_CONTROL:  snprintf(out, out_sz, "Ctrl");      return;
+    case VK_MENU:     snprintf(out, out_sz, "Alt");       return;
+    case VK_PAUSE:    snprintf(out, out_sz, "Pause");     return;
+    case VK_CAPITAL:  snprintf(out, out_sz, "CapsLock");  return;
+    case VK_PRIOR:    snprintf(out, out_sz, "PageUp");    return;
+    case VK_NEXT:     snprintf(out, out_sz, "PageDown");  return;
+    case VK_END:      snprintf(out, out_sz, "End");       return;
+    case VK_HOME:     snprintf(out, out_sz, "Home");      return;
+    case VK_INSERT:   snprintf(out, out_sz, "Insert");    return;
+    case VK_DELETE:   snprintf(out, out_sz, "Delete");    return;
+    case VK_MULTIPLY: snprintf(out, out_sz, "NumMul");    return;
+    case VK_ADD:      snprintf(out, out_sz, "NumAdd");    return;
+    case VK_SUBTRACT: snprintf(out, out_sz, "NumSub");    return;
+    case VK_DECIMAL:  snprintf(out, out_sz, "NumDec");    return;
+    case VK_DIVIDE:   snprintf(out, out_sz, "NumDiv");    return;
+    case 0xBA:        snprintf(out, out_sz, "Semicolon"); return;
+    case 0xBB:        snprintf(out, out_sz, "Equals");    return;
+    case 0xBC:        snprintf(out, out_sz, "Comma");     return;
+    case 0xBD:        snprintf(out, out_sz, "Minus");     return;
+    case 0xBE:        snprintf(out, out_sz, "Period");    return;
+    case 0xBF:        snprintf(out, out_sz, "Slash");     return;
+    case 0xC0:        snprintf(out, out_sz, "Grave");     return;
+    case 0xDB:        snprintf(out, out_sz, "LBracket");  return;
+    case 0xDC:        snprintf(out, out_sz, "Backslash"); return;
+    case 0xDD:        snprintf(out, out_sz, "RBracket");  return;
+    case 0xDE:        snprintf(out, out_sz, "Quote");     return;
+    default:          snprintf(out, out_sz, "0x%02X", (unsigned)vk); return;
+    }
+}
+
+const char *host_gp_button_display_name(HostGpButton b) {
+    switch (b) {
+    case GP_A:          return "A / CROSS";
+    case GP_B:          return "B / CIRCLE";
+    case GP_X:          return "X / SQUARE";
+    case GP_Y:          return "Y / TRIANGLE";
+    case GP_LB:         return "LB / L1";
+    case GP_RB:         return "RB / R1";
+    case GP_LT:         return "LT / L2";
+    case GP_RT:         return "RT / R2";
+    case GP_BACK:       return "BACK / VIEW";
+    case GP_START:      return "START / MENU";
+    case GP_L3:         return "L3";
+    case GP_R3:         return "R3";
+    case GP_DPAD_UP:    return "D-PAD UP";
+    case GP_DPAD_DOWN:  return "D-PAD DOWN";
+    case GP_DPAD_LEFT:  return "D-PAD LEFT";
+    case GP_DPAD_RIGHT: return "D-PAD RIGHT";
+    default:            return "UNBOUND";
+    }
+}
+
+const char *host_gp_button_ini_name(HostGpButton b) {
+    switch (b) {
+    case GP_A:          return "A";
+    case GP_B:          return "B";
+    case GP_X:          return "X";
+    case GP_Y:          return "Y";
+    case GP_LB:         return "LB";
+    case GP_RB:         return "RB";
+    case GP_LT:         return "LT";
+    case GP_RT:         return "RT";
+    case GP_BACK:       return "Back";
+    case GP_START:      return "Start";
+    case GP_L3:         return "L3";
+    case GP_R3:         return "R3";
+    case GP_DPAD_UP:    return "DpadUp";
+    case GP_DPAD_DOWN:  return "DpadDown";
+    case GP_DPAD_LEFT:  return "DpadLeft";
+    case GP_DPAD_RIGHT: return "DpadRight";
+    default:            return "None";
+    }
+}
+
+void host_config_sync_live_keyboard(void) {
+    if (g_host.deterministic || g_host.replay_path[0]) return;
+    g_cfg.kb_overridden = 1;
+    memcpy((void *)(uintptr_t)0x004A30A0u, g_cfg.kb_vk, HK_ACTION_COUNT);
+}
+
+void host_config_reset_keyboard(int wasd_preset) {
+    g_cfg.kb_preset_wasd = wasd_preset ? 1 : 0;
+    memcpy(g_cfg.kb_vk, wasd_preset ? k_wasd_vk : k_retail_vk, HK_ACTION_COUNT);
+    host_config_sync_live_keyboard();
+    host_config_save_controls();
+}
+
+void host_config_reset_gamepad(void) {
+    g_cfg.gp_bind[GPA_FIRE_PRIMARY]       = GP_RT;
+    g_cfg.gp_bind[GPA_FIRE_SECONDARY]     = GP_LT;
+    g_cfg.gp_bind[GPA_USE_DOOR]           = GP_X;
+    g_cfg.gp_bind[GPA_TACTICAL_CONFIRM]   = GP_Y;
+    g_cfg.gp_bind[GPA_PAUSE_BACK]         = GP_START;
+    g_cfg.gp_bind[GPA_LOOK_MODIFIER]      = GP_LB;
+    g_cfg.gp_bind[GPA_AIM_MODIFIER]       = GP_RB;
+    g_cfg.gp_bind[GPA_CURSOR_LEFT_CLICK]  = GP_A;
+    g_cfg.gp_bind[GPA_CURSOR_RIGHT_CLICK] = GP_B;
+    host_config_save_controls();
+}
+
+static void write_controls_sections(FILE *fp) {
+    static const char *k_kb_keys[HK_ACTION_COUNT] = {
+        "move_forward", "move_backward", "turn_left", "turn_right",
+        "fire_primary", "fire_secondary", "use_door", "tactical_confirm",
+        "pause_back", "look_modifier", "aim_modifier"
+    };
+    static const char *k_gp_keys[GPA_COUNT] = {
+        "fire_primary", "fire_secondary", "use_door", "tactical_confirm",
+        "pause_back", "look_modifier", "aim_modifier",
+        "cursor_left_click", "cursor_right_click"
+    };
+    fprintf(fp, "\n[Keyboard]\npreset = %s\n", g_cfg.kb_preset_wasd ? "wasd" : "retail");
+    for (int i = 0; i < HK_ACTION_COUNT; ++i) {
+        char kn[32];
+        host_vk_to_ini_name(g_cfg.kb_vk[i], kn, sizeof(kn));
+        fprintf(fp, "%s = %s\n", k_kb_keys[i], kn);
+    }
+    fprintf(fp,
+        "\n[Gamepad]\nenabled = %d\ndeadzone = %.2f\nright_stick_cursor = %d\ncursor_speed = %.0f\n",
+        g_cfg.gp_enabled, g_cfg.gp_deadzone, g_cfg.gp_right_stick_cursor, g_cfg.gp_cursor_speed);
+    for (int i = 0; i < GPA_COUNT; ++i) {
+        fprintf(fp, "%s = %s\n", k_gp_keys[i], host_gp_button_ini_name(g_cfg.gp_bind[i]));
+    }
+}
+
+void host_config_save_controls(void) {
+    if (!g_cfg.path[0] || g_host.deterministic || g_host.replay_path[0]) return;
+    char tmp_path[272];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", g_cfg.path);
+    FILE *in = fopen(g_cfg.path, "r");
+    FILE *out = fopen(tmp_path, "w");
+    if (!out) { if (in) fclose(in); return; }
+
+    int skip = 0;
+    if (in) {
+        char line[512];
+        while (fgets(line, sizeof(line), in)) {
+            char copy[512];
+            snprintf(copy, sizeof(copy), "%s", line);
+            char *s = trim(copy);
+            if (*s == '[') {
+                skip = (_stricmp(s, "[Keyboard]") == 0 || _stricmp(s, "[Gamepad]") == 0) ? 1 : 0;
+                if (skip) continue;
+            }
+            if (!skip) fputs(line, out);
+        }
+        fclose(in);
+    }
+    write_controls_sections(out);
+    fclose(out);
+    remove(g_cfg.path);
+    rename(tmp_path, g_cfg.path);
+}

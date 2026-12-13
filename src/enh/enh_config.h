@@ -39,6 +39,28 @@ typedef enum EnhVoiceLang {
     ENH_VOICE_JP
 } EnhVoiceLang;
 
+#define ENH_MOD_SHIFT 0x01u
+#define ENH_MOD_CTRL  0x02u
+#define ENH_MOD_ALT   0x04u
+
+typedef struct EnhHotkey {
+    uint8_t vk;   /* Windows VK code (0 = unbound) */
+    uint8_t mods; /* bitmask of ENH_MOD_SHIFT | ENH_MOD_CTRL | ENH_MOD_ALT */
+} EnhHotkey;
+
+typedef enum EnhHotkeyAction {
+    ENH_HK_OVERLAY = 0,   /* default F10 */
+    ENH_HK_PRESET,        /* default F8 */
+    ENH_HK_PIP_TOGGLE,    /* default F9 */
+    ENH_HK_PIP_LAYOUT,    /* default Shift+F9 */
+    ENH_HK_SQUAD_1,       /* default F1 */
+    ENH_HK_SQUAD_2,       /* default F2 */
+    ENH_HK_SQUAD_3,       /* default F3 */
+    ENH_HK_SQUAD_4,       /* default F4 */
+    ENH_HK_SQUAD_5,       /* default F5 */
+    ENH_HK_COUNT
+} EnhHotkeyAction;
+
 typedef struct EnhConfig {
     char path[260];
 
@@ -78,8 +100,8 @@ typedef struct EnhConfig {
     /* [Enhanced] Extras */
     EnhVoiceLang voice_lang;        /* 0 = English (default), 1 = 3DO Japanese (if installed) */
 
-    /* [Enhanced] Overlay */
-    uint8_t      overlay_vk;        /* default VK_F10 (0x79) */
+    /* [Enhanced] Rebindable Hotkeys (supports Ctrl/Shift/Alt combinations) */
+    EnhHotkey    hotkeys[ENH_HK_COUNT];
 } EnhConfig;
 
 extern EnhConfig g_enh;
@@ -89,6 +111,14 @@ void enh_config_load(const char *path);
 
 /* Persist [Enhanced] section into g_enh.path atomically (preserving other sections). */
 void enh_config_save(void);
+
+/* Hotkey combo formatting, parsing, matching, and reset helpers. */
+void      enh_hotkeys_reset_defaults(void);
+void      enh_hotkey_to_display_name(EnhHotkey hk, char *out, size_t out_sz);
+void      enh_hotkey_to_ini_name(EnhHotkey hk, char *out, size_t out_sz);
+EnhHotkey enh_hotkey_parse(const char *str);
+uint8_t   enh_current_mods(void);
+int       enh_hotkey_matches(EnhHotkey hk, WPARAM wp);
 
 /* Master runtime gate: strictly 0 during Authentic mode, --deterministic, or --replay. */
 static inline int sh_enh_enabled(void) {

@@ -14,6 +14,7 @@
 #include "host/ddshim.h"
 #include "host/dplay_shim.h"
 #include "host/host_config.h"
+#include "host/host_gamepad.h"
 #include "host/hostlog.h"
 #include "host/shims.h"
 
@@ -39,10 +40,13 @@ typedef enum OvCtrlKind {
 static int    s_ready = 0;
 static int    s_open  = 0;
 static int    s_tab   = 0; /* 0=Video, 1=HUD/Cams, 2=Controls, 3=Extras, 4=Cheats */
+static int    s_ctrl_sub = 0; /* 0=Main Controls, 1=Rebind Keyboard, 2=Rebind Hotkeys, 3=Rebind Gamepad */
 static int    s_sel   = 0;
 static int    s_scroll = 0;
 static int    s_editing_ip = 0;
 static char   s_ip_buf[64] = "";
+static int    s_listening = 0; /* 1=KB key, 2=Hotkey combo, 3=Gamepad button */
+static int    s_listen_idx = 0;
 static int    s_last_cw = 1280;
 static int    s_last_ch = 720;
 
@@ -106,13 +110,34 @@ static int cheats_allowed(void) {
     return 1;
 }
 
+static const char *k_kb_action_names[HK_ACTION_COUNT] = {
+    "MOVE FORWARD", "MOVE BACKWARD", "TURN LEFT", "TURN RIGHT",
+    "PRIMARY FIRE", "SECONDARY FIRE", "USE / DOOR", "TACTICAL MAP",
+    "PAUSE / BACK", "LOOK MODIFIER", "AIM MODIFIER"
+};
+
+static const char *k_hk_action_names[ENH_HK_COUNT] = {
+    "OPTIONS MENU", "PRESET TOGGLE", "HELMET CAMS", "CAM LAYOUT",
+    "SQUAD SLOT 1", "SQUAD SLOT 2", "SQUAD SLOT 3", "SQUAD SLOT 4", "SQUAD SLOT 5"
+};
+
+static const char *k_gp_action_names[GPA_COUNT] = {
+    "PRIMARY FIRE", "SECONDARY FIRE", "USE / DOOR", "TACTICAL MAP",
+    "PAUSE / BACK", "LOOK MODIFIER", "AIM MODIFIER",
+    "CURSOR CLICK", "CURSOR R-CLICK"
+};
+
 static int get_tab_count(int tab) {
     switch (tab) {
-    case 0: return 8; /* Video: Preset, Widescreen, FOV, Filter, Lighting, Scanlines, Smooth Motion, Frame Pacing */
-    case 1: return 7; /* HUD/Cams: HUD Layout, Radar, Helmet Cams, Cam Layout, Cam Size, Cam Scanlines, KIA Feeds */
-    case 2: return 5; /* Controls: Mouse Look, Sensitivity, Invert Y, Twin-Stick Pad, Wall Auto-Turn */
+    case 0: return 8;
+    case 1: return 7;
+    case 2:
+        if (s_ctrl_sub == 1) return 2 + HK_ACTION_COUNT + 1; /* Back + Preset + 11 keys + Reset */
+        if (s_ctrl_sub == 2) return 1 + ENH_HK_COUNT + 1;    /* Back + 9 hotkeys + Reset */
+        if (s_ctrl_sub == 3) return 1 + GPA_COUNT + 1;       /* Back + 9 buttons + Reset */
+        return 8; /* 5 settings + 3 Rebind sub-page buttons */
     case 3: return 3 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
-    case 4: return 9; /* Cheats */
+    case 4: return 9;
     default: return 1;
     }
 }
@@ -207,6 +232,8 @@ void enh_overlay_toggle(void) {
     if (g_host.deterministic || g_host.replay_path[0]) return;
     s_open = !s_open;
     s_editing_ip = 0;
+    s_listening = 0;
+    s_ctrl_sub = 0;
     enh_input_set_overlay_open(s_open);
     if (!s_open) {
         enh_config_save();
@@ -219,6 +246,8 @@ void enh_overlay_close(void) {
     if (!s_open) return;
     s_open = 0;
     s_editing_ip = 0;
+    s_listening = 0;
+    s_ctrl_sub = 0;
     enh_input_set_overlay_open(0);
     enh_config_save();
     ddshim_repaint();
@@ -251,16 +280,93 @@ static void adjust_item(int tab, int idx, int dir) {
         case 6: g_enh.pip_keep_kia = !g_enh.pip_keep_kia; break;
         }
     } else if (tab == 2) {
-        switch (idx) {
-        case 0: g_enh.mouse_turn = !g_enh.mouse_turn; break;
-        case 1:
-            g_enh.mouse_sensitivity += (dir < 0 ? -0.10f : 0.10f);
-            if (g_enh.mouse_sensitivity < 0.20f) g_enh.mouse_sensitivity = 0.20f;
-            if (g_enh.mouse_sensitivity > 4.00f) g_enh.mouse_sensitivity = 4.00f;
-            break;
-        case 2: g_enh.mouse_invert_y = !g_enh.mouse_invert_y; break;
-        case 3: g_enh.gamepad_twin_stick = !g_enh.gamepad_twin_stick; break;
-        case 4: g_enh.no_auto_turn = !g_enh.no_auto_turn; break;
+        if (s_ctrl_sub == 0) {
+            switch (idx) {
+            case 0: g_enh.mouse_turn = !g_enh.mouse_turn; break;
+            case 1:
+                g_enh.mouse_sensitivity += (dir < 0 ? -0.10f : 0.10f);
+                if (g_enh.mouse_sensitivity < 0.20f) g_enh.mouse_sensitivity = 0.20f;
+                if (g_enh.mouse_sensitivity > 4.00f) g_enh.mouse_sensitivity = 4.00f;
+                break;
+            case 2: g_enh.mouse_invert_y = !g_enh.mouse_invert_y; break;
+            case 3: g_enh.gamepad_twin_stick = !g_enh.gamepad_twin_stick; break;
+            case 4: g_enh.no_auto_turn = !g_enh.no_auto_turn; break;
+            case 5: if (dir > 0) { s_ctrl_sub = 1; s_sel = 0; s_scroll = 0; } return;
+            case 6: if (dir > 0) { s_ctrl_sub = 2; s_sel = 0; s_scroll = 0; } return;
+            case 7: if (dir > 0) { s_ctrl_sub = 3; s_sel = 0; s_scroll = 0; } return;
+            }
+        } else if (s_ctrl_sub == 1) {
+            /* Keyboard rebind sub-page */
+            if (idx == 0) { s_ctrl_sub = 0; s_sel = 5; s_scroll = 0; return; }
+            if (idx == 1) {
+                host_config_reset_keyboard(!g_cfg.kb_preset_wasd);
+                return;
+            }
+            if (idx >= 2 && idx < 2 + HK_ACTION_COUNT) {
+                int act = idx - 2;
+                if (dir < 0) {
+                    /* Right-click / Left resets this key to current preset default */
+                    static const uint8_t k_ret[11] = { 0x26,0x28,0x25,0x27,0x20,0x09,0x08,0x0D,0x1B,0x10,0x11 };
+                    static const uint8_t k_wsd[11] = { 'W','S','A','D',0x20,'Q','E',0x0D,0x1B,0x10,0x11 };
+                    g_cfg.kb_vk[act] = g_cfg.kb_preset_wasd ? k_wsd[act] : k_ret[act];
+                    host_config_sync_live_keyboard();
+                    host_config_save_controls();
+                } else {
+                    s_listening = 1;
+                    s_listen_idx = act;
+                }
+                return;
+            }
+            if (idx == 2 + HK_ACTION_COUNT && dir > 0) {
+                host_config_reset_keyboard(0);
+                return;
+            }
+            return;
+        } else if (s_ctrl_sub == 2) {
+            /* Enhanced Hotkeys (combo-capable) rebind sub-page */
+            if (idx == 0) { s_ctrl_sub = 0; s_sel = 6; s_scroll = 0; return; }
+            if (idx >= 1 && idx < 1 + ENH_HK_COUNT) {
+                int act = idx - 1;
+                if (dir < 0) {
+                    if (act == ENH_HK_OVERLAY) g_enh.hotkeys[act] = (EnhHotkey){ VK_F10, 0 };
+                    else g_enh.hotkeys[act] = (EnhHotkey){ 0, 0 };
+                    enh_config_save();
+                } else {
+                    s_listening = 2;
+                    s_listen_idx = act;
+                }
+                return;
+            }
+            if (idx == 1 + ENH_HK_COUNT && dir > 0) {
+                enh_hotkeys_reset_defaults();
+                enh_config_save();
+                return;
+            }
+            return;
+        } else if (s_ctrl_sub == 3) {
+            /* Gamepad rebind sub-page */
+            if (idx == 0) { s_ctrl_sub = 0; s_sel = 7; s_scroll = 0; return; }
+            if (idx >= 1 && idx < 1 + GPA_COUNT) {
+                int act = idx - 1;
+                if (dir < 0) {
+                    int b = ((int)g_cfg.gp_bind[act] + 16) % 17;
+                    g_cfg.gp_bind[act] = (HostGpButton)b;
+                    host_config_save_controls();
+                } else if (host_gamepad_is_active()) {
+                    s_listening = 3;
+                    s_listen_idx = act;
+                } else {
+                    int b = ((int)g_cfg.gp_bind[act] + 1) % 17;
+                    g_cfg.gp_bind[act] = (HostGpButton)b;
+                    host_config_save_controls();
+                }
+                return;
+            }
+            if (idx == 1 + GPA_COUNT && dir > 0) {
+                host_config_reset_gamepad();
+                return;
+            }
+            return;
         }
     } else if (tab == 3) {
         if (idx == 0) {
@@ -451,46 +557,168 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             break;
         }
     } else if (tab == 2) {
-        switch (idx) {
-        case 0:
-            snprintf(R->label, sizeof(R->label), "MOUSE LOOK");
-            snprintf(R->val, sizeof(R->val), "%s", g_enh.mouse_turn ? "ON" : "OFF");
-            snprintf(R->desc, sizeof(R->desc), "CAPTURED RAW MOUSE TURNING & PITCH IN 1ST-PERSON (MP SAFE).");
-            R->kind = OV_CTRL_TOGGLE;
-            R->is_positive = g_enh.mouse_turn;
-            R->is_muted = !g_enh.mouse_turn;
-            break;
-        case 1:
-            snprintf(R->label, sizeof(R->label), "SENSITIVITY");
-            snprintf(R->val, sizeof(R->val), "%.2f", g_enh.mouse_sensitivity);
-            snprintf(R->desc, sizeof(R->desc), "ADJUSTS RAW MOUSE TURNING SPEED (0.20 TO 4.00).");
-            R->kind = OV_CTRL_SLIDER;
-            R->slider_frac = (g_enh.mouse_sensitivity - 0.20f) / (4.00f - 0.20f);
-            break;
-        case 2:
-            snprintf(R->label, sizeof(R->label), "INVERT LOOK Y");
-            snprintf(R->val, sizeof(R->val), "%s", g_enh.mouse_invert_y ? "ON" : "OFF");
-            snprintf(R->desc, sizeof(R->desc), "INVERTS VERTICAL PITCH FOR MOUSE AND GAMEPAD RIGHT STICK.");
-            R->kind = OV_CTRL_TOGGLE;
-            R->is_positive = g_enh.mouse_invert_y;
-            R->is_muted = !g_enh.mouse_invert_y;
-            break;
-        case 3:
-            snprintf(R->label, sizeof(R->label), "TWIN-STICK PAD");
-            snprintf(R->val, sizeof(R->val), "%s", g_enh.gamepad_twin_stick ? "ON" : "OFF");
-            snprintf(R->desc, sizeof(R->desc), "RIGHT STICK TURNS AND PITCHES IN 1ST-PERSON ON CONTROLLERS.");
-            R->kind = OV_CTRL_TOGGLE;
-            R->is_positive = g_enh.gamepad_twin_stick;
-            R->is_muted = !g_enh.gamepad_twin_stick;
-            break;
-        case 4:
-            snprintf(R->label, sizeof(R->label), "WALL AUTO-TURN");
-            snprintf(R->val, sizeof(R->val), "%s", g_enh.no_auto_turn ? "OFF" : "ON");
-            snprintf(R->desc, sizeof(R->desc), "SINGLE-PLAYER: AUTOMATICALLY TURNS CORNERS WHEN WALKING INTO WALLS.");
-            R->kind = OV_CTRL_TOGGLE;
-            R->is_positive = !g_enh.no_auto_turn;
-            R->is_muted = g_enh.no_auto_turn;
-            break;
+        if (s_ctrl_sub == 0) {
+            switch (idx) {
+            case 0:
+                snprintf(R->label, sizeof(R->label), "MOUSE LOOK");
+                snprintf(R->val, sizeof(R->val), "%s", g_enh.mouse_turn ? "ON" : "OFF");
+                snprintf(R->desc, sizeof(R->desc), "CAPTURED RAW MOUSE TURNING & PITCH IN 1ST-PERSON (MP SAFE).");
+                R->kind = OV_CTRL_TOGGLE;
+                R->is_positive = g_enh.mouse_turn;
+                R->is_muted = !g_enh.mouse_turn;
+                break;
+            case 1:
+                snprintf(R->label, sizeof(R->label), "SENSITIVITY");
+                snprintf(R->val, sizeof(R->val), "%.2f", g_enh.mouse_sensitivity);
+                snprintf(R->desc, sizeof(R->desc), "ADJUSTS RAW MOUSE TURNING SPEED (0.20 TO 4.00).");
+                R->kind = OV_CTRL_SLIDER;
+                R->slider_frac = (g_enh.mouse_sensitivity - 0.20f) / (4.00f - 0.20f);
+                break;
+            case 2:
+                snprintf(R->label, sizeof(R->label), "INVERT LOOK Y");
+                snprintf(R->val, sizeof(R->val), "%s", g_enh.mouse_invert_y ? "ON" : "OFF");
+                snprintf(R->desc, sizeof(R->desc), "INVERTS VERTICAL PITCH FOR MOUSE AND GAMEPAD RIGHT STICK.");
+                R->kind = OV_CTRL_TOGGLE;
+                R->is_positive = g_enh.mouse_invert_y;
+                R->is_muted = !g_enh.mouse_invert_y;
+                break;
+            case 3:
+                snprintf(R->label, sizeof(R->label), "TWIN-STICK PAD");
+                snprintf(R->val, sizeof(R->val), "%s", g_enh.gamepad_twin_stick ? "ON" : "OFF");
+                snprintf(R->desc, sizeof(R->desc), "RIGHT STICK TURNS AND PITCHES IN 1ST-PERSON ON CONTROLLERS.");
+                R->kind = OV_CTRL_TOGGLE;
+                R->is_positive = g_enh.gamepad_twin_stick;
+                R->is_muted = !g_enh.gamepad_twin_stick;
+                break;
+            case 4:
+                snprintf(R->label, sizeof(R->label), "WALL AUTO-TURN");
+                snprintf(R->val, sizeof(R->val), "%s", g_enh.no_auto_turn ? "OFF" : "ON");
+                snprintf(R->desc, sizeof(R->desc), "SINGLE-PLAYER: AUTOMATICALLY TURNS CORNERS WHEN WALKING INTO WALLS.");
+                R->kind = OV_CTRL_TOGGLE;
+                R->is_positive = !g_enh.no_auto_turn;
+                R->is_muted = g_enh.no_auto_turn;
+                break;
+            case 5:
+                R->has_divider_above = 1;
+                snprintf(R->label, sizeof(R->label), "REBIND KEYBOARD");
+                snprintf(R->val, sizeof(R->val), "OPEN >");
+                snprintf(R->desc, sizeof(R->desc), "REBIND ALL 11 GAMEPLAY KEYS (SUPPORTS NUMPAD & RIGHT-SIDE KEYS).");
+                R->kind = OV_CTRL_ACTION;
+                R->is_positive = 1;
+                break;
+            case 6:
+                snprintf(R->label, sizeof(R->label), "REBIND HOTKEYS");
+                snprintf(R->val, sizeof(R->val), "OPEN >");
+                snprintf(R->desc, sizeof(R->desc), "REBIND MENU, PRESET, CAMS & SQUAD KEYS (SUPPORTS CTRL/SHIFT/ALT COMBOS).");
+                R->kind = OV_CTRL_ACTION;
+                R->is_positive = 1;
+                break;
+            case 7:
+                snprintf(R->label, sizeof(R->label), "REBIND GAMEPAD");
+                snprintf(R->val, sizeof(R->val), "OPEN >");
+                snprintf(R->desc, sizeof(R->desc), "REBIND ALL 9 CONTROLLER BUTTONS & TRIGGERS LIVE.");
+                R->kind = OV_CTRL_ACTION;
+                R->is_positive = 1;
+                break;
+            }
+        } else if (s_ctrl_sub == 1) {
+            if (idx == 0) {
+                snprintf(R->label, sizeof(R->label), "<< BACK TO CONTROLS");
+                snprintf(R->val, sizeof(R->val), "ESC");
+                snprintf(R->desc, sizeof(R->desc), "RETURN TO THE MAIN CONTROLS TAB.");
+                R->kind = OV_CTRL_INFO;
+                R->is_muted = 1;
+            } else if (idx == 1) {
+                snprintf(R->label, sizeof(R->label), "KEYBOARD PRESET");
+                snprintf(R->val, sizeof(R->val), "%s", g_cfg.kb_preset_wasd ? "WASD" : "RETAIL 1996");
+                snprintf(R->desc, sizeof(R->desc), "QUICK-SWITCH BETWEEN 1996 ARROW DEFAULTS AND WASD.");
+                R->kind = OV_CTRL_CYCLE;
+            } else if (idx >= 2 && idx < 2 + HK_ACTION_COUNT) {
+                int act = idx - 2;
+                if (act == 0) R->has_divider_above = 1;
+                snprintf(R->label, sizeof(R->label), "%s", k_kb_action_names[act]);
+                if (s_listening == 1 && s_listen_idx == act) {
+                    snprintf(R->val, sizeof(R->val), "PRESS KEY...");
+                    snprintf(R->desc, sizeof(R->desc), "PRESS ANY KEY TO BIND  -  ESC TO CANCEL.");
+                    R->is_alert = 1;
+                } else {
+                    host_vk_to_display_name(g_cfg.kb_vk[act], R->val, sizeof(R->val));
+                    snprintf(R->desc, sizeof(R->desc), "ENTER/CLICK: REBIND KEY  -  RIGHT-CLICK: RESET TO PRESET.");
+                }
+                R->kind = OV_CTRL_TEXT;
+            } else {
+                R->has_divider_above = 1;
+                snprintf(R->label, sizeof(R->label), "RESET KEYBOARD DEFAULTS");
+                snprintf(R->val, sizeof(R->val), "RESET");
+                snprintf(R->desc, sizeof(R->desc), "RESTORES ALL 11 GAMEPLAY KEYS TO 1996 RETAIL DEFAULTS.");
+                R->kind = OV_CTRL_ACTION;
+            }
+        } else if (s_ctrl_sub == 2) {
+            if (idx == 0) {
+                snprintf(R->label, sizeof(R->label), "<< BACK TO CONTROLS");
+                snprintf(R->val, sizeof(R->val), "ESC");
+                snprintf(R->desc, sizeof(R->desc), "RETURN TO THE MAIN CONTROLS TAB.");
+                R->kind = OV_CTRL_INFO;
+                R->is_muted = 1;
+            } else if (idx >= 1 && idx < 1 + ENH_HK_COUNT) {
+                int act = idx - 1;
+                if (act == 0) R->has_divider_above = 1;
+                snprintf(R->label, sizeof(R->label), "%s", k_hk_action_names[act]);
+                if (s_listening == 2 && s_listen_idx == act) {
+                    uint8_t cm = enh_current_mods();
+                    snprintf(R->val, sizeof(R->val), "%s%s%sPRESS KEY...",
+                             (cm & ENH_MOD_CTRL)  ? "CTRL+"  : "",
+                             (cm & ENH_MOD_ALT)   ? "ALT+"   : "",
+                             (cm & ENH_MOD_SHIFT) ? "SHIFT+" : "");
+                    snprintf(R->desc, sizeof(R->desc), "PRESS ANY KEY OR HOLD CTRL/SHIFT/ALT + KEY  -  ESC TO CANCEL.");
+                    R->is_alert = 1;
+                } else {
+                    enh_hotkey_to_display_name(g_enh.hotkeys[act], R->val, sizeof(R->val));
+                    if (g_enh.hotkeys[act].vk == 0) R->is_muted = 1;
+                    snprintf(R->desc, sizeof(R->desc),
+                             act == ENH_HK_OVERLAY
+                                 ? "ENTER/CLICK: REBIND (SUPPORTS COMBOS)  -  RIGHT-CLICK: RESET TO F10."
+                                 : "ENTER/CLICK: REBIND (SUPPORTS COMBOS)  -  RIGHT-CLICK: UNBIND.");
+                }
+                R->kind = OV_CTRL_TEXT;
+            } else {
+                R->has_divider_above = 1;
+                snprintf(R->label, sizeof(R->label), "RESET HOTKEY DEFAULTS");
+                snprintf(R->val, sizeof(R->val), "RESET");
+                snprintf(R->desc, sizeof(R->desc), "RESTORES F1-F5, F8, F9, SHIFT+F9, AND F10 DEFAULTS.");
+                R->kind = OV_CTRL_ACTION;
+            }
+        } else if (s_ctrl_sub == 3) {
+            if (idx == 0) {
+                snprintf(R->label, sizeof(R->label), "<< BACK TO CONTROLS");
+                snprintf(R->val, sizeof(R->val), "ESC");
+                snprintf(R->desc, sizeof(R->desc), "RETURN TO THE MAIN CONTROLS TAB.");
+                R->kind = OV_CTRL_INFO;
+                R->is_muted = 1;
+            } else if (idx >= 1 && idx < 1 + GPA_COUNT) {
+                int act = idx - 1;
+                if (act == 0) R->has_divider_above = 1;
+                snprintf(R->label, sizeof(R->label), "%s", k_gp_action_names[act]);
+                if (s_listening == 3 && s_listen_idx == act) {
+                    snprintf(R->val, sizeof(R->val), "PRESS BUTTON...");
+                    snprintf(R->desc, sizeof(R->desc), "PRESS ANY BUTTON OR TRIGGER ON YOUR GAMEPAD  -  ESC TO CANCEL.");
+                    R->is_alert = 1;
+                } else {
+                    snprintf(R->val, sizeof(R->val), "%s", host_gp_button_display_name(g_cfg.gp_bind[act]));
+                    if (g_cfg.gp_bind[act] == GP_NONE) R->is_muted = 1;
+                    snprintf(R->desc, sizeof(R->desc),
+                             host_gamepad_is_active()
+                                 ? "ENTER/CLICK: PRESS GAMEPAD BUTTON  -  LEFT/RIGHT-CLICK: CYCLE."
+                                 : "LEFT/RIGHT OR CLICK: CYCLE BUTTON (CONNECT GAMEPAD FOR LIVE CAPTURE).");
+                }
+                R->kind = OV_CTRL_CYCLE;
+            } else {
+                R->has_divider_above = 1;
+                snprintf(R->label, sizeof(R->label), "RESET GAMEPAD DEFAULTS");
+                snprintf(R->val, sizeof(R->val), "RESET");
+                snprintf(R->desc, sizeof(R->desc), "RESTORES DEFAULT XBOX / PLAYSTATION BUTTON MAPPINGS.");
+                R->kind = OV_CTRL_ACTION;
+            }
         }
     } else if (tab == 3) {
         if (idx == 0) {
@@ -633,7 +861,46 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (!s_open) return 0;
 
     switch (msg) {
+    case WM_SYSKEYDOWN:
     case WM_KEYDOWN: {
+        if (s_listening != 0) {
+            if (wp == VK_ESCAPE) {
+                s_listening = 0;
+                ddshim_repaint();
+                return 1;
+            }
+            if (s_listening == 1) {
+                /* Retail gameplay keybind (accepts single keys including Shift/Ctrl/Alt/Numpad). */
+                uint8_t vk = (uint8_t)wp;
+                if (vk != 0) {
+                    g_cfg.kb_vk[s_listen_idx] = vk;
+                    host_config_sync_live_keyboard();
+                    host_config_save_controls();
+                    s_listening = 0;
+                    ddshim_repaint();
+                }
+                return 1;
+            }
+            if (s_listening == 2) {
+                /* Enhanced Hotkey combo capture: wait for non-modifier key while holding Ctrl/Shift/Alt. */
+                if (wp == VK_SHIFT || wp == VK_LSHIFT || wp == VK_RSHIFT ||
+                    wp == VK_CONTROL || wp == VK_LCONTROL || wp == VK_RCONTROL ||
+                    wp == VK_MENU || wp == VK_LMENU || wp == VK_RMENU) {
+                    ddshim_repaint(); /* refresh live "CTRL+PRESS KEY..." preview */
+                    return 1;
+                }
+                uint8_t vk = (uint8_t)wp;
+                if (vk != 0) {
+                    g_enh.hotkeys[s_listen_idx].vk   = vk;
+                    g_enh.hotkeys[s_listen_idx].mods = enh_current_mods();
+                    enh_config_save();
+                    s_listening = 0;
+                    ddshim_repaint();
+                }
+                return 1;
+            }
+            return 1;
+        }
         if (s_editing_ip) {
             if (wp == VK_ESCAPE) {
                 s_editing_ip = 0;
@@ -663,13 +930,25 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 1;
         }
         int cnt = get_tab_count(s_tab);
-        if (wp == VK_ESCAPE || wp == VK_F10) {
+        if (wp == VK_ESCAPE) {
+            if (s_tab == 2 && s_ctrl_sub != 0) {
+                s_sel = 4 + s_ctrl_sub;
+                s_ctrl_sub = 0;
+                s_scroll = 0;
+                ddshim_repaint();
+                return 1;
+            }
+            enh_overlay_close();
+            return 1;
+        }
+        if (enh_hotkey_matches(g_enh.hotkeys[ENH_HK_OVERLAY], wp)) {
             enh_overlay_close();
             return 1;
         }
         if (wp == VK_TAB) {
             int dir = (GetKeyState(VK_SHIFT) & 0x8000) ? (OV_NUM_TABS - 1) : 1;
             s_tab = (s_tab + dir) % OV_NUM_TABS;
+            s_ctrl_sub = 0;
             s_sel = 0;
             s_scroll = 0;
             ddshim_repaint();
@@ -677,6 +956,7 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (wp >= '1' && wp <= ('0' + OV_NUM_TABS)) {
             s_tab = (int)(wp - '1');
+            s_ctrl_sub = 0;
             s_sel = 0;
             s_scroll = 0;
             ddshim_repaint();
@@ -706,7 +986,9 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 1;
     }
+    case WM_SYSKEYUP:
     case WM_KEYUP:
+        if (s_listening == 2) ddshim_repaint();
         return 1;
     case WM_CHAR:
         if (s_editing_ip) {
@@ -734,6 +1016,8 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             int t = (int)((mx - (L.px + 12.0f)) / L.tab_w);
             if (t >= 0 && t < OV_NUM_TABS && msg == WM_LBUTTONDOWN) {
                 s_editing_ip = 0;
+                s_listening = 0;
+                s_ctrl_sub = 0;
                 s_tab = t;
                 s_sel = 0;
                 s_scroll = 0;
@@ -800,6 +1084,16 @@ void enh_overlay_render(int cw, int ch) {
     if (!enh_overlay_init()) return;
     s_last_cw = cw;
     s_last_ch = ch;
+
+    /* Live gamepad button capture while listening on Rebind Gamepad sub-page. */
+    if (s_listening == 3) {
+        HostGpButton pressed = host_gamepad_poll_any_button();
+        if (pressed != GP_NONE) {
+            g_cfg.gp_bind[s_listen_idx] = pressed;
+            host_config_save_controls();
+            s_listening = 0;
+        }
+    }
 
     OvLayout L;
     compute_layout(cw, ch, &L);

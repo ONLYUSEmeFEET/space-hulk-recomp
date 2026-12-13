@@ -87,15 +87,51 @@ static void toggle_fullscreen(HWND hwnd) {
 static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 #ifdef SH_ENHANCED
     if (!g_host.replay_path[0]) {
-        if ((msg == WM_SYSKEYDOWN || msg == WM_KEYDOWN) &&
-            wp == g_enh.overlay_vk && (lp & (1 << 30)) == 0 && !g_host.deterministic) {
-            enh_overlay_toggle();
-            return 0;
-        }
-        if ((msg == WM_SYSKEYUP || msg == WM_KEYUP) && wp == g_enh.overlay_vk) {
-            return 0;
-        }
         if (enh_overlay_handle_wndproc(hwnd, msg, wp, lp)) {
+            return 0;
+        }
+        if ((msg == WM_SYSKEYDOWN || msg == WM_KEYDOWN) &&
+            (lp & (1 << 30)) == 0 && !g_host.deterministic) {
+            if (enh_hotkey_matches(g_enh.hotkeys[ENH_HK_OVERLAY], wp)) {
+                enh_overlay_toggle();
+                return 0;
+            }
+            if (enh_hotkey_matches(g_enh.hotkeys[ENH_HK_PRESET], wp)) {
+                g_enh.preset_enhanced = !g_enh.preset_enhanced;
+                if (!g_enh.preset_enhanced) enh_input_release_capture();
+                enh_config_save();
+                hl_log("enh: live preset switched to %s",
+                       g_enh.preset_enhanced ? "enhanced" : "authentic");
+                ddshim_repaint();
+                return 0;
+            }
+            if (enh_hotkey_matches(g_enh.hotkeys[ENH_HK_PIP_LAYOUT], wp)) {
+                g_enh.pip_enabled = 1;
+                g_enh.pip_layout = (EnhPipLayout)(((int)g_enh.pip_layout + 1) % 3);
+                enh_config_save();
+                hl_log("enh: PIP layout cycled to %d", (int)g_enh.pip_layout);
+                ddshim_repaint();
+                return 0;
+            }
+            if (enh_hotkey_matches(g_enh.hotkeys[ENH_HK_PIP_TOGGLE], wp)) {
+                g_enh.pip_enabled = !g_enh.pip_enabled;
+                enh_config_save();
+                hl_log("enh: PIP helmet-cams %s", g_enh.pip_enabled ? "ON" : "OFF");
+                ddshim_repaint();
+                return 0;
+            }
+            for (int sq = 0; sq < 5; ++sq) {
+                if (enh_hotkey_matches(g_enh.hotkeys[ENH_HK_SQUAD_1 + sq], wp)) {
+                    if (enh_pip_can_switch_sp()) {
+                        enh_pip_request_switch_squad_slot(sq);
+                        return 0;
+                    }
+                }
+            }
+        }
+        if ((msg == WM_SYSKEYUP || msg == WM_KEYUP) &&
+            g_enh.hotkeys[ENH_HK_OVERLAY].vk != 0 &&
+            (uint8_t)wp == g_enh.hotkeys[ENH_HK_OVERLAY].vk) {
             return 0;
         }
         if (enh_input_handle_wndproc(hwnd, msg, wp, lp)) {
@@ -127,37 +163,6 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     }
     case WM_KEYDOWN:
         if (g_host.replay_path[0]) return 0;
-#ifdef SH_ENHANCED
-        if (wp >= VK_F1 && wp <= VK_F5 && (lp & (1 << 30)) == 0 && !g_host.deterministic) {
-            if (enh_pip_can_switch_sp()) {
-                enh_pip_request_switch_squad_slot((int)(wp - VK_F1));
-                return 0;
-            }
-        }
-        if (wp == VK_F8 && (lp & (1 << 30)) == 0 && !g_host.deterministic) {
-            g_enh.preset_enhanced = !g_enh.preset_enhanced;
-            if (!g_enh.preset_enhanced) enh_input_release_capture();
-            enh_config_save();
-            hl_log("enh: live preset switched to %s (F8)",
-                   g_enh.preset_enhanced ? "enhanced" : "authentic");
-            ddshim_repaint();
-            return 0;
-        }
-        if (wp == VK_F9 && (lp & (1 << 30)) == 0 && !g_host.deterministic) {
-            if (GetKeyState(VK_SHIFT) & 0x8000) {
-                g_enh.pip_enabled = 1;
-                g_enh.pip_layout = (EnhPipLayout)(((int)g_enh.pip_layout + 1) % 3);
-                enh_config_save();
-                hl_log("enh: PIP layout cycled to %d (Shift+F9)", (int)g_enh.pip_layout);
-            } else {
-                g_enh.pip_enabled = !g_enh.pip_enabled;
-                enh_config_save();
-                hl_log("enh: PIP helmet-cams %s (F9)", g_enh.pip_enabled ? "ON" : "OFF");
-            }
-            ddshim_repaint();
-            return 0;
-        }
-#endif
         break;
     case WM_KEYUP:
         if (g_host.replay_path[0]) return 0;

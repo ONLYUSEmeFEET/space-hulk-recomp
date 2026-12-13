@@ -2,6 +2,7 @@
  * enh_config.c - [Enhanced] INI parser and atomic writer for user/hulk_enhanced.ini.
  */
 #include "enh/enh_config.h"
+#include "host/host_config.h"
 #include "host/hostlog.h"
 
 #include <windows.h>
@@ -59,6 +60,83 @@ static const char *pip_size_name(EnhPipSize s) {
     }
 }
 
+static const char *k_hk_ini_names[ENH_HK_COUNT] = {
+    "hk_overlay", "hk_preset", "hk_pip_toggle", "hk_pip_layout",
+    "hk_squad_1", "hk_squad_2", "hk_squad_3", "hk_squad_4", "hk_squad_5"
+};
+
+void enh_hotkeys_reset_defaults(void) {
+    g_enh.hotkeys[ENH_HK_OVERLAY]    = (EnhHotkey){ VK_F10, 0 };
+    g_enh.hotkeys[ENH_HK_PRESET]     = (EnhHotkey){ VK_F8,  0 };
+    g_enh.hotkeys[ENH_HK_PIP_TOGGLE] = (EnhHotkey){ VK_F9,  0 };
+    g_enh.hotkeys[ENH_HK_PIP_LAYOUT] = (EnhHotkey){ VK_F9,  ENH_MOD_SHIFT };
+    g_enh.hotkeys[ENH_HK_SQUAD_1]    = (EnhHotkey){ VK_F1,  0 };
+    g_enh.hotkeys[ENH_HK_SQUAD_2]    = (EnhHotkey){ VK_F2,  0 };
+    g_enh.hotkeys[ENH_HK_SQUAD_3]    = (EnhHotkey){ VK_F3,  0 };
+    g_enh.hotkeys[ENH_HK_SQUAD_4]    = (EnhHotkey){ VK_F4,  0 };
+    g_enh.hotkeys[ENH_HK_SQUAD_5]    = (EnhHotkey){ VK_F5,  0 };
+}
+
+void enh_hotkey_to_display_name(EnhHotkey hk, char *out, size_t out_sz) {
+    if (!out || out_sz == 0) return;
+    if (hk.vk == 0) { snprintf(out, out_sz, "UNBOUND"); return; }
+    char kn[32];
+    host_vk_to_display_name(hk.vk, kn, sizeof(kn));
+    snprintf(out, out_sz, "%s%s%s%s",
+             (hk.mods & ENH_MOD_CTRL)  ? "CTRL+"  : "",
+             (hk.mods & ENH_MOD_ALT)   ? "ALT+"   : "",
+             (hk.mods & ENH_MOD_SHIFT) ? "SHIFT+" : "",
+             kn);
+}
+
+void enh_hotkey_to_ini_name(EnhHotkey hk, char *out, size_t out_sz) {
+    if (!out || out_sz == 0) return;
+    if (hk.vk == 0) { snprintf(out, out_sz, "None"); return; }
+    char kn[32];
+    host_vk_to_ini_name(hk.vk, kn, sizeof(kn));
+    snprintf(out, out_sz, "%s%s%s%s",
+             (hk.mods & ENH_MOD_CTRL)  ? "Ctrl+"  : "",
+             (hk.mods & ENH_MOD_ALT)   ? "Alt+"   : "",
+             (hk.mods & ENH_MOD_SHIFT) ? "Shift+" : "",
+             kn);
+}
+
+EnhHotkey enh_hotkey_parse(const char *str) {
+    EnhHotkey hk = { 0, 0 };
+    if (!str || !*str || _stricmp(str, "none") == 0 || _stricmp(str, "unbound") == 0) return hk;
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s", str);
+    char *p = buf;
+    for (;;) {
+        char *plus = strchr(p, '+');
+        if (!plus) {
+            hk.vk = host_parse_vk_name(trim_ws(p));
+            break;
+        }
+        *plus = '\0';
+        char *tok = trim_ws(p);
+        if (_stricmp(tok, "Ctrl") == 0 || _stricmp(tok, "Control") == 0) hk.mods |= ENH_MOD_CTRL;
+        else if (_stricmp(tok, "Shift") == 0) hk.mods |= ENH_MOD_SHIFT;
+        else if (_stricmp(tok, "Alt") == 0 || _stricmp(tok, "Menu") == 0) hk.mods |= ENH_MOD_ALT;
+        p = plus + 1;
+    }
+    return hk;
+}
+
+uint8_t enh_current_mods(void) {
+    uint8_t m = 0;
+    if (GetKeyState(VK_SHIFT)   & 0x8000) m |= ENH_MOD_SHIFT;
+    if (GetKeyState(VK_CONTROL) & 0x8000) m |= ENH_MOD_CTRL;
+    if (GetKeyState(VK_MENU)    & 0x8000) m |= ENH_MOD_ALT;
+    return m;
+}
+
+int enh_hotkey_matches(EnhHotkey hk, WPARAM wp) {
+    if (hk.vk == 0) return 0;
+    if ((uint8_t)wp != hk.vk) return 0;
+    return (enh_current_mods() == hk.mods) ? 1 : 0;
+}
+
 static void enh_set_defaults(void) {
     memset(&g_enh, 0, sizeof(g_enh));
     g_enh.preset_enhanced    = 1;
@@ -85,7 +163,7 @@ static void enh_set_defaults(void) {
     g_enh.gamepad_twin_stick = 1;
     g_enh.no_auto_turn       = 0;
     g_enh.voice_lang         = ENH_VOICE_EN;
-    g_enh.overlay_vk         = VK_F10;
+    enh_hotkeys_reset_defaults();
 }
 
 static void write_enhanced_section(FILE *fp) {
@@ -145,6 +223,11 @@ static void write_enhanced_section(FILE *fp) {
         g_enh.gamepad_twin_stick,
         g_enh.no_auto_turn,
         g_enh.voice_lang == ENH_VOICE_JP ? "jp" : "en");
+    for (int i = 0; i < ENH_HK_COUNT; ++i) {
+        char hbuf[48];
+        enh_hotkey_to_ini_name(g_enh.hotkeys[i], hbuf, sizeof(hbuf));
+        fprintf(fp, "%s = %s\n", k_hk_ini_names[i], hbuf);
+    }
 }
 
 void enh_config_load(const char *path) {
@@ -245,6 +328,13 @@ void enh_config_load(const char *path) {
         } else if (_stricmp(key, "voice_lang") == 0) {
             g_enh.voice_lang = (_stricmp(val, "jp") == 0 || _stricmp(val, "ja") == 0 || _stricmp(val, "1") == 0)
                                    ? ENH_VOICE_JP : ENH_VOICE_EN;
+        } else {
+            for (int hi = 0; hi < ENH_HK_COUNT; ++hi) {
+                if (_stricmp(key, k_hk_ini_names[hi]) == 0) {
+                    g_enh.hotkeys[hi] = enh_hotkey_parse(val);
+                    break;
+                }
+            }
         }
     }
     fclose(fp);

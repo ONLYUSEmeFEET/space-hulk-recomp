@@ -1,6 +1,7 @@
 #ifndef SH_HOST_GAMEPAD_H
 #define SH_HOST_GAMEPAD_H
 
+#include "host/host_config.h"
 #include <stdint.h>
 
 /* Initialize SDL2 GameController subsystem (no-op in deterministic/replay mode). */
@@ -16,5 +17,8 @@ int host_gamepad_is_active(void);
  * and return the 11-bit retail Space Hulk digital input mask. Returns 0 in
  * deterministic/replay mode or when disabled. */
 uint32_t host_gamepad_poll_bits(void);
+
+/* Returns the first currently pressed gamepad button/trigger (for F10 live rebinding), or GP_NONE. */
+HostGpButton host_gamepad_poll_any_button(void);
 
 #endif /* SH_HOST_GAMEPAD_H */
