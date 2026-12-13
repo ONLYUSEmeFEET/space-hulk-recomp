@@ -3,7 +3,9 @@
  */
 #include "enh/gl_present.h"
 #include "enh/enh_config.h"
+#include "enh/enh_scene.h"
 #include "enh/gl_loader.h"
+#include "enh/gl_world.h"
 #include "host/hostlog.h"
 
 #include <stdio.h>
@@ -242,6 +244,19 @@ int gl_present_surface(HWND hwnd,
     s_last_cw = cw;
     s_last_ch = ch;
 
+    if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame && bpp == 8) {
+        if (gl_world_render_frame(cw, ch, pixels, w, h, pitch, pal256)) {
+            if (s_pending_shot[0]) {
+                char shot_path[MAX_PATH];
+                snprintf(shot_path, sizeof(shot_path), "%s", s_pending_shot);
+                s_pending_shot[0] = '\0';
+                gl_present_save_bmp(shot_path);
+            }
+            SwapBuffers(s_hdc);
+            return 1;
+        }
+    }
+
     g_gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
@@ -390,6 +405,8 @@ int gl_present_save_bmp(const char *path) {
 void gl_present_shutdown(void) {
     if (s_hglrc && GetCurrentThreadId() == s_owner_tid) {
         wglMakeCurrent(s_hdc, s_hglrc);
+        gl_world_shutdown();
+        enh_scene_shutdown();
         if (s_tex_fb)  { glDeleteTextures(1, &s_tex_fb);  s_tex_fb = 0; }
         if (s_tex_pal) { glDeleteTextures(1, &s_tex_pal); s_tex_pal = 0; }
         if (s_vao && g_gl.DeleteVertexArrays) { g_gl.DeleteVertexArrays(1, &s_vao); s_vao = 0; }

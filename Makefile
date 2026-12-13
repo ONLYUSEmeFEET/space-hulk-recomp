@@ -78,8 +78,11 @@ HOST_SRCS := \
 
 ENH_SRCS := \
 	src/enh/enh_config.c \
+	src/enh/enh_scene.c \
+	src/enh/enh_texcache.c \
 	src/enh/gl_loader.c \
-	src/enh/gl_present.c
+	src/enh/gl_present.c \
+	src/enh/gl_world.c
 
 HOST_OBJS    := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 STND_OBJS    := $(patsubst src/%.c,$(BUILD)/standalone/%.o,$(HOST_SRCS))

@@ -6,6 +6,10 @@
 #include "host/ab_verify.h"
 #include "host/oracle.h"
 #include "host/shims.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#include "enh/enh_scene.h"
+#endif
 
 #include <windows.h>
 #include <stdint.h>
@@ -412,7 +416,17 @@ static uint32_t __cdecl reimpl_CoreSimAndRender(void) {
         CALL_GRID_OCC();
         CALL_POLL_FRAME();
         if (G_U32(0x0045D4C8u) != 4u) {
+#ifdef SH_ENHANCED
+            if (sh_enh_gpu_3d_active()) {
+                CALL_DD_CLEAR(G_PTR(0x0045F280u), 0u);
+                enh_scene_begin_hud();
+                g_enh_scene.is_tactical_or_ca = (G_U32(0x0045D4C8u) != 0u || G_U8(0x0047A99Cu) != 0u) ? 1 : 0;
+            } else {
+                CALL_DD_CLEAR(G_PTR(0x0045F280u), G_U32(0x004A2808u));
+            }
+#else
             CALL_DD_CLEAR(G_PTR(0x0045F280u), G_U32(0x004A2808u));
+#endif
             CALL_DD_LOCK(G_PTR(0x0045F280u), (void *)0x0049EAE0u);
             G_U32(0x0049CA20u) = G_U32(0x0049EB04u);
             CALL_RASTER_DESC((void *)0x0049CA20u);
@@ -498,6 +512,14 @@ static uint32_t __cdecl reimpl_Mission_PostFrameAndModeCheck(void) {
 
     if (G_U32(0x0045D4C8u) != 0) {
         uint32_t shade = G_U32(0x00483EA8u);
+#ifdef SH_ENHANCED
+        if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame) {
+            g_enh_scene.dim_factor = (float)shade / 7.0f;
+            g_enh_scene.is_tactical_or_ca = 1;
+            CALL_DD_CLEAR(G_PTR(0x0045F280u), 0u);
+            enh_scene_begin_hud();
+        } else
+#endif
         if (shade == 7u) {
             CALL_DD_BLT(G_PTR(0x0045F288u), G_PTR(0x0045F280u));
         } else if (shade == 0) {
@@ -537,6 +559,9 @@ AB_WRAP_R0(0x00415160u, Mission_PostFrameAndModeCheck, uint32_t)
  * @va 0x00415370 @name Mission_ShutdownAndDebrief @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Mission_ShutdownAndDebrief(void) {
+#ifdef SH_ENHANCED
+    enh_scene_clear_3d();
+#endif
     G_U8(0x0045F29Cu) = 1;
     if (G_U8(0x0047A99Cu) != 0) CALL_CA_END();
     CALL_SFX_STOP_ALL();
@@ -594,6 +619,9 @@ AB_WRAP_V1(0x00415610u, ScaleMissionDifficulty, int32_t)
  * @va 0x00415760 @name Mission_StartDeathStaticEffect @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Mission_StartDeathStaticEffect(void) {
+#ifdef SH_ENHANCED
+    enh_scene_clear_3d();
+#endif
     CALL_AUDIO_PLAY3D(0x21, 0x78, 0, 0, 0x7200, 0);
     G_U32(0x0049BA4Cu) = 0;
     CALL_CEL_NOP1();

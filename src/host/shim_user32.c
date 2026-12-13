@@ -36,7 +36,11 @@ static void toggle_fullscreen(HWND hwnd) {
             rc = s_saved_win_rc;
         } else {
             int scale = g_host.win_scale > 0 ? g_host.win_scale : 3;
-            RECT adj = { 0, 0, 320 * scale, 240 * scale };
+            int base_w = 320;
+#ifdef SH_ENHANCED
+            if (sh_enh_widescreen_active()) base_w = 427; /* ~16:9 (1281x720 at scale 3) */
+#endif
+            RECT adj = { 0, 0, base_w * scale, 240 * scale };
             AdjustWindowRectEx(&adj, style, FALSE, 0);
             int w = adj.right - adj.left;
             int h = adj.bottom - adj.top;
@@ -136,7 +140,11 @@ static HWND WINAPI sh_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR title, DWORD 
                                       int w, int h, HWND parent, HMENU menu, HINSTANCE inst, LPVOID param) {
     int is_game = (cls && ((uintptr_t)cls > 0xFFFF) && strcmp(cls, "HulkClass") == 0);
     if (is_game && g_host.windowed) {
-        RECT rc = { 0, 0, 320 * g_host.win_scale, 240 * g_host.win_scale };
+        int base_w = 320;
+#ifdef SH_ENHANCED
+        if (sh_enh_widescreen_active()) base_w = 427; /* ~16:9 (1280x720 at scale 3) */
+#endif
+        RECT rc = { 0, 0, base_w * g_host.win_scale, 240 * g_host.win_scale };
         style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
         AdjustWindowRectEx(&rc, style, FALSE, ex);
         x = CW_USEDEFAULT;

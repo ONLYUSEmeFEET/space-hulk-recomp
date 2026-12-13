@@ -4,6 +4,9 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_scene.h"
+#endif
 
 #include <stdint.h>
 #include <stddef.h>
@@ -420,6 +423,35 @@ static void __cdecl reimpl_Construct_Object(
             cel[2] = cel[0] + w_fp; cel[3] = cel[1];
             cel[6] = cel[0];        cel[7] = cel[1] + h_fp;
             cel[4] = cel[0] + w_fp; cel[5] = cel[1] + h_fp;
+
+#ifdef SH_ENHANCED
+            if (g_enh_scene.in_sprite_parts) {
+                float z = g_enh_scene.sprite_cam_z;
+                float inv_f = z * (1.0f / 256.0f);
+                float sx0_f = (float)(int32_t)cel[0] * (1.0f / 65536.0f);
+                float sy0_f = (float)(int32_t)cel[1] * (1.0f / 65536.0f);
+                float w_f   = (float)w_px;
+                float h_f   = (float)h_fp * (1.0f / 65536.0f);
+                float x_left  = g_enh_scene.sprite_cam_x + (((sign > 0) ? sx0_f : (sx0_f - w_f)) - g_enh_scene.sprite_scr_x) * inv_f;
+                float x_right = x_left + w_f * inv_f;
+                float y_top   = g_enh_scene.sprite_cam_y0 + (g_enh_scene.sprite_scr_y - sy0_f) * inv_f;
+                float y_bot   = y_top - h_f * inv_f;
+                float pos[4][3] = {
+                    { x_left,  y_top, z },
+                    { x_right, y_top, z },
+                    { x_right, y_bot, z },
+                    { x_left,  y_bot, z }
+                };
+                float u0 = (sign < 0) ? 1.0f : 0.0f;
+                float u1 = (sign < 0) ? 0.0f : 1.0f;
+                float uv[4][2] = { { u0, 0.0f }, { u1, 0.0f }, { u1, 1.0f }, { u0, 1.0f } };
+                uint32_t saved_plut = CALL_APPLY_LIGHT(cel, dist);
+                enh_scene_push_quad_f(pos, uv, cel, ENH_QUAD_SPRITE, dist, 0.0f);
+                cel[8] = saved_plut;
+                parts += 2;
+                continue;
+            }
+#endif
 
             int32_t sx0 = (int32_t)cel[0] >> 16;
             int32_t sx1 = (int32_t)w_px * sign + sx0;

@@ -199,7 +199,7 @@ Do not edit by hand.
 | `0x0040A790` | `AudioSFX_CreateBufferFromWav` | 176 | AudioSFX | `pure=2` | `REPLAY_ONLY calls=0` | `src/reimpl/hal_audio_media.c` |
 | `0x0040A840` | `AudioSFX_ParseWav` | 240 | AudioSFX | `pure=2` | `REPLAY_ONLY calls=0` | `src/reimpl/hal_audio_media.c` |
 | `0x0040A930` | `AudioSFX_UploadPcm` | 288 | AudioSFX | `pure=2` | `REPLAY_ONLY calls=0` | `src/reimpl/hal_audio_media.c` |
-| `0x0040AA50` | `AudioSFX_PlaySound` | 912 | AudioSFX | `pure=2` | `REPLAY_ONLY calls=571` | `src/reimpl/hal_audio_media.c` |
+| `0x0040AA50` | `AudioSFX_PlaySound` | 912 | AudioSFX | `pure=2` | `REPLAY_ONLY calls=568` | `src/reimpl/hal_audio_media.c` |
 | `0x0040ADE0` | `AudioSFX_StopByHandle` | 48 | AudioSFX | `pure=2` | `REPLAY_ONLY calls=2` | `src/reimpl/hal_audio_media.c` |
 | `0x0040AE10` | `AudioSFX_SetPositionByHandle` | 48 | AudioSFX | `pure=2` | `REPLAY_ONLY calls=0` | `src/reimpl/hal_audio_media.c` |
 | `0x0040AE40` | `AudioSFX_SetVolumeByHandle` | 64 | AudioSFX | `pure=2` | `REPLAY_ONLY calls=658` | `src/reimpl/hal_audio_media.c` |

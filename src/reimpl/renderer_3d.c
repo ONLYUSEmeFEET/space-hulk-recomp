@@ -4,6 +4,11 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#include "enh/enh_scene.h"
+#include "enh/enh_texcache.h"
+#endif
 
 #include <stdint.h>
 #include <stddef.h>
@@ -222,6 +227,9 @@ static void __cdecl reimpl_Draw_Hulk(uint32_t *cam) {
     G_U32(0x00479178u) = G_U32(0x00479178u) + 1u;
 
     reimpl_Renderer_ResetLocalVisGrid((uint32_t)(uintptr_t)cam);
+#ifdef SH_ENHANCED
+    if (sh_enh_gpu_3d_active()) enh_scene_begin_3d();
+#endif
     reimpl_Renderer_CastVisibilityRays(cam);
     if (G_I32(0x004927A4u) > 0x513) CALL_DEBUG_PRINTF();
     if (G_U32(0x00486850u) > 0x00497D1Fu) CALL_DEBUG_PRINTF();
@@ -230,6 +238,9 @@ static void __cdecl reimpl_Draw_Hulk(uint32_t *cam) {
         reimpl_Renderer_TransformVertices();
         reimpl_Renderer_RasterizeBuckets((void *)0x00497D30u, (void *)0x004965B0u, G_I32(0x004927A4u));
     }
+#ifdef SH_ENHANCED
+    if (g_enh_scene.in_3d_capture) enh_scene_end_3d();
+#endif
 }
 AB_WRAP_V1(0x0042B430u, Draw_Hulk, uint32_t *)
 
@@ -256,6 +267,10 @@ AB_WRAP_V0(0x0042B850u, Renderer_InitWallTemplates)
  * @va 0x0042B8D0 @name Renderer_InitSceneBuffers @status VERIFIED_AB
  * ========================================================================= */
 static void __cdecl reimpl_Renderer_InitSceneBuffers(void) {
+#ifdef SH_ENHANCED
+    enh_texcache_clear();
+    enh_scene_clear_3d();
+#endif
     reimpl_Renderer_InitWallTemplates();
     G_I32(0x004928ACu) = 1;
     CALL_WALL_BIND_STYLE();
@@ -352,7 +367,15 @@ static void __cdecl reimpl_Renderer_CastVisibilityRays(uint32_t *cam) {
 
     uint32_t lidx = ridx;
     const int32_t *rays = (const int32_t *)0x00479708u;
-    for (int i = 0; i < 10; ++i) {
+    int ray_steps = 10;
+#ifdef SH_ENHANCED
+    if (sh_enh_widescreen_active()) ray_steps = 14;
+#endif
+    for (int i = 0; i < ray_steps; ++i) {
+#ifdef SH_ENHANCED
+        /* Guard against overflowing the 1996 fixed 0x514-vertex BSS array in wide cathedrals */
+        if (i >= 10 && (G_I32(0x004927A4u) > 0x440 || G_U32(0x00486850u) > 0x00497A00u)) break;
+#endif
         int32_t rx = rays[ridx],     ry = rays[ridx + 1];
         int32_t lx = rays[lidx],     ly = rays[lidx + 1];
         if (i == 0) {
@@ -1251,6 +1274,78 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                         uint8_t *sp = (uint8_t *)(uintptr_t)pe[0];
                         for (uint32_t sc = f1 & 0xFFu; sc != 0; --sc, vptr += 6, sp += 0x24) {
                             uint32_t sfl = *(uint32_t *)(sp + 0x20);
+#ifdef SH_ENHANCED
+                            if (g_enh_scene.in_3d_capture) {
+                                const int32_t *vcam = (const int32_t *)((uintptr_t)vptr + 0x5480u);
+                                if (vcam[2] <= 0x40000) continue;
+                                float cx = (float)vcam[0] * (1.0f / 65536.0f);
+                                float y0 = (float)vcam[1] * (1.0f / 65536.0f);
+                                float y1 = (float)vcam[4] * (1.0f / 65536.0f);
+                                float cz = (float)vcam[2] * (1.0f / 65536.0f);
+                                if ((sfl & 0x10000u) != 0) {
+                                    int32_t denom = *(int32_t *)(uintptr_t)(*(uint32_t *)(sp + 0x0C));
+                                    if (denom != 0) {
+                                        float proj_h = ((y1 - y0) * 256.0f / cz) * 65536.0f;
+                                        G_I32(0x0049CEA0u) = (int32_t)proj_h / denom;
+                                        g_enh_scene.in_sprite_parts = 1;
+                                        g_enh_scene.sprite_cam_x  = cx;
+                                        g_enh_scene.sprite_cam_y0 = y0;
+                                        g_enh_scene.sprite_cam_y1 = y1;
+                                        g_enh_scene.sprite_cam_z  = cz;
+                                        g_enh_scene.sprite_scr_x  = 160.0f + (cx * 256.0f) / cz;
+                                        g_enh_scene.sprite_scr_y  = 120.0f - (y0 * 256.0f) / cz;
+                                        g_enh_scene.sprite_dist   = vcam[2];
+                                        uint32_t winfo = *(uint32_t *)(sp + 0x1C);
+                                        CALL_CONSTRUCT_OBJ((int32_t *)(uintptr_t)(*(uint32_t *)(sp + 8)), sfl,
+                                            (int32_t)((winfo >> 8) & 0xFFu), (int32_t)(winfo & 0xFFu),
+                                            0, 0, *(int32_t *)(sp + 0x14),
+                                            (int32_t)(g_enh_scene.sprite_scr_x * 65536.0f),
+                                            (int32_t)(g_enh_scene.sprite_scr_y * 65536.0f),
+                                            (int32_t)((120.0f - (y1 * 256.0f) / cz) * 65536.0f),
+                                            vcam[2]);
+                                        g_enh_scene.in_sprite_parts = 0;
+                                    }
+                                } else {
+                                    uint32_t *cel = (uint32_t *)(uintptr_t)(*(uint32_t *)(sp + 8));
+                                    int32_t crop = *(int32_t *)(sp + 0x0C);
+                                    float w_cam;
+                                    if ((sfl & 0x4000u) == 0) {
+                                        float cel_w = (float)cel[0x0E];
+                                        float cel_h = (cel[0x11] != 0) ? (float)cel[0x11] : 1.0f;
+                                        w_cam = (y1 - y0) * (cel_w / cel_h);
+                                        if (crop > 0) w_cam = w_cam / (1.0f - (float)crop * (1.0f / 65536.0f));
+                                        else if (crop < 0) w_cam = w_cam / (-(float)crop * (1.0f / 65536.0f));
+                                    } else {
+                                        w_cam = 320.0f;
+                                    }
+                                    if (crop != 0) {
+                                        uint32_t cy, ch;
+                                        if (crop < 1) { cy = 0; ch = (uint32_t)(-((int32_t)cel[0x11] * crop) >> 16); }
+                                        else { cy = (uint32_t)(((int32_t)cel[0x11] * crop) >> 16); ch = cel[0x11] - cy; }
+                                        G_U32(0x00479010u) = 1;
+                                        CALL_SUBCEL(cel, tmp_cel, 0, (int32_t)cy, (int32_t)cel[0x0E], (int32_t)ch);
+                                        cel = tmp_cel;
+                                        G_U32(0x00479010u) = 0;
+                                    }
+                                    uint32_t saved_plut = 0;
+                                    if ((sfl & 0x24000u) == 0) saved_plut = reimpl_Renderer_ApplyDistanceLight(cel, vcam[2]);
+                                    float hw = w_cam * 0.5f;
+                                    float pos[4][3] = {
+                                        { cx - hw, y1, cz },
+                                        { cx + hw, y1, cz },
+                                        { cx + hw, y0, cz },
+                                        { cx - hw, y0, cz }
+                                    };
+                                    int fx = ((sfl & 0x400u) != 0) ? 1 : 0;
+                                    float u0 = fx ? 1.0f : 0.0f, u1 = fx ? 0.0f : 1.0f;
+                                    float uv[4][2] = { { u0, 0.0f }, { u1, 0.0f }, { u1, 1.0f }, { u0, 1.0f } };
+                                    float lboost = ((sfl & 0x24000u) != 0) ? 31.0f : 0.0f;
+                                    enh_scene_push_quad_f(pos, uv, cel, ENH_QUAD_SPRITE, vcam[2], lboost);
+                                    if ((*(uint8_t *)(sp + 0x22) & 2u) == 0) cel[8] = saved_plut;
+                                }
+                                continue;
+                            }
+#endif
                             if ((sfl & 0x10000u) != 0) {
                                 if (vptr[2] > 0x9FFFF) {
                                     G_I32(0x0049CEA0u) = (vptr[4] - vptr[1]) / *(int32_t *)(uintptr_t)(*(uint32_t *)(sp + 0x0C));
@@ -1400,6 +1495,118 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                     if ((u14 & 0x880000u) != 0) G_SET_PTR(0x0049113Cu, G_PTR(0x0049CBA0u));
                                     u14 &= ~0x400000u;
                                 }
+
+#ifdef SH_ENHANCED
+                                if (g_enh_scene.in_3d_capture) {
+                                    static int32_t s_dh_floor_cam[4][3];
+                                    int32_t cam_p[4][3];
+                                    int32_t z_cam_sum = 0;
+                                    for (int k = 0; k < 4; ++k) {
+                                        const int32_t *cp = (const int32_t *)(uintptr_t)(qv[k] + 0x5480u);
+                                        cam_p[k][0] = cp[0];
+                                        cam_p[k][1] = cp[1];
+                                        cam_p[k][2] = cp[2];
+                                        z_cam_sum += cp[2];
+                                    }
+                                    uint32_t is_fc_e = u14 & 0x80000000u;
+                                    int skip_e = 0;
+                                    if (is_fc_e != 0) {
+                                        if (layer != 0 && is_dh != 0) {
+                                            uint32_t tid = G_U32(0x00472920u);
+                                            if (tid == 8u || tid == 0x0Eu || tid == 0x0Du) skip_e = 1;
+                                            else pe[0] = 0x0049D364;
+                                        }
+                                        if (((uint32_t)pass & is_dh) == 0 && (pass != 0 || (is_dh != 0 && layer != 0))) {
+                                            skip_e = 1;
+                                        }
+                                    }
+                                    if (!skip_e && (cam_p[0][2] > 0 || cam_p[1][2] > 0 || cam_p[2][2] > 0 || cam_p[3][2] > 0)) {
+                                        uint32_t *cel = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(pe[0] + G_I32(0x004927C8u) * 4));
+                                        if (pass != 0 && (u14 & 0xA0000000u) == 0xA0000000u) {
+                                            if (layer == 0) {
+                                                memcpy(s_dh_floor_cam, cam_p, sizeof(s_dh_floor_cam));
+                                            } else {
+                                                for (int k = 0; k < 4; ++k) {
+                                                    for (int m = 0; m < 3; ++m) {
+                                                        cam_p[k][m] = cam_p[k][m] * 2 - s_dh_floor_cam[k][m];
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        int32_t dist_e = z_cam_sum >> 2;
+                                        if (dist_e < 0) dist_e = 0;
+                                        float lboost = (G_U32(0x00492794u) != 0) ? (float)G_I32(0x004965A0u) * 0.6f : 0.0f;
+
+                                        int draw_base = (((pass != 0 && is_fc_e != 0) || (is_fc_e != 0 && is_dh == 0) ||
+                                                          ((u14 & 0xF000000u) != 0 && pass == 0)) &&
+                                                         ((u14 & 0xF000000u) == 0 || (u14 & 0x10000000u) == 0));
+                                        if (draw_base && cel != NULL) {
+                                            int skip_base = (G_PTR(0x0049113Cu) != NULL && (u14 & 0x10000000u) == 0);
+                                            uint32_t sp = reimpl_Renderer_ApplyDistanceLight(cel, dist_e);
+                                            if (!skip_base) {
+                                                enh_scene_push_quad_fp(cam_p[0], cam_p[1], cam_p[2], cam_p[3],
+                                                                       cel, 0, ENH_QUAD_WORLD_OPAQUE, dist_e, lboost);
+                                            }
+                                            cel[8] = sp;
+                                        }
+
+                                        uint32_t sb2 = u14 & 0xF000000u;
+                                        int do_overlays = 1;
+                                        if (sb2 != 0 && (u14 & 0x20000000u) != 0 && pass != 0) {
+                                            uint32_t *hi_cel = (uint32_t *)(uintptr_t)(*(uint32_t *)(uintptr_t)(pe[0] + 4 + G_I32(0x004927C8u) * 4));
+                                            if (hi_cel != NULL) {
+                                                int32_t hi_p[4][3];
+                                                for (int m = 0; m < 3; ++m) {
+                                                    hi_p[0][m] = cam_p[0][m] * 2 - cam_p[3][m];
+                                                    hi_p[1][m] = cam_p[1][m] * 2 - cam_p[2][m];
+                                                    hi_p[2][m] = cam_p[1][m];
+                                                    hi_p[3][m] = cam_p[0][m];
+                                                }
+                                                if (G_U32(0x00492794u) != 0) G_U32(0x00492794u) |= 0x100u;
+                                                uint32_t sp = reimpl_Renderer_ApplyDistanceLight(hi_cel, dist_e);
+                                                enh_scene_push_quad_fp(hi_p[0], hi_p[1], hi_p[2], hi_p[3],
+                                                                       hi_cel, 0, ENH_QUAD_WORLD_OPAQUE, dist_e, lboost * 0.5f);
+                                                hi_cel[8] = sp;
+                                            }
+                                            if (is_fc_e == 0) do_overlays = 0;
+                                        } else if (pass != 0 && is_fc_e != 0) {
+                                            do_overlays = 1;
+                                        } else if ((is_fc_e == 0 || is_dh != 0) && (sb2 == 0 || pass != 0)) {
+                                            do_overlays = 0;
+                                        }
+
+                                        if (do_overlays) {
+                                            uint32_t *ov = (uint32_t *)G_PTR(0x0049113Cu);
+                                            if (ov != NULL && (u14 & 0x10000000u) == 0) {
+                                                uint32_t sp = reimpl_Renderer_ApplyDistanceLight(ov, dist_e);
+                                                /* Overlay replaces base if opaque (mode 0), else overlay pass */
+                                                EnhQuadKind okind = ((ov[0x0D] & 0x38u) == 0u)
+                                                    ? ENH_QUAD_WORLD_OPAQUE : ENH_QUAD_WORLD_OVERLAY;
+                                                enh_scene_push_quad_fp(cam_p[0], cam_p[1], cam_p[2], cam_p[3],
+                                                                       ov, 0, okind, dist_e, lboost);
+                                                ov[8] = sp;
+                                            }
+                                            uint32_t *fl = (uint32_t *)G_PTR(0x004927A0u);
+                                            if (fl != NULL && ((u14 & 0x10000000u) == 0 || is_fc_e != 0)) {
+                                                int32_t fl_p[4][3];
+                                                memcpy(fl_p, cam_p, sizeof(fl_p));
+                                                if (sb2 != 0 && G_I32(0x004965A0u) != 0x0F) {
+                                                    int32_t inv = 0x0F - G_I32(0x004965A0u);
+                                                    G_I32(0x004965A0u) = inv;
+                                                    for (int m = 0; m < 3; ++m) {
+                                                        fl_p[0][m] += ((fl_p[3][m] - fl_p[0][m]) * inv) >> 4;
+                                                        fl_p[1][m] += ((fl_p[2][m] - fl_p[1][m]) * inv) >> 4;
+                                                    }
+                                                }
+                                                enh_scene_push_quad_fp(fl_p[0], fl_p[1], fl_p[2], fl_p[3],
+                                                                       fl, 0, ENH_QUAD_WORLD_OVERLAY, 0, 31.0f);
+                                            }
+                                        }
+                                    }
+                                    G_I32(0x004927C8u) += 1;
+                                    continue;
+                                }
+#endif
 
                                 int32_t *qd = (int32_t *)0x00492800u;
                                 uint8_t clip_m = 0;

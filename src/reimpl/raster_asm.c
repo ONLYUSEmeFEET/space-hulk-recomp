@@ -6,6 +6,9 @@
  * verified against HULKW95.EXE disassembly via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_scene.h"
+#endif
 
 #include <stdint.h>
 #include <stddef.h>
@@ -291,11 +294,25 @@ static void __cdecl reimpl_Raster_DrawAffineSpan(const uint32_t *row) {
     uint32_t mode = G_U32(0x0047C7E4u) & 0x38u;
     uint8_t  thresh = (uint8_t)G_U32(0x0047C7E8u);
     const uint8_t *blend = (const uint8_t *)(uintptr_t)G_U32(0x0047C7ECu);
+#ifdef SH_ENHANCED
+    int hud_cap = g_enh_scene.hud_capture_active &&
+                  (G_U32(0x0047C82Cu) == 320u) && (G_U32(0x0047C828u) == 240u) &&
+                  (G_U32(0x0049EB04u) != 0u) && (G_U32(0x0047C824u) == G_U32(0x0049EB04u));
+    uint32_t fb_base = G_U32(0x0047C824u);
+#endif
 
     if (mode == 8u) {
         for (uint32_t i = 0; i < count; ++i) {
             uint8_t px = *tex;
-            if (px != 0) dst[i] = plut[px];
+            if (px != 0) {
+                dst[i] = plut[px];
+#ifdef SH_ENHANCED
+                if (hud_cap) {
+                    uintptr_t off = (uintptr_t)(dst + i) - (uintptr_t)fb_base;
+                    if (off < 320u * 240u) g_enh_scene.hud_alpha[off] = 255u;
+                }
+#endif
+            }
             uint32_t vs = (uint32_t)v_frac + dv_frac; v_frac = (uint16_t)vs;
             uint32_t us = (uint32_t)u_frac + du_frac; u_frac = (uint16_t)us;
             tex += step[((vs >> 15) & 2u) | (us >> 16)];
@@ -303,8 +320,35 @@ static void __cdecl reimpl_Raster_DrawAffineSpan(const uint32_t *row) {
     } else if (mode == 0x18u) {
         for (uint32_t i = 0; i < count; ++i) {
             uint8_t px = *tex;
-            if (px > thresh) dst[i] = plut[px];
-            else if (px != 0) dst[i] = blend[((uint32_t)px << 8) | dst[i]];
+            if (px > thresh) {
+                dst[i] = plut[px];
+#ifdef SH_ENHANCED
+                if (hud_cap) {
+                    uintptr_t off = (uintptr_t)(dst + i) - (uintptr_t)fb_base;
+                    if (off < 320u * 240u) g_enh_scene.hud_alpha[off] = 255u;
+                }
+#endif
+            } else if (px != 0) {
+#ifdef SH_ENHANCED
+                if (hud_cap) {
+                    uintptr_t off = (uintptr_t)(dst + i) - (uintptr_t)fb_base;
+                    if (off < 320u * 240u) {
+                        if (g_enh_scene.hud_alpha[off] == 0u) {
+                            dst[i] = plut[px];
+                            g_enh_scene.hud_alpha[off] = 150u;
+                        } else {
+                            dst[i] = blend[((uint32_t)px << 8) | dst[i]];
+                            if (g_enh_scene.hud_alpha[off] < 220u) g_enh_scene.hud_alpha[off] = 220u;
+                        }
+                        goto enh_aff18_next;
+                    }
+                }
+#endif
+                dst[i] = blend[((uint32_t)px << 8) | dst[i]];
+            }
+#ifdef SH_ENHANCED
+        enh_aff18_next:;
+#endif
             uint32_t vs = (uint32_t)v_frac + dv_frac; v_frac = (uint16_t)vs;
             uint32_t us = (uint32_t)u_frac + du_frac; u_frac = (uint16_t)us;
             tex += step[((vs >> 15) & 2u) | (us >> 16)];
@@ -314,9 +358,36 @@ static void __cdecl reimpl_Raster_DrawAffineSpan(const uint32_t *row) {
             uint8_t px = *tex;
             if (px != 0) {
                 uint8_t p = plut[px];
-                if (p > thresh) dst[i] = p;
-                else            dst[i] = blend[((uint32_t)p << 8) | dst[i]];
+                if (p > thresh) {
+                    dst[i] = p;
+#ifdef SH_ENHANCED
+                    if (hud_cap) {
+                        uintptr_t off = (uintptr_t)(dst + i) - (uintptr_t)fb_base;
+                        if (off < 320u * 240u) g_enh_scene.hud_alpha[off] = 255u;
+                    }
+#endif
+                } else {
+#ifdef SH_ENHANCED
+                    if (hud_cap) {
+                        uintptr_t off = (uintptr_t)(dst + i) - (uintptr_t)fb_base;
+                        if (off < 320u * 240u) {
+                            if (g_enh_scene.hud_alpha[off] == 0u) {
+                                dst[i] = p;
+                                g_enh_scene.hud_alpha[off] = 160u;
+                            } else {
+                                dst[i] = blend[((uint32_t)p << 8) | dst[i]];
+                                if (g_enh_scene.hud_alpha[off] < 220u) g_enh_scene.hud_alpha[off] = 220u;
+                            }
+                            goto enh_aff20_next;
+                        }
+                    }
+#endif
+                    dst[i] = blend[((uint32_t)p << 8) | dst[i]];
+                }
             }
+#ifdef SH_ENHANCED
+        enh_aff20_next:;
+#endif
             uint32_t vs = (uint32_t)v_frac + dv_frac; v_frac = (uint16_t)vs;
             uint32_t us = (uint32_t)u_frac + du_frac; u_frac = (uint16_t)us;
             tex += step[((vs >> 15) & 2u) | (us >> 16)];
@@ -324,6 +395,12 @@ static void __cdecl reimpl_Raster_DrawAffineSpan(const uint32_t *row) {
     } else {
         for (uint32_t i = 0; i < count; ++i) {
             dst[i] = plut[*tex];
+#ifdef SH_ENHANCED
+            if (hud_cap) {
+                uintptr_t off = (uintptr_t)(dst + i) - (uintptr_t)fb_base;
+                if (off < 320u * 240u) g_enh_scene.hud_alpha[off] = 255u;
+            }
+#endif
             uint32_t vs = (uint32_t)v_frac + dv_frac; v_frac = (uint16_t)vs;
             uint32_t us = (uint32_t)u_frac + du_frac; u_frac = (uint16_t)us;
             tex += step[((vs >> 15) & 2u) | (us >> 16)];
@@ -1051,22 +1128,95 @@ static void __cdecl reimpl_Raster_BlitCelUnscaled(const int32_t *cel) {
     const uint8_t *blend = (const uint8_t *)(uintptr_t)blend_va;
 
     if (bpp == 8u) {
+#ifdef SH_ENHANCED
+        int hud_cap = g_enh_scene.hud_capture_active &&
+                      (G_U32(0x0047C82Cu) == 320u) && (G_U32(0x0047C828u) == 240u) &&
+                      (G_U32(0x0049EB04u) != 0u) && (G_U32(0x0047C824u) == G_U32(0x0049EB04u));
+        uint32_t fb_base = G_U32(0x0047C824u);
+#endif
         for (int32_t r = 0; r < h; ++r, src += src_pitch, dst_row += dy_step) {
             const uint8_t *s = src;
             uint8_t *d = dst_row;
             if (mode == 8u) {
-                for (int32_t c = 0; c < w; ++c, ++s, d += dx_step) { if (*s != 0) *d = plut[*s]; }
+                for (int32_t c = 0; c < w; ++c, ++s, d += dx_step) {
+                    if (*s != 0) {
+                        *d = plut[*s];
+#ifdef SH_ENHANCED
+                        if (hud_cap) {
+                            uintptr_t off = (uintptr_t)d - (uintptr_t)fb_base;
+                            if (off < 320u * 240u) g_enh_scene.hud_alpha[off] = 255u;
+                        }
+#endif
+                    }
+                }
             } else if (mode == 0x20u) {
-                for (int32_t c = 0; c < w; ++c, ++s, d += dx_step) { if (*s != 0) *d = blend[((uint32_t)plut[*s] << 8) | *d]; }
+                for (int32_t c = 0; c < w; ++c, ++s, d += dx_step) {
+                    if (*s != 0) {
+#ifdef SH_ENHANCED
+                        if (hud_cap) {
+                            uintptr_t off = (uintptr_t)d - (uintptr_t)fb_base;
+                            if (off < 320u * 240u) {
+                                if (g_enh_scene.hud_alpha[off] == 0u) {
+                                    *d = plut[*s];
+                                    g_enh_scene.hud_alpha[off] = 160u;
+                                } else {
+                                    *d = blend[((uint32_t)plut[*s] << 8) | *d];
+                                    if (g_enh_scene.hud_alpha[off] < 220u) g_enh_scene.hud_alpha[off] = 220u;
+                                }
+                                continue;
+                            }
+                        }
+#endif
+                        *d = blend[((uint32_t)plut[*s] << 8) | *d];
+                    }
+                }
             } else if (mode == 0x18u) {
                 for (int32_t c = 0; c < w; ++c, ++s, d += dx_step) {
                     uint8_t px = *s;
-                    if (px != 0) *d = (px > thresh) ? plut[px] : blend[((uint32_t)px << 8) | *d];
+                    if (px != 0) {
+#ifdef SH_ENHANCED
+                        if (hud_cap) {
+                            uintptr_t off = (uintptr_t)d - (uintptr_t)fb_base;
+                            if (off < 320u * 240u) {
+                                if (px > thresh) {
+                                    *d = plut[px];
+                                    g_enh_scene.hud_alpha[off] = 255u;
+                                } else if (g_enh_scene.hud_alpha[off] == 0u) {
+                                    *d = plut[px];
+                                    g_enh_scene.hud_alpha[off] = 150u;
+                                } else {
+                                    *d = blend[((uint32_t)px << 8) | *d];
+                                    if (g_enh_scene.hud_alpha[off] < 220u) g_enh_scene.hud_alpha[off] = 220u;
+                                }
+                                continue;
+                            }
+                        }
+#endif
+                        *d = (px > thresh) ? plut[px] : blend[((uint32_t)px << 8) | *d];
+                    }
                 }
             } else if (mode == 0x10u) {
-                for (int32_t c = 0; c < w; ++c, ++s, d += dx_step) { if (*s == 0) *d = plut[0]; }
+                for (int32_t c = 0; c < w; ++c, ++s, d += dx_step) {
+                    if (*s == 0) {
+                        *d = plut[0];
+#ifdef SH_ENHANCED
+                        if (hud_cap) {
+                            uintptr_t off = (uintptr_t)d - (uintptr_t)fb_base;
+                            if (off < 320u * 240u) g_enh_scene.hud_alpha[off] = 255u;
+                        }
+#endif
+                    }
+                }
             } else {
-                for (int32_t c = 0; c < w; ++c, ++s, d += dx_step) { *d = plut[*s]; }
+                for (int32_t c = 0; c < w; ++c, ++s, d += dx_step) {
+                    *d = plut[*s];
+#ifdef SH_ENHANCED
+                    if (hud_cap) {
+                        uintptr_t off = (uintptr_t)d - (uintptr_t)fb_base;
+                        if (off < 320u * 240u) g_enh_scene.hud_alpha[off] = 255u;
+                    }
+#endif
+                }
             }
         }
     } else {
@@ -1220,33 +1370,100 @@ static void __cdecl reimpl_Raster_BlitCelScaled(uint32_t *cel) {
     const uint8_t *blend = (const uint8_t *)(uintptr_t)blend_va;
 
     if (bpp == 8u) {
+#ifdef SH_ENHANCED
+        int hud_cap = g_enh_scene.hud_capture_active &&
+                      (G_U32(0x0047C82Cu) == 320u) && (G_U32(0x0047C828u) == 240u) &&
+                      (G_U32(0x0049EB04u) != 0u) && (G_U32(0x0047C824u) == G_U32(0x0049EB04u));
+        uint32_t fb_base = G_U32(0x0047C824u);
+#endif
         for (uint32_t r = 0; r < out_h; ++r) {
             const uint8_t *s = src;
             uint8_t *d = dst_row;
             if (mode == 8u) {
                 for (uint32_t c = 0; c < out_w; ++c) {
-                    if (*s != 0) *d = plut[*s];
+                    if (*s != 0) {
+                        *d = plut[*s];
+#ifdef SH_ENHANCED
+                        if (hud_cap) {
+                            uintptr_t off = (uintptr_t)d - (uintptr_t)fb_base;
+                            if (off < 320u * 240u) g_enh_scene.hud_alpha[off] = 255u;
+                        }
+#endif
+                    }
                     s += step_tbl[c]; d += dx_step;
                 }
             } else if (mode == 0x20u) {
                 for (uint32_t c = 0; c < out_w; ++c) {
-                    if (*s != 0) *d = blend[((uint32_t)plut[*s] << 8) | *d];
+                    if (*s != 0) {
+#ifdef SH_ENHANCED
+                        if (hud_cap) {
+                            uintptr_t off = (uintptr_t)d - (uintptr_t)fb_base;
+                            if (off < 320u * 240u) {
+                                if (g_enh_scene.hud_alpha[off] == 0u) {
+                                    *d = plut[*s];
+                                    g_enh_scene.hud_alpha[off] = 160u;
+                                } else {
+                                    *d = blend[((uint32_t)plut[*s] << 8) | *d];
+                                    if (g_enh_scene.hud_alpha[off] < 220u) g_enh_scene.hud_alpha[off] = 220u;
+                                }
+                                s += step_tbl[c]; d += dx_step;
+                                continue;
+                            }
+                        }
+#endif
+                        *d = blend[((uint32_t)plut[*s] << 8) | *d];
+                    }
                     s += step_tbl[c]; d += dx_step;
                 }
             } else if (mode == 0x18u) {
                 for (uint32_t c = 0; c < out_w; ++c) {
                     uint8_t px = *s;
-                    if (px != 0) *d = (px > thresh) ? plut[px] : blend[((uint32_t)px << 8) | *d];
+                    if (px != 0) {
+#ifdef SH_ENHANCED
+                        if (hud_cap) {
+                            uintptr_t off = (uintptr_t)d - (uintptr_t)fb_base;
+                            if (off < 320u * 240u) {
+                                if (px > thresh) {
+                                    *d = plut[px];
+                                    g_enh_scene.hud_alpha[off] = 255u;
+                                } else if (g_enh_scene.hud_alpha[off] == 0u) {
+                                    *d = plut[px];
+                                    g_enh_scene.hud_alpha[off] = 150u;
+                                } else {
+                                    *d = blend[((uint32_t)px << 8) | *d];
+                                    if (g_enh_scene.hud_alpha[off] < 220u) g_enh_scene.hud_alpha[off] = 220u;
+                                }
+                                s += step_tbl[c]; d += dx_step;
+                                continue;
+                            }
+                        }
+#endif
+                        *d = (px > thresh) ? plut[px] : blend[((uint32_t)px << 8) | *d];
+                    }
                     s += step_tbl[c]; d += dx_step;
                 }
             } else if (mode == 0x10u) {
                 for (uint32_t c = 0; c < out_w; ++c) {
-                    if (*s == 0) *d = plut[0];
+                    if (*s == 0) {
+                        *d = plut[0];
+#ifdef SH_ENHANCED
+                        if (hud_cap) {
+                            uintptr_t off = (uintptr_t)d - (uintptr_t)fb_base;
+                            if (off < 320u * 240u) g_enh_scene.hud_alpha[off] = 255u;
+                        }
+#endif
+                    }
                     s += step_tbl[c]; d += dx_step;
                 }
             } else {
                 for (uint32_t c = 0; c < out_w; ++c) {
                     *d = plut[*s];
+#ifdef SH_ENHANCED
+                    if (hud_cap) {
+                        uintptr_t off = (uintptr_t)d - (uintptr_t)fb_base;
+                        if (off < 320u * 240u) g_enh_scene.hud_alpha[off] = 255u;
+                    }
+#endif
                     s += step_tbl[c]; d += dx_step;
                 }
             }
