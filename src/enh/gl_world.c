@@ -922,15 +922,6 @@ static void gl_pip_composite(int cw, int ch) {
             float nb = slot->alive ? (alert ? 0.28f : 0.92f) : 0.24f;
             enh_font_draw(cw, ch, x0 + 6.0f, y0 + 5.0f, font_scale, nr, ng, nb, 0.95f, 1, slot->name);
         }
-
-        /* Bold centered KIA indicator over animated static when dead */
-        if (!slot->alive) {
-            float ks = font_scale * 1.5f;
-            float kw = enh_font_measure_w("KIA", ks);
-            float kh = 7.0f * ks;
-            enh_font_draw(cw, ch, x0 + (box_w - kw) * 0.5f, y0 + (box_h - kh) * 0.5f,
-                          ks, 1.0f, 0.18f, 0.14f, 0.98f, 1, "KIA");
-        }
     }
     glDisable(GL_BLEND);
 }
@@ -1172,15 +1163,10 @@ int gl_world_render_frame(int cw, int ch,
             GLuint tex = enh_texcache_get_ex(ov->pdat, ov->w, ov->h, ov->pitch, ov->bpp, ov->force_refresh);
             if (!tex) continue;
 
-            EnhOverlayQuad ov_eval = *ov;
-            if (interp_alpha > 0.0005f && ov->has_interp) {
-                ov_eval.x0 = ov->x0 + (ov->target_x0 - ov->x0) * interp_alpha;
-                ov_eval.y0 = ov->y0 + (ov->target_y0 - ov->y0) * interp_alpha;
-                ov_eval.x1 = ov->x1 + (ov->target_x1 - ov->x1) * interp_alpha;
-                ov_eval.y1 = ov->y1 + (ov->target_y1 - ov->y1) * interp_alpha;
-            }
+            /* Keep FP weapons & Close Assault overlays at original 12.5 Hz cadence
+             * so fist/weapon swings match Genestealer Close Assault animation rate. */
             float ox0, oy0, ox1, oy1;
-            compute_overlay_rect(&ov_eval, vp_w, vp_h,
+            compute_overlay_rect(ov, vp_w, vp_h,
                                  g_enh_scene.shake_x * shake_scale,
                                  g_enh_scene.shake_y * shake_scale,
                                  &ox0, &oy0, &ox1, &oy1);
