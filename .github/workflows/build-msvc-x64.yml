@@ -27,7 +27,7 @@ jobs:
           $url = "https://github.com/libsdl-org/SDL/releases/download/release-$ver/SDL2-devel-$ver-VC.zip"
           Invoke-WebRequest -Uri $url -OutFile sdl2.zip
           Expand-Archive -Path sdl2.zip -DestinationPath third_party
-          Rename-Item "third_party/SDL2-$ver" "third_party/SDL2"
+          Rename-Item "third_party/SDL2-$ver" "SDL2"
 
       - name: Compile and Link hulk_enhanced_x64.exe (MSVC x64 /MT)
         shell: pwsh
