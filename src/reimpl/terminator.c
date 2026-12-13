@@ -4,6 +4,9 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#endif
 
 #include <math.h>
 #include <stdint.h>
@@ -842,6 +845,13 @@ static uint8_t __cdecl reimpl_Term_MoveStep(uint32_t *term) {
 
     if (da < 4 || sliding) {
         int32_t slide = reimpl_Move_StepWithCollision(term, step_dist, 0x6000, 0x43E1, term[7], 1u, 1, 0);
+#ifdef SH_ENHANCED
+        /* Optional Enhanced SP-only toggle: disable wall-edge auto-rotation for manual player control
+         * (AI squadmates keep wall-slide auto-turn; strictly off in Authentic, replays, and MP). */
+        if (manual && sh_enh_enabled() && g_enh.no_auto_turn && G_U8(0x0045D4D4u) == 0) {
+            if (slide == 3 || slide == 4) slide = 7;
+        }
+#endif
         if (slide == 3) {
             if (G_I32(0x0049D4BCu) == 4) {
                 uint32_t f = *term;

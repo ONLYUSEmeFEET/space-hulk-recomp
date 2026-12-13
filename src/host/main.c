@@ -322,6 +322,7 @@ int main(int argc, char **argv) {
 #ifdef SH_ENHANCED
     int cli_preset = -1; /* -1 = use INI, 0 = --authentic, 1 = --enhanced */
     int cli_fixed_radar = -1;
+    int cli_no_auto_turn = -1;
 #endif
     memset(&g_host, 0, sizeof(g_host));
     g_host.win_scale = 3;
@@ -373,6 +374,8 @@ int main(int argc, char **argv) {
             cli_preset = 1;
         } else if (!strcmp(argv[i], "--fixed-radar")) {
             cli_fixed_radar = 1;
+        } else if (!strcmp(argv[i], "--no-auto-turn")) {
+            cli_no_auto_turn = 1;
 #endif
         } else if (!strcmp(argv[i], "--")) {
             for (++i; i < argc; ++i) {
@@ -437,6 +440,7 @@ int main(int argc, char **argv) {
     if (cli_preset == 0) g_enh.preset_enhanced = 0;
     else if (cli_preset == 1) g_enh.preset_enhanced = 1;
     if (cli_fixed_radar == 1) g_enh.fixed_radar = 1;
+    if (cli_no_auto_turn == 1) g_enh.no_auto_turn = 1;
 #endif
     if (cli_netplay) g_cfg.net_enabled = 1;
     if (cli_net_port >= 1024 && cli_net_port <= 65535) g_cfg.net_port = cli_net_port;

@@ -240,11 +240,12 @@ void enh_config_load(const char *path) {
         }
     }
 
-    hl_log("enh_cfg: preset=%s gl=%d gpu3d=%d wide=%d filter=%s light=%s crt=%d vsync=%d interp=%d pip=%d(%s/%s)",
+    hl_log("enh_cfg: preset=%s gl=%d gpu3d=%d wide=%d filter=%s light=%s crt=%d vsync=%d interp=%d fixed_radar=%d no_auto_turn=%d pip=%d(%s/%s)",
            g_enh.preset_enhanced ? "enhanced" : "authentic",
            g_enh.gl_presenter, g_enh.gpu_3d, g_enh.widescreen,
            filter_name(g_enh.texture_filter), light_name(g_enh.lighting_mode),
            g_enh.crt_scanlines, g_enh.vsync, g_enh.camera_interp,
+           g_enh.fixed_radar, g_enh.no_auto_turn,
            g_enh.pip_enabled, pip_layout_name(g_enh.pip_layout), pip_size_name(g_enh.pip_size));
 }
 
