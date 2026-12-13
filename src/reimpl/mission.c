@@ -420,6 +420,7 @@ static uint32_t __cdecl reimpl_CoreSimAndRender(void) {
             if (sh_enh_gpu_3d_active()) {
                 CALL_DD_CLEAR(G_PTR(0x0045F280u), 0u);
                 enh_scene_begin_hud();
+                g_enh_scene.clear_color_idx = (uint8_t)G_U32(0x004A2808u);
                 g_enh_scene.is_tactical_or_ca = (G_U32(0x0045D4C8u) != 0u) ? 1 : 0;
             } else {
                 CALL_DD_CLEAR(G_PTR(0x0045F280u), G_U32(0x004A2808u));

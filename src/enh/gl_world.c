@@ -687,7 +687,7 @@ static void compute_overlay_rect(const EnhOverlayQuad *ov, int vp_w, int vp_h,
     }
 }
 
-static void gl_pip_update_fbos(void) {
+static void gl_pip_update_fbos(float clear_r, float clear_g, float clear_b) {
     if (!sh_enh_pip_active() || !s_prog_pip || !s_pip_fbo[0]) return;
     if (g_enh_pip.capture_gen == s_pip_rendered_gen) return;
     s_pip_rendered_gen = g_enh_pip.capture_gen;
@@ -728,7 +728,7 @@ static void gl_pip_update_fbos(void) {
         g_gl.BindFramebuffer(GL_FRAMEBUFFER, s_pip_fbo[s]);
         glDisable(GL_SCISSOR_TEST);
         glViewport(0, 0, ENH_PIP_FBO_W, ENH_PIP_FBO_H);
-        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClearColor(clear_r, clear_g, clear_b, 1.0f);
         glDepthMask(GL_TRUE);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -969,8 +969,17 @@ int gl_world_render_frame(int cw, int ch,
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, pal_rgba);
 
+    /* Resolve stage clear color (e.g., white fog on ice tilesets via 0x004A2808). */
+    float clr_r = 0.0f, clr_g = 0.0f, clr_b = 0.0f;
+    if (pal256 && g_enh_scene.clear_color_idx != 0u) {
+        const PALETTEENTRY *pe = &pal256[g_enh_scene.clear_color_idx];
+        clr_r = (float)pe->peRed   / 255.0f;
+        clr_g = (float)pe->peGreen / 255.0f;
+        clr_b = (float)pe->peBlue  / 255.0f;
+    }
+
     /* Update squadmate PIP FBOs once per 12.5 Hz sim tick before building main-scene PLUTs. */
-    gl_pip_update_fbos();
+    gl_pip_update_fbos(clr_r, clr_g, clr_b);
 
     g_gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     glDisable(GL_SCISSOR_TEST);
@@ -978,6 +987,14 @@ int gl_world_render_frame(int cw, int ch,
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (clr_r > 0.0f || clr_g > 0.0f || clr_b > 0.0f) {
+        float dm = g_enh_scene.dim_factor;
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(vp_x, vp_y, vp_w, vp_h);
+        glClearColor(clr_r * dm, clr_g * dm, clr_b * dm, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+    }
 
     /* Build per-frame PLUT atlas for both 3D quads and 16:9 overlays */
     enh_plut_begin_frame();
