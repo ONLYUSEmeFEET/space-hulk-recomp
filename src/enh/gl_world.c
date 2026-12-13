@@ -673,10 +673,12 @@ int gl_world_render_frame(int cw, int ch,
     glDepthFunc(GL_LEQUAL);
     glDisable(GL_CULL_FACE);
 
+    float interp_alpha = enh_interp_get_alpha();
+    float shake_scale = 1.0f - 0.5f * interp_alpha;
     g_gl.UseProgram(s_prog_3d);
     g_gl.Uniform2f(s_u3d_proj, proj_x, proj_y);
     g_gl.Uniform2f(s_u3d_zrange, zr_x, zr_y);
-    g_gl.Uniform2f(s_u3d_shake, g_enh_scene.shake_x, g_enh_scene.shake_y);
+    g_gl.Uniform2f(s_u3d_shake, g_enh_scene.shake_x * shake_scale, g_enh_scene.shake_y * shake_scale);
     {
         float cam_m[16];
         enh_interp_get_mat4(cam_m);
@@ -737,11 +739,34 @@ int gl_world_render_frame(int cw, int ch,
                 WorldVert verts[6];
                 static const int k_idx[6] = { 0, 1, 2, 0, 2, 3 };
                 float z_bias = (pass == 2) ? 0.992f : 1.0f;
+                float ent_off[3] = { 0.0f, 0.0f, 0.0f };
+                if (pass == 2 && interp_alpha > 0.0005f && q->ent_va != 0u) {
+                    const uint32_t *e = (const uint32_t *)q->ent_va;
+                    if ((*e & 0x80000000u) != 0u) {
+                        int32_t dx_fp = (int32_t)e[1] - q->ent_x0;
+                        int32_t dy_fp = (int32_t)e[2] - q->ent_y0;
+                        if (dx_fp >= -0x10000 && dx_fp <= 0x10000 &&
+                            dy_fp >= -0x10000 && dy_fp <= 0x10000 &&
+                            (dx_fp != 0 || dy_fp != 0)) {
+                            float d_world[3];
+                            d_world[0] =  interp_alpha * (float)dx_fp * (320.0f / 65536.0f);
+                            d_world[1] =  0.0f;
+                            d_world[2] = -interp_alpha * (float)dy_fp * (320.0f / 65536.0f);
+                            if (q->ent_va >= 0x0045C190u && q->ent_va < 0x0045C7A8u) {
+                                int32_t dz_fp = (int32_t)e[7] - q->ent_z0;
+                                if (dz_fp >= -0x10000 && dz_fp <= 0x10000) {
+                                    d_world[1] = interp_alpha * (float)dz_fp * (320.0f / 65536.0f);
+                                }
+                            }
+                            enh_interp_world_delta_to_scene(d_world, ent_off);
+                        }
+                    }
+                }
                 for (int k = 0; k < 6; ++k) {
                     int vi = k_idx[k];
-                    verts[k].x = q->pos[vi][0];
-                    verts[k].y = q->pos[vi][1];
-                    verts[k].z = q->pos[vi][2] * z_bias;
+                    verts[k].x = q->pos[vi][0] + ent_off[0];
+                    verts[k].y = q->pos[vi][1] + ent_off[1];
+                    verts[k].z = (q->pos[vi][2] + ent_off[2]) * z_bias;
                     verts[k].u = q->uv[vi][0];
                     verts[k].v = q->uv[vi][1];
                 }
@@ -783,8 +808,17 @@ int gl_world_render_frame(int cw, int ch,
             GLuint tex = enh_texcache_get_ex(ov->pdat, ov->w, ov->h, ov->pitch, ov->bpp, ov->force_refresh);
             if (!tex) continue;
 
+            EnhOverlayQuad ov_eval = *ov;
+            if (interp_alpha > 0.0005f && ov->has_interp) {
+                ov_eval.x0 = ov->x0 + (ov->target_x0 - ov->x0) * interp_alpha;
+                ov_eval.y0 = ov->y0 + (ov->target_y0 - ov->y0) * interp_alpha;
+                ov_eval.x1 = ov->x1 + (ov->target_x1 - ov->x1) * interp_alpha;
+                ov_eval.y1 = ov->y1 + (ov->target_y1 - ov->y1) * interp_alpha;
+            }
             float ox0, oy0, ox1, oy1;
-            compute_overlay_rect(ov, vp_w, vp_h, g_enh_scene.shake_x, g_enh_scene.shake_y,
+            compute_overlay_rect(&ov_eval, vp_w, vp_h,
+                                 g_enh_scene.shake_x * shake_scale,
+                                 g_enh_scene.shake_y * shake_scale,
                                  &ox0, &oy0, &ox1, &oy1);
             float u0 = ov->flip_x ? 1.0f : 0.0f;
             float u1 = ov->flip_x ? 0.0f : 1.0f;
@@ -951,10 +985,12 @@ int gl_world_render_death_static(int cw, int ch,
 
     int bc = g_enh_scene.death_band_count;
     if (bc > ENH_MAX_DEATH_BANDS) bc = ENH_MAX_DEATH_BANDS;
+    float death_alpha = enh_interp_get_alpha();
     g_gl.Uniform1i(s_ud_band_count, bc);
     g_gl.Uniform1f(s_ud_band_h, (GLfloat)(g_enh_scene.death_band_height > 0 ? g_enh_scene.death_band_height : 48));
-    g_gl.Uniform1f(s_ud_tick, (GLfloat)g_enh_scene.death_static_tick);
-    g_gl.Uniform2f(s_ud_shake, g_enh_scene.shake_x, g_enh_scene.shake_y);
+    g_gl.Uniform1f(s_ud_tick, (GLfloat)g_enh_scene.death_static_tick + death_alpha);
+    g_gl.Uniform2f(s_ud_shake, g_enh_scene.shake_x * (1.0f - 0.5f * death_alpha),
+                               g_enh_scene.shake_y * (1.0f - 0.5f * death_alpha));
 
     float sr = 0.85f, sg = 0.85f, sb = 0.88f;
     if (pal256) {

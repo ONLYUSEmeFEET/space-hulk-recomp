@@ -702,6 +702,22 @@ static void __cdecl reimpl_Renderer_EmitWallOrDoor(
 }
 AB_WRAP_V5(0x0042C510u, Renderer_EmitWallOrDoor, uint32_t, uint32_t, uint32_t *, uint32_t, uint32_t)
 
+#ifdef SH_ENHANCED
+/* Parallel entity-VA table matching the sorted sprite buffer at 0x0048A410 (stride 36 bytes). */
+#define ENH_MAX_SORTED_SPRITES 512
+static uintptr_t s_enh_sprite_ents[ENH_MAX_SORTED_SPRITES];
+
+static uintptr_t enh_classify_moving_ent(const void *ent_p) {
+    uintptr_t va = (uintptr_t)ent_p;
+    if ((va >= 0x0045C190u && va < 0x0045C7A8u) || /* projectiles */
+        (va >= 0x004717E0u && va < 0x00472008u) || /* genestealers / aliens */
+        (va >= 0x00472008u && va < 0x00472738u)) { /* terminators */
+        return va;
+    }
+    return 0u;
+}
+#endif
+
 /* =========================================================================
  * @va 0x0042CCE0 @name Renderer_InsertSortedSprite @status VERIFIED_AB
  * ========================================================================= */
@@ -722,10 +738,26 @@ static void __cdecl reimpl_Renderer_InsertSortedSprite(
             uint32_t *dst = (uint32_t *)G_PTR(0x0049BA24u);
             for (int32_t m = cnt - i; m > 0; --m, dst -= 9) {
                 memcpy(dst, dst - 9, 9u * 4u);
+#ifdef SH_ENHANCED
+                if (g_enh_scene.in_3d_capture) {
+                    uintptr_t idx = ((uintptr_t)dst - (uintptr_t)0x0048A410u) / 36u;
+                    if (idx > 0 && idx < ENH_MAX_SORTED_SPRITES) {
+                        s_enh_sprite_ents[idx] = s_enh_sprite_ents[idx - 1u];
+                    }
+                }
+#endif
             }
             break;
         }
     }
+#ifdef SH_ENHANCED
+    if (g_enh_scene.in_3d_capture) {
+        uintptr_t idx = ((uintptr_t)ins - (uintptr_t)0x0048A410u) / 36u;
+        if (idx < ENH_MAX_SORTED_SPRITES) {
+            s_enh_sprite_ents[idx] = enh_classify_moving_ent(ent_p);
+        }
+    }
+#endif
     ins[0] = (uint32_t)ex;
     ins[1] = (uint32_t)ey;
     ins[4] = (uint32_t)dist;
@@ -1281,8 +1313,11 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                             uint32_t sfl = *(uint32_t *)(sp + 0x20);
 #ifdef SH_ENHANCED
                             if (g_enh_scene.in_3d_capture) {
+                                uintptr_t sp_idx = ((uintptr_t)sp - (uintptr_t)0x0048A410u) / 36u;
+                                uintptr_t sp_ent = (sp_idx < ENH_MAX_SORTED_SPRITES) ? s_enh_sprite_ents[sp_idx] : 0u;
+                                enh_scene_set_active_entity(sp_ent);
                                 const int32_t *vcam = (const int32_t *)((uintptr_t)vptr + 0x5480u);
-                                if (vcam[2] <= 0x40000) continue;
+                                if (vcam[2] <= 0x40000) { enh_scene_set_active_entity(0u); continue; }
                                 float cx = (float)vcam[0] * (1.0f / 65536.0f);
                                 float y0 = (float)vcam[1] * (1.0f / 65536.0f);
                                 float y1 = (float)vcam[4] * (1.0f / 65536.0f);
@@ -1348,6 +1383,7 @@ static void __cdecl reimpl_Renderer_RasterizeBuckets(void *verts, void *polys, i
                                     enh_scene_push_quad_f(pos, uv, cel, ENH_QUAD_SPRITE, vcam[2], lboost);
                                     if ((*(uint8_t *)(sp + 0x22) & 2u) == 0) cel[8] = saved_plut;
                                 }
+                                enh_scene_set_active_entity(0u);
                                 continue;
                             }
 #endif

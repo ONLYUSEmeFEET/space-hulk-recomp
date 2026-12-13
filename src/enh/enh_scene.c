@@ -31,6 +31,7 @@ void enh_scene_begin_3d(void) {
     g_enh_scene.in_3d_capture = 1;
     g_enh_scene.has_3d_frame = 0;
     g_enh_scene.in_sprite_parts = 0;
+    g_enh_scene.active_ent_va = 0;
     g_enh_scene.dim_factor = 1.0f;
     g_enh_scene.hud_dim = 1.0f;
     g_enh_scene.fade_out_active = 0;
@@ -115,6 +116,17 @@ void enh_scene_push_quad_f(const float pos[4][3], const float uv[4][2],
     q->pad = 0;
     q->dist = FP16_TO_F(dist_fp);
     q->light_boost = light_boost;
+    if (kind == ENH_QUAD_SPRITE && g_enh_scene.active_ent_va != 0u) {
+        q->ent_va = g_enh_scene.active_ent_va;
+        q->ent_x0 = g_enh_scene.active_ent_x0;
+        q->ent_y0 = g_enh_scene.active_ent_y0;
+        q->ent_z0 = g_enh_scene.active_ent_z0;
+    } else {
+        q->ent_va = 0u;
+        q->ent_x0 = 0;
+        q->ent_y0 = 0;
+        q->ent_z0 = 0;
+    }
 }
 
 void enh_scene_push_quad_fp(const int32_t p0[3], const int32_t p1[3],
@@ -166,6 +178,35 @@ void enh_scene_push_overlay(const uint32_t *cel, float x0, float y0, float x1, f
     ov->flip_x = flip_x ? 1u : 0u;
     ov->anchor = (uint8_t)anchor;
     ov->force_refresh = force_refresh ? 1u : 0u;
+    ov->has_interp = 0u;
+    ov->target_x0 = x0;
+    ov->target_y0 = y0;
+    ov->target_x1 = x1;
+    ov->target_y1 = y1;
+}
+
+void enh_scene_set_last_overlay_target(float x0, float y0, float x1, float y1) {
+    if (g_enh_scene.overlay_count <= 0) return;
+    EnhOverlayQuad *ov = &g_enh_scene.overlays[g_enh_scene.overlay_count - 1];
+    ov->target_x0 = x0;
+    ov->target_y0 = y0;
+    ov->target_x1 = x1;
+    ov->target_y1 = y1;
+    ov->has_interp = 1u;
+}
+
+void enh_scene_set_active_entity(uintptr_t ent_va) {
+    g_enh_scene.active_ent_va = ent_va;
+    if (ent_va != 0u) {
+        const int32_t *e = (const int32_t *)ent_va;
+        g_enh_scene.active_ent_x0 = e[1];
+        g_enh_scene.active_ent_y0 = e[2];
+        g_enh_scene.active_ent_z0 = (ent_va >= 0x0045C190u && ent_va < 0x0045C7A8u) ? e[7] : 0;
+    } else {
+        g_enh_scene.active_ent_x0 = 0;
+        g_enh_scene.active_ent_y0 = 0;
+        g_enh_scene.active_ent_z0 = 0;
+    }
 }
 
 void enh_scene_shutdown(void) {

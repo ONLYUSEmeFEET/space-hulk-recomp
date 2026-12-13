@@ -466,6 +466,14 @@ static void __cdecl reimpl_Draw_FirstPerson_CloseCombat_Weapons(void) {
             if (adv != 0) {
                 anim_l = reimpl_CloseAssault_AdvanceWeaponAnim(anim_l);
                 G_SET_PTR(0x00472934u, anim_l);
+#ifdef SH_ENHANCED
+                if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame && anim_l != NULL) {
+                    const uint32_t *uc = (const uint32_t *)cel;
+                    float nx0 = (float)anim_l[0];
+                    float ny0 = (float)anim_l[1];
+                    enh_scene_set_last_overlay_target(nx0, ny0, nx0 + (float)uc[0x0E], ny0 + (float)uc[0x11]);
+                }
+#endif
             }
         }
     }
@@ -502,6 +510,14 @@ static void __cdecl reimpl_Draw_FirstPerson_CloseCombat_Weapons(void) {
             if (adv != 0) {
                 anim_r = reimpl_CloseAssault_AdvanceWeaponAnim(anim_r);
                 G_SET_PTR(0x00472938u, anim_r);
+#ifdef SH_ENHANCED
+                if (sh_enh_gpu_3d_active() && g_enh_scene.has_3d_frame && anim_r != NULL) {
+                    const uint32_t *uc = (const uint32_t *)cel;
+                    float nx0 = (float)anim_r[0];
+                    float ny0 = (float)anim_r[1];
+                    enh_scene_set_last_overlay_target(nx0, ny0, nx0 + (float)uc[0x0E], ny0 + (float)uc[0x11]);
+                }
+#endif
             }
         }
     }

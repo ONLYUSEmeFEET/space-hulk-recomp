@@ -45,6 +45,7 @@ typedef struct EnhConfig {
     int          widescreen;        /* SH_ENH_WIDESCREEN: Hor+ true widescreen 3D FOV */
     float        fov_scale;         /* 0.75 .. 1.35 (default 1.00) */
     int          hud_4_3_safe;      /* 0 = viewport-edge HUD, 1 = 4:3-safe centered HUD */
+    int          fixed_radar;       /* 0 = rotating mini-radar (authentic), 1 = fixed north-up */
     EnhTexFilter texture_filter;    /* nearest (default) | sharp | linear */
     EnhLightMode lighting_mode;     /* palette (default) | smooth */
     int          crt_scanlines;     /* 0 = off, 1 = subtle retro scanlines */
@@ -65,6 +66,7 @@ typedef struct EnhConfig {
     float        mouse_sensitivity; /* 0.20 .. 4.00 (default 1.00) */
     int          mouse_invert_y;    /* 0 = normal, 1 = inverted */
     int          gamepad_twin_stick;/* 1 = right stick turns/pitches in 1st-person */
+    int          no_auto_turn;      /* 0 = authentic wall-edge auto-turn, 1 = disabled (SP only) */
 
     /* [Enhanced] Overlay */
     uint8_t      overlay_vk;        /* default VK_F10 (0x79) */

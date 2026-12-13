@@ -63,6 +63,7 @@ static void enh_set_defaults(void) {
     g_enh.widescreen         = 1;
     g_enh.fov_scale          = 1.00f;
     g_enh.hud_4_3_safe       = 0;
+    g_enh.fixed_radar        = 0;
     g_enh.texture_filter     = ENH_FILTER_NEAREST;
     g_enh.lighting_mode      = ENH_LIGHT_PALETTE;
     g_enh.crt_scanlines      = 0;
@@ -77,6 +78,7 @@ static void enh_set_defaults(void) {
     g_enh.mouse_sensitivity  = 1.00f;
     g_enh.mouse_invert_y     = 0;
     g_enh.gamepad_twin_stick = 1;
+    g_enh.no_auto_turn       = 0;
     g_enh.overlay_vk         = VK_F10;
 }
 
@@ -91,6 +93,7 @@ static void write_enhanced_section(FILE *fp) {
         "widescreen = %d\n"
         "fov_scale = %.2f\n"
         "hud_4_3_safe = %d\n"
+        "fixed_radar = %d\n"
         "# texture_filter: nearest (crisp pixel art), sharp (sharp-bilinear), linear\n"
         "texture_filter = %s\n"
         "# lighting_mode: palette (authentic 8-level LUT) or smooth\n"
@@ -107,13 +110,15 @@ static void write_enhanced_section(FILE *fp) {
         "mouse_turn = %d\n"
         "mouse_sensitivity = %.2f\n"
         "mouse_invert_y = %d\n"
-        "gamepad_twin_stick = %d\n",
+        "gamepad_twin_stick = %d\n"
+        "no_auto_turn = %d\n",
         g_enh.preset_enhanced ? "enhanced" : "authentic",
         g_enh.gl_presenter,
         g_enh.gpu_3d,
         g_enh.widescreen,
         g_enh.fov_scale,
         g_enh.hud_4_3_safe,
+        g_enh.fixed_radar,
         filter_name(g_enh.texture_filter),
         light_name(g_enh.lighting_mode),
         g_enh.crt_scanlines,
@@ -127,7 +132,8 @@ static void write_enhanced_section(FILE *fp) {
         g_enh.mouse_turn,
         g_enh.mouse_sensitivity,
         g_enh.mouse_invert_y,
-        g_enh.gamepad_twin_stick);
+        g_enh.gamepad_twin_stick,
+        g_enh.no_auto_turn);
 }
 
 void enh_config_load(const char *path) {
@@ -184,6 +190,8 @@ void enh_config_load(const char *path) {
             g_enh.fov_scale = clamp_f((float)atof(val), 0.75f, 1.35f);
         } else if (_stricmp(key, "hud_4_3_safe") == 0) {
             g_enh.hud_4_3_safe = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "fixed_radar") == 0) {
+            g_enh.fixed_radar = atoi(val) != 0 ? 1 : 0;
         } else if (_stricmp(key, "texture_filter") == 0) {
             if (_stricmp(val, "linear") == 0) g_enh.texture_filter = ENH_FILTER_LINEAR;
             else if (_stricmp(val, "sharp") == 0) g_enh.texture_filter = ENH_FILTER_SHARP_BILINEAR;
@@ -217,6 +225,8 @@ void enh_config_load(const char *path) {
             g_enh.mouse_invert_y = atoi(val) != 0 ? 1 : 0;
         } else if (_stricmp(key, "gamepad_twin_stick") == 0) {
             g_enh.gamepad_twin_stick = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "no_auto_turn") == 0) {
+            g_enh.no_auto_turn = atoi(val) != 0 ? 1 : 0;
         }
     }
     fclose(fp);

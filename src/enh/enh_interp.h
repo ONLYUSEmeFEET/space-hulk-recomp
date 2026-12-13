@@ -25,6 +25,12 @@ void enh_interp_set_identity(void);
 /* Copy the active column-major 4x4 camera delta matrix for gl_world_render_frame. */
 void enh_interp_get_mat4(float out_m16[16]);
 
+/* Current sub-frame interpolation fraction in [0..1] (0.0 on sim-tick presents). */
+float enh_interp_get_alpha(void);
+
+/* Rotate a world-space displacement vector into the recorded EnhScene camera space. */
+void enh_interp_world_delta_to_scene(const float d_world[3], float out_scene[3]);
+
 /* Compute camera delta from the recorded EnhScene pose (C_{N-1}) toward live
  * target_cam (C_N) at fraction alpha in [0..1]. Returns 1 if non-trivial motion
  * was computed, 0 if static or snapped (Terminator switch / teleport / large turn). */

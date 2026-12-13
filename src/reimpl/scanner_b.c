@@ -5,6 +5,9 @@
  */
 #include "host/ab_verify.h"
 #include "host/low_alloc.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#endif
 
 #include <stdint.h>
 #include <stddef.h>
@@ -408,7 +411,12 @@ AB_WRAP_V0(0x00436E80u, Scanner_DrawGenestealers)
 /* @va 0x00437030 @name Scanner_UpdateCamera @status VERIFIED_AB */
 static void __cdecl reimpl_Scanner_UpdateCamera(uint32_t inp, int32_t *px, int32_t *py) {
     uint32_t target_ang = 0;
-    if (G_I32(0x0047B020u) == 0) target_ang = (uint32_t)(-(*(const int32_t *)G_PTR(0x0047A9A4u))) & 0xFFu;
+    if (G_I32(0x0047B020u) == 0) {
+#ifdef SH_ENHANCED
+        if (!(sh_enh_enabled() && g_enh.fixed_radar))
+#endif
+        target_ang = (uint32_t)(-(*(const int32_t *)G_PTR(0x0047A9A4u))) & 0xFFu;
+    }
     if (target_ang != G_U32(0x0047AF84u)) {
         int32_t diff = G_I32(0x0047AF84u) - (int32_t)target_ang;
         if (diff < 0) diff += 0x100;
@@ -679,8 +687,15 @@ AB_WRAP_V1(0x00437AD0u, Scanner_LockFollowEntity, void *)
 static void __cdecl reimpl_Scanner_UnlockFollow(void) {
     if (G_I32(0x0047B028u) != 0) {
         G_I32(0x0047B028u) = 0;
+#ifdef SH_ENHANCED
+        if (G_I32(0x0047B020u) == 0 && !(sh_enh_enabled() && g_enh.fixed_radar))
+            G_U32(0x0047AF88u) = (0x1Fu - *(const uint32_t *)G_PTR(0x0047B02Cu)) & 0xC0u;
+        else
+            G_U32(0x0047AF88u) = 0;
+#else
         if (G_I32(0x0047B020u) == 0) G_U32(0x0047AF88u) = (0x1Fu - *(const uint32_t *)G_PTR(0x0047B02Cu)) & 0xC0u;
         else                         G_U32(0x0047AF88u) = 0;
+#endif
     }
 }
 AB_WRAP_V0(0x00437AF0u, Scanner_UnlockFollow)

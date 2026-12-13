@@ -4,6 +4,9 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#endif
 
 #include <stdint.h>
 #include <stddef.h>
@@ -407,7 +410,15 @@ static void __cdecl reimpl_Tact_ExitToFirstPerson(void) {
         CALL_HAL_UNLOCK_SURF(G_PTR(0x0045F288u), desc);
     }
     CALL_SCANNER_FOCUS(G_PTR(0x0047A9A4u));
+#ifdef SH_ENHANCED
+    if (sh_enh_enabled() && g_enh.fixed_radar) {
+        G_U32(0x0047AF88u) = 0u;
+    } else {
+        G_U32(0x0047AF88u) = (0x1Fu - *(const uint32_t *)G_PTR(0x0047B02Cu)) & 0xC0u;
+    }
+#else
     G_U32(0x0047AF88u) = (0x1Fu - *(const uint32_t *)G_PTR(0x0047B02Cu)) & 0xC0u;
+#endif
 }
 AB_WRAP_V0(0x00434670u, Tact_ExitToFirstPerson)
 

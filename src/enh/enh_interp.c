@@ -30,6 +30,8 @@ typedef struct EnhCamPose {
 } EnhCamPose;
 
 static EnhCamPose s_scene_cam;
+static float      s_alpha;
+static float      s_scene_rot[9] = { 1,0,0, 0,1,0, 0,0,1 };
 static float      s_mat[16] = {
     1.0f, 0.0f, 0.0f, 0.0f,
     0.0f, 1.0f, 0.0f, 0.0f,
@@ -77,16 +79,50 @@ static void extract_pose(const uint32_t *cam, int tidx, EnhCamPose *out) {
 
 void enh_interp_reset(void) {
     memset(&s_scene_cam, 0, sizeof(s_scene_cam));
+    s_alpha = 0.0f;
     mat4_identity(s_mat);
 }
 
 void enh_interp_set_identity(void) {
+    s_alpha = 0.0f;
     mat4_identity(s_mat);
+}
+
+float enh_interp_get_alpha(void) {
+    return s_alpha;
+}
+
+void enh_interp_world_delta_to_scene(const float d_world[3], float out_scene[3]) {
+    out_scene[0] = s_scene_rot[0] * d_world[0] + s_scene_rot[3] * d_world[1] + s_scene_rot[6] * d_world[2];
+    out_scene[1] = s_scene_rot[1] * d_world[0] + s_scene_rot[4] * d_world[1] + s_scene_rot[7] * d_world[2];
+    out_scene[2] = s_scene_rot[2] * d_world[0] + s_scene_rot[5] * d_world[1] + s_scene_rot[8] * d_world[2];
 }
 
 void enh_interp_record_scene_cam(const uint32_t *cam, int tidx) {
     extract_pose(cam, tidx, &s_scene_cam);
+    s_alpha = 0.0f;
     mat4_identity(s_mat);
+    if (s_scene_cam.valid) {
+        float yaw0   = (float)s_scene_cam.yaw * (TWO_PI_F / 256.0f);
+        float pitch0 = (float)(int8_t)s_scene_cam.pitch_byte * (TWO_PI_F / 256.0f);
+        float ry0[9], rx0[9];
+        float cy = cosf(yaw0), sy = sinf(yaw0);
+        ry0[0] =  cy; ry0[1] = 0.0f; ry0[2] = sy;
+        ry0[3] = 0.0f; ry0[4] = 1.0f; ry0[5] = 0.0f;
+        ry0[6] = -sy; ry0[7] = 0.0f; ry0[8] = cy;
+        float cx = cosf(pitch0), sx = sinf(pitch0);
+        rx0[0] = 1.0f; rx0[1] = 0.0f; rx0[2] = 0.0f;
+        rx0[3] = 0.0f; rx0[4] =  cx;  rx0[5] = -sx;
+        rx0[6] = 0.0f; rx0[7] =  sx;  rx0[8] =  cx;
+        for (int col = 0; col < 3; ++col) {
+            for (int row = 0; row < 3; ++row) {
+                s_scene_rot[col * 3 + row] =
+                    rx0[0 * 3 + row] * ry0[col * 3 + 0] +
+                    rx0[1 * 3 + row] * ry0[col * 3 + 1] +
+                    rx0[2 * 3 + row] * ry0[col * 3 + 2];
+            }
+        }
+    }
 }
 
 void enh_interp_get_mat4(float out_m16[16]) {
@@ -270,6 +306,29 @@ void enh_interp_wait_loop(uint32_t start_ms, uint32_t target_ms,
                  G_U32(0x0045D4C4u) == 0u &&
                  G_U32(0x0045D4C8u) == 0u;
 
+    int can_death = sh_enh_gpu_3d_active() && g_enh_scene.death_static_active;
+
+    /* Check once per wait window whether any captured 3D sprite entity or weapon overlay moved */
+    int has_world_motion = 0;
+    if (can_3d) {
+        if (g_enh_scene.shake_x != 0.0f || g_enh_scene.shake_y != 0.0f) {
+            has_world_motion = 1;
+        }
+        for (int i = 0; !has_world_motion && i < g_enh_scene.overlay_count; ++i) {
+            if (g_enh_scene.overlays[i].has_interp) has_world_motion = 1;
+        }
+        for (int i = 0; !has_world_motion && i < g_enh_scene.count; ++i) {
+            const EnhQuad *q = &g_enh_scene.quads[i];
+            if (q->ent_va != 0u) {
+                const uint32_t *e = (const uint32_t *)q->ent_va;
+                if ((*e & 0x80000000u) != 0u &&
+                    ((int32_t)e[1] != q->ent_x0 || (int32_t)e[2] != q->ent_y0)) {
+                    has_world_motion = 1;
+                }
+            }
+        }
+    }
+
     int tidx = G_I32(0x0047A98Cu);
     if (tidx == -1) tidx = G_I32(0x004A5058u);
     const uint32_t *live_cam = (tidx >= 0 && tidx < 10)
@@ -293,7 +352,18 @@ void enh_interp_wait_loop(uint32_t start_ms, uint32_t target_ms,
             if (alpha > 0.98f) alpha = 0.98f;
 
             int presented = 0;
-            if (can_3d && live_cam && enh_interp_update_alpha(live_cam, tidx, alpha)) {
+            if (can_3d) {
+                int cam_moved = (live_cam && enh_interp_update_alpha(live_cam, tidx, alpha)) ? 1 : 0;
+                if (cam_moved || has_world_motion) {
+                    s_alpha = alpha;
+                    ddshim_repaint();
+                    s_subframes_total++;
+                    presented = 1;
+                }
+            } else if (can_death) {
+                s_alpha = alpha;
+                enh_interp_set_identity();
+                s_alpha = alpha;
                 ddshim_repaint();
                 s_subframes_total++;
                 presented = 1;

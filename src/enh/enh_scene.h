@@ -37,6 +37,10 @@ typedef struct EnhQuad {
     uint8_t        pad;
     float          dist;        /* average camera-space Z for smooth lighting */
     float          light_boost; /* flame/muzzle brightness reduction in shade units */
+    uintptr_t      ent_va;      /* live entity VA for 60/165+ FPS spatial interp (0 = static) */
+    int32_t        ent_x0;      /* entity pos_x at scene capture tick */
+    int32_t        ent_y0;      /* entity pos_y at scene capture tick */
+    int32_t        ent_z0;      /* projectile z_off at scene capture tick */
 } EnhQuad;
 
 #define ENH_MAX_OVERLAYS 32
@@ -51,6 +55,8 @@ typedef struct EnhOverlayQuad {
     uint8_t          flip_x;
     uint8_t          anchor;         /* EnhOverlayAnchor */
     uint8_t          force_refresh;  /* 1 for TGV-decoded dynamic buffers (Close Assault) */
+    uint8_t          has_interp;     /* 1 if target_x0..y1 valid for 60/165+ FPS weapon swing */
+    float            target_x0, target_y0, target_x1, target_y1;
 } EnhOverlayQuad;
 
 #define ENH_MAX_DEATH_BANDS 8
@@ -90,6 +96,12 @@ typedef struct EnhScene {
     int            death_band_height;
     uint32_t       death_static_tick;
     EnhDeathBand   death_bands[ENH_MAX_DEATH_BANDS];
+
+    /* Active moving entity tagged onto subsequently pushed sprite quads */
+    uintptr_t      active_ent_va;
+    int32_t        active_ent_x0;
+    int32_t        active_ent_y0;
+    int32_t        active_ent_z0;
 
     /* Active sprite anchor for Construct_Object multi-part character capture */
     int            in_sprite_parts;
@@ -133,6 +145,12 @@ void enh_scene_push_quad_f(const float pos[4][3], const float uv[4][2],
 /* Push a native 16:9 screen-space cel overlay (Close Assault, FP weapons, blast). */
 void enh_scene_push_overlay(const uint32_t *cel, float x0, float y0, float x1, float y1,
                             int flip_x, EnhOverlayAnchor anchor, int force_refresh);
+
+/* Attach next-tick target rect to the most recently pushed overlay (for 60+ FPS weapon swings). */
+void enh_scene_set_last_overlay_target(float x0, float y0, float x1, float y1);
+
+/* Tag subsequently pushed 3D sprite quads with a live entity VA for 60+ FPS interpolation. */
+void enh_scene_set_active_entity(uintptr_t ent_va);
 
 /* Free dynamic quad buffer. */
 void enh_scene_shutdown(void);
