@@ -30,6 +30,13 @@ typedef struct HostCtx {
     char    host_exe[MAX_PATH];  /* absolute path of hulkhost.exe */
     int     windowed;            /* force a normal resizable window instead of a full-screen popup */
     int     win_scale;           /* initial client scale for windowed mode (x320x240) */
+    int     has_win_pos;         /* 1 if --window-pos X,Y was specified */
+    int     win_x;               /* initial window X coordinate */
+    int     win_y;               /* initial window Y coordinate */
+    int     win_w;               /* explicit window width (--window-size WxH, 0 = auto) */
+    int     win_h;               /* explicit window height (--window-size WxH, 0 = auto) */
+    int     gamepad_index;       /* -1 = first available controller, 0..N = specific SDL controller */
+    int     bg_gamepad;          /* 1 = allow gamepad input while window is unfocused (local MP) */
     int     is_setup;            /* hosting HULKSET.EXE instead of HULKW95.EXE */
     HWND    game_hwnd;           /* window passed to IDirectDraw::SetCooperativeLevel */
     unsigned long shot_every;    /* save the front buffer every N flips (0 = off) */

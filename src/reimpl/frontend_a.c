@@ -641,9 +641,12 @@ static uint32_t __cdecl reimpl_MainGame(void) {
         if (oracle_start_mission() != 0) {
             while (G_U8(0x0045F29Cu) == 0) {
 #ifdef SH_ENHANCED
-                if (sh_enh_enabled() && g_enh_extras.launch_requested) {
-                    G_U8(0x0045F29Cu) = 1u;
-                    break;
+                if (sh_enh_enabled()) {
+                    enh_extras_poll_voice_reload();
+                    if (g_enh_extras.launch_requested) {
+                        G_U8(0x0045F29Cu) = 1u;
+                        break;
+                    }
                 }
 #endif
                 while (G_I32(0x0049EB88u) == 0 || PeekMessageA(&msg, NULL, 0, 0, PM_NOREMOVE) != 0) {
@@ -813,10 +816,13 @@ static uint32_t __cdecl reimpl_Frontend_HallLoop(void) {
 
     for (;;) {
 #ifdef SH_ENHANCED
-        if (sh_enh_enabled() && g_enh_extras.launch_requested) {
-            CALL_VOICE_STOP();
-            CALL_MUSIC_STOP();
-            return 0xEEu;
+        if (sh_enh_enabled()) {
+            enh_extras_poll_voice_reload();
+            if (g_enh_extras.launch_requested) {
+                CALL_VOICE_STOP();
+                CALL_MUSIC_STOP();
+                return 0xEEu;
+            }
         }
 #endif
         if (G_U8(0x0045B32Cu) == 0 && G_U8(0x0045B184u) == 0 && enter_stage == 0) {

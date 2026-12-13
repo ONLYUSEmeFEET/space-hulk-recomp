@@ -34,6 +34,11 @@ typedef enum EnhPipSize {
     ENH_PIP_LARGE
 } EnhPipSize;
 
+typedef enum EnhVoiceLang {
+    ENH_VOICE_EN = 0,
+    ENH_VOICE_JP
+} EnhVoiceLang;
+
 typedef struct EnhConfig {
     char path[260];
 
@@ -69,6 +74,9 @@ typedef struct EnhConfig {
     int          mouse_invert_y;    /* 0 = normal, 1 = inverted */
     int          gamepad_twin_stick;/* 1 = right stick turns/pitches in 1st-person */
     int          no_auto_turn;      /* 0 = authentic wall-edge auto-turn, 1 = disabled (SP only) */
+
+    /* [Enhanced] Extras */
+    EnhVoiceLang voice_lang;        /* 0 = English (default), 1 = 3DO Japanese (if installed) */
 
     /* [Enhanced] Overlay */
     uint8_t      overlay_vk;        /* default VK_F10 (0x79) */

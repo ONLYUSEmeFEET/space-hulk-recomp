@@ -7,6 +7,9 @@
 #include "host/shims.h"
 #include "host/hostlog.h"
 #include "host/oracle.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_extras.h"
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -55,6 +58,16 @@ static BOOL WINAPI sh_CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTE
 
 static HANDLE WINAPI sh_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa,
                                     DWORD disp, DWORD flags, HANDLE tmpl) {
+#ifdef SH_ENHANCED
+    char redir[MAX_PATH];
+    if (name && enh_extras_redirect_voice_ff(name, redir, sizeof(redir))) {
+        HANDLE hr = CreateFileA(redir, access, share, sa, disp, flags, tmpl);
+        if (hr != INVALID_HANDLE_VALUE) {
+            hl_log("CreateFileA(\"%s\") -> JP VOICE \"%s\"", name, redir);
+            return hr;
+        }
+    }
+#endif
     HANDLE h = CreateFileA(name, access, share, sa, disp, flags, tmpl);
     hl_log("CreateFileA(\"%s\", acc=0x%08lX, disp=%lu) -> %s", name ? name : "(null)",
            (unsigned long)access, (unsigned long)disp, h == INVALID_HANDLE_VALUE ? "FAILED" : "ok");

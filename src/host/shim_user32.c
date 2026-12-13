@@ -17,6 +17,7 @@
 #include "enh/enh_overlay.h"
 #endif
 
+#include <stdio.h>
 #include <string.h>
 
 static WNDPROC s_guest_wndproc;
@@ -161,9 +162,9 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         if (wp == VK_RETURN) return 0;
         break;
     case WM_ACTIVATEAPP:
-        /* Keep the guest active in deterministic/headless runs AND in netplay mode so
-         * focus loss (Alt-Tab or 2-window same-PC play) never freezes the lockstep loop. */
-        if ((g_host.deterministic || g_cfg.net_enabled) && wp == 0) wp = 1;
+        /* Keep the guest active in deterministic/headless runs AND in netplay/local-MP mode so
+         * focus loss (Alt-Tab or 2-4 window same-PC play) never freezes the lockstep loop. */
+        if ((g_host.deterministic || g_cfg.net_enabled || g_host.bg_gamepad) && wp == 0) wp = 1;
         break;
     case WM_DESTROY:
 #ifdef SH_ENHANCED
@@ -179,18 +180,28 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
 static HWND WINAPI sh_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR title, DWORD style, int x, int y,
                                       int w, int h, HWND parent, HMENU menu, HINSTANCE inst, LPVOID param) {
     int is_game = (cls && ((uintptr_t)cls > 0xFFFF) && strcmp(cls, "HulkClass") == 0);
+    char title_buf[128];
     if (is_game && g_host.windowed) {
-        int base_w = 320;
-#ifdef SH_ENHANCED
-        if (sh_enh_widescreen_active()) base_w = 427; /* ~16:9 (1280x720 at scale 3) */
-#endif
-        RECT rc = { 0, 0, base_w * g_host.win_scale, 240 * g_host.win_scale };
         style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
-        AdjustWindowRectEx(&rc, style, FALSE, ex);
-        x = CW_USEDEFAULT;
-        y = CW_USEDEFAULT;
-        w = rc.right - rc.left;
-        h = rc.bottom - rc.top;
+        if (g_host.win_w > 0 && g_host.win_h > 0) {
+            w = g_host.win_w;
+            h = g_host.win_h;
+        } else {
+            int base_w = 320;
+#ifdef SH_ENHANCED
+            if (sh_enh_widescreen_active()) base_w = 427; /* ~16:9 (1280x720 at scale 3) */
+#endif
+            RECT rc = { 0, 0, base_w * g_host.win_scale, 240 * g_host.win_scale };
+            AdjustWindowRectEx(&rc, style, FALSE, ex);
+            w = rc.right - rc.left;
+            h = rc.bottom - rc.top;
+        }
+        x = g_host.has_win_pos ? g_host.win_x : CW_USEDEFAULT;
+        y = g_host.has_win_pos ? g_host.win_y : CW_USEDEFAULT;
+    }
+    if (is_game && g_cfg.net_enabled && g_cfg.net_player_name[0] && title) {
+        snprintf(title_buf, sizeof(title_buf), "%s - %s", title, g_cfg.net_player_name);
+        title = title_buf;
     }
     HWND hwnd = CreateWindowExA(ex, cls, title, style, x, y, w, h, parent, menu, inst, param);
     hl_log("CreateWindowExA(class=%s, style=0x%08lX, %dx%d) -> %p",

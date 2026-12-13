@@ -7,12 +7,16 @@ from the user's own legally owned retail 3DO disc images (or extracted folders)
 and converts them into PC-native formats under `user/extras/`.
 
 Supported workflows:
-  --3do-maps <disc_or_dir>  Extract & convert the 3 genuinely distinct cut/alternate
-                            3DO retail missions (`cmp08a`, `cmp09a`, `cmp10a`) to
-                            74,796-byte PC LE `.mis` files in `<out>/missions/`.
-                            Add `--include-dev-maps` for the 5 minor drafts & dev test
-                            stubs (`cmp02a`, `cmp04a`, `CMP04good`, `nicktest`, `OBJTEST`).
-                            Add `--all-maps` to convert all 71 3DO maps.
+  --3do-maps <disc_or_dir>      Extract & convert the 3 genuinely distinct cut/alternate
+                                3DO retail missions (`cmp08a`, `cmp09a`, `cmp10a`) to
+                                74,796-byte PC LE `.mis` files in `<out>/missions/`.
+                                Add `--include-dev-maps` for the 5 minor drafts & dev test
+                                stubs (`cmp02a`, `cmp04a`, `CMP04good`, `nicktest`, `OBJTEST`).
+                                Add `--all-maps` to convert all 71 3DO maps.
+  --3do-jp-voice <disc_or_dir>  Extract & decode all 2,361 3DO Japan SDX2 voice clips
+                                (`SpaceHulk/Sound/JapaneseSpeech/A..E` + `Campaign`) to
+                                22,050 Hz 16-bit mono PCM WAV and pack PC-native FastFiles
+                                (`VOICEA.FF`..`VOICEE.FF`, `CAMPAIGN.FF`) in `<out>/voice_jp/`.
 
 Format verification:
   The 3DO-to-PC `.mis` converter was verified bit-exact (63 / 63 retail PC missions,
@@ -20,6 +24,7 @@ Format verification:
 """
 
 import argparse
+import array
 import hashlib
 import os
 import struct
@@ -269,6 +274,203 @@ def import_3do_maps(
     return 0 if written > 0 else 1
 
 
+# ---------------------------------------------------------------------------
+# 3DO Japan SDX2 AIFC -> PC 22,050 Hz 16-bit mono PCM WAV + FastFile packer
+# ---------------------------------------------------------------------------
+
+_SDX2_DELTA = [
+    ((u - 256) * abs(u - 256) * 2) if u >= 128 else (u * u * 2)
+    for u in range(256)
+]
+
+
+def decode_aifc_sdx2_to_wav(raw: bytes) -> bytes:
+    """Decode a 3DO mono SDX2 AIFC file to a standard 22,050 Hz 16-bit LE PCM RIFF WAVE."""
+    ssnd_idx = raw.find(b"SSND")
+    if ssnd_idx < 0 or ssnd_idx + 16 > len(raw):
+        raise ValueError("Missing SSND chunk in AIFC voice clip")
+    ssnd_sz = struct.unpack(">I", raw[ssnd_idx + 4 : ssnd_idx + 8])[0]
+    sdx_data = raw[ssnd_idx + 16 : ssnd_idx + 8 + ssnd_sz]
+
+    samples = array.array("h")
+    delta_lut = _SDX2_DELTA
+    s = 0
+    for u in sdx_data:
+        d = delta_lut[u]
+        if u & 1:
+            s += d
+            if s > 32767:
+                s = 32767
+            elif s < -32768:
+                s = -32768
+        else:
+            s = d
+            if s > 32767:
+                s = 32767
+            elif s < -32768:
+                s = -32768
+        samples.append(s)
+
+    if sys.byteorder != "little":
+        samples.byteswap()
+    pcm = samples.tobytes()
+    data_sz = len(pcm)
+    # Standard 44-byte RIFF WAVE header (PCM, 1 ch, 22050 Hz, 16-bit, 44100 B/s, align 2)
+    hdr = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36 + data_sz,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        1,
+        22050,
+        44100,
+        2,
+        16,
+        b"data",
+        data_sz,
+    )
+    return hdr + pcm
+
+
+def read_fastfile_entries(ff_path: str) -> Dict[str, bytes]:
+    """Read all entries from an existing PC FastFile (.FF) into {UPPER_NAME: bytes}."""
+    out: Dict[str, bytes] = {}
+    if not os.path.isfile(ff_path):
+        return out
+    with open(ff_path, "rb") as fp:
+        data = fp.read()
+    if len(data) < 4:
+        return out
+    count = struct.unpack("<I", data[0:4])[0]
+    entries = []
+    for i in range(count):
+        off = 4 + i * 17
+        if off + 17 > len(data):
+            break
+        foff = struct.unpack("<I", data[off : off + 4])[0]
+        name = data[off + 4 : off + 17].split(b"\x00", 1)[0].decode("ascii", "replace")
+        entries.append((foff, name))
+    for i in range(len(entries) - 1):
+        foff, name = entries[i]
+        next_off = entries[i + 1][0]
+        if name:
+            out[name.upper()] = data[foff:next_off]
+    return out
+
+
+def write_fastfile(out_path: str, entries: Dict[str, bytes]) -> None:
+    """Pack {UPPER_NAME: wav_bytes} into a retail-compatible PC FastFile (.FF)."""
+    # FastFile_Open uses case-insensitive/ASCII bsearch, so sort keys by uppercase ASCII.
+    sorted_keys = sorted(entries.keys(), key=lambda s: s.upper())
+    count = len(sorted_keys) + 1  # +1 trailing sentinel entry
+    header_size = 4 + count * 17
+    offsets: List[int] = []
+    cur = header_size
+    for k in sorted_keys:
+        offsets.append(cur)
+        cur += len(entries[k])
+    total_size = cur
+
+    with open(out_path, "wb") as fp:
+        fp.write(struct.pack("<I", count))
+        for k, off in zip(sorted_keys, offsets):
+            name_bytes = k.upper().encode("ascii", "replace")[:12]
+            name_padded = name_bytes + b"\x00" * (13 - len(name_bytes))
+            fp.write(struct.pack("<I", off) + name_padded)
+        # Sentinel entry: offset = total_size, empty name
+        fp.write(struct.pack("<I", total_size) + b"\x00" * 13)
+        for k in sorted_keys:
+            fp.write(entries[k])
+
+
+JP_BANK_MAP = {
+    "a":        ("VOICEA.FF",   "VOICEA\\VOICEA.FF"),
+    "b":        ("VOICEB.FF",   "VOICEB\\VOICEB.FF"),
+    "c":        ("VOICEC.FF",   "VOICEC\\VOICEC.FF"),
+    "d":        ("VOICED.FF",   "VOICED\\VOICED.FF"),
+    "e":        ("VOICEE.FF",   "VOICEE\\VOICEE.FF"),
+    "campaign": ("CAMPAIGN.FF", "CAMPAIGN\\CAMPAIGN.FF"),
+}
+
+
+def import_3do_jp_voice(source_path: str, out_root: str, pc_data_dir: Optional[str] = None) -> int:
+    banks: Dict[str, Dict[str, bytes]] = {k: {} for k in JP_BANK_MAP}
+
+    def add_clip(bank_key: str, raw_name: str, raw_bytes: bytes) -> None:
+        stem = os.path.splitext(raw_name)[0].upper()
+        wav_name = f"{stem}.WAV"
+        banks[bank_key][wav_name] = decode_aifc_sdx2_to_wav(raw_bytes)
+
+    total_clips = 0
+    if os.path.isdir(source_path):
+        for root, _dirs, files in os.walk(source_path):
+            sub = os.path.basename(root).lower()
+            if sub not in JP_BANK_MAP:
+                continue
+            for fn in sorted(files):
+                if fn.lower() == "silence.aifc":
+                    continue
+                with open(os.path.join(root, fn), "rb") as fp:
+                    add_clip(sub, fn, fp.read())
+                    total_clips += 1
+    elif os.path.isfile(source_path):
+        with OperaFSReader(source_path) as reader:
+            for path, lba, size in reader.list_files():
+                parts = path.split("/")
+                # Expected: SpaceHulk/Sound/JapaneseSpeech/<Bank>/<Clip>
+                if len(parts) >= 5 and parts[2].lower() == "japanesespeech":
+                    bank_key = parts[3].lower()
+                    if bank_key in JP_BANK_MAP:
+                        add_clip(bank_key, parts[4], reader.read_file(lba, size))
+                        total_clips += 1
+    else:
+        raise FileNotFoundError(f"Source path not found: {source_path}")
+
+    if total_clips == 0:
+        print(f"ERROR: No JapaneseSpeech clips found in {source_path}", file=sys.stderr)
+        return 1
+
+    out_dir = os.path.join(out_root, "voice_jp")
+    os.makedirs(out_dir, exist_ok=True)
+
+    # Auto-detect PC English voice dir for filling PC-only lines if --pc-data not explicitly passed
+    en_root = None
+    if pc_data_dir:
+        cand = os.path.join(pc_data_dir, "HULKDATA", "SOUND", "ENGLISH")
+        if os.path.isdir(cand):
+            en_root = cand
+    else:
+        for cand in [
+            os.path.join("data", "HULKDATA", "SOUND", "ENGLISH"),
+            os.path.join("HULKDATA", "SOUND", "ENGLISH"),
+        ]:
+            if os.path.isdir(cand):
+                en_root = cand
+                break
+
+    for bank_key, (ff_name, en_rel) in JP_BANK_MAP.items():
+        entries = banks[bank_key]
+        jp_count = len(entries)
+        filled = 0
+        if en_root:
+            en_entries = read_fastfile_entries(os.path.join(en_root, en_rel))
+            for k, v in en_entries.items():
+                if k not in entries:
+                    entries[k] = v
+                    filled += 1
+        out_ff = os.path.join(out_dir, ff_name)
+        write_fastfile(out_ff, entries)
+        mb = os.path.getsize(out_ff) / (1024.0 * 1024.0)
+        fill_note = f" (+{filled} EN fallback)" if filled else ""
+        print(f"  [OK] {ff_name:12s} ({mb:5.1f} MB, {jp_count:3d} JP clips{fill_note})")
+
+    print(f"\nImported {total_clips} 3DO Japan voice clips into {out_dir}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Import optional cross-port assets from user-owned 3DO retail discs into user/extras/."
@@ -278,6 +480,18 @@ def main() -> int:
         dest="tdo_maps",
         metavar="DISC_OR_DIR",
         help="Path to retail 3DO USA disc image (.bin/.iso) or extracted SpaceHulk/Missions directory.",
+    )
+    parser.add_argument(
+        "--3do-jp-voice",
+        dest="tdo_jp_voice",
+        metavar="DISC_OR_DIR",
+        help="Path to retail 3DO Japan disc image (.bin/.iso) or extracted JapaneseSpeech directory.",
+    )
+    parser.add_argument(
+        "--pc-data",
+        dest="pc_data",
+        metavar="DIR",
+        help="Optional PC game root containing HULKDATA/ to fill PC-only voice lines with EN fallback.",
     )
     parser.add_argument(
         "--include-dev-maps",
@@ -297,18 +511,21 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if not args.tdo_maps:
+    if not args.tdo_maps and not args.tdo_jp_voice:
         parser.print_help()
         return 1
 
+    rc = 0
     if args.tdo_maps:
-        return import_3do_maps(
+        rc |= import_3do_maps(
             args.tdo_maps,
             args.out,
             include_dev=args.include_dev_maps,
             include_all=args.all_maps,
         )
-    return 0
+    if args.tdo_jp_voice:
+        rc |= import_3do_jp_voice(args.tdo_jp_voice, args.out, pc_data_dir=args.pc_data)
+    return rc
 
 
 if __name__ == "__main__":

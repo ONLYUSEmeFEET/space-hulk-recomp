@@ -31,6 +31,11 @@ typedef struct EnhExtrasState {
 
     /* Set to 1 when the user clicks Launch in the F10 Extras tab. */
     volatile int    launch_requested;
+
+    /* Optional 3DO Japan voice-over pack (<user_dir>\extras\voice_jp\VOICE*.FF). */
+    char            voice_jp_dir[260];
+    int             has_voice_jp;
+    volatile int    voice_reload_requested;
 } EnhExtrasState;
 
 extern EnhExtrasState g_enh_extras;
@@ -53,5 +58,15 @@ int  enh_extras_has_override(void);
 /* Load the armed override `.mis` directly into `dst` (74,796 bytes).
  * Returns 1 if loaded, 0 if no override is active, -1 on I/O or size error. */
 int  enh_extras_load_override(void *dst);
+
+/* Redirect VOICEA..E.FF / CAMPAIGN.FF to `user\extras\voice_jp\` when JP voice is active.
+ * Returns 1 if `out_buf` was populated with a redirected existing path, else 0. */
+int  enh_extras_redirect_voice_ff(const char *orig_path, char *out_buf, size_t out_sz);
+
+/* Request live voice bank reload on the guest thread after toggling EN/JP in F10. */
+void enh_extras_request_voice_reload(void);
+
+/* Execute pending voice bank reload safely on the guest thread (no-op if not pending). */
+void enh_extras_poll_voice_reload(void);
 
 #endif /* SH_ENH_EXTRAS_H */

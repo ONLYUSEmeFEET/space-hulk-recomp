@@ -326,10 +326,12 @@ int main(int argc, char **argv) {
     int cli_no_auto_turn = -1;
     int cli_pip_enabled = -1;
     int cli_pip_layout = -1;
+    int cli_voice_lang = -1;
     char cli_extra_mission[MAX_PATH] = "";
 #endif
     memset(&g_host, 0, sizeof(g_host));
     g_host.win_scale = 3;
+    g_host.gamepad_index = -1;
     g_host.rng_seed = 0x00125295u; /* original Hal_GetFixedRngSeed (0x00432880) */
     GetModuleFileNameA(NULL, g_host.host_exe, MAX_PATH);
 
@@ -371,6 +373,23 @@ int main(int argc, char **argv) {
             snprintf(cli_player_name, sizeof(cli_player_name), "%.18s", argv[++i]);
         } else if (!strcmp(argv[i], "--difficulty") && i + 1 < argc) {
             snprintf(cli_difficulty, sizeof(cli_difficulty), "%s", argv[++i]);
+        } else if (!strcmp(argv[i], "--gamepad-index") && i + 1 < argc) {
+            g_host.gamepad_index = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--bg-gamepad")) {
+            g_host.bg_gamepad = 1;
+        } else if (!strcmp(argv[i], "--window-pos") && i + 1 < argc) {
+            int wx = 0, wy = 0;
+            if (sscanf(argv[++i], "%d,%d", &wx, &wy) == 2) {
+                g_host.has_win_pos = 1;
+                g_host.win_x = wx;
+                g_host.win_y = wy;
+            }
+        } else if (!strcmp(argv[i], "--window-size") && i + 1 < argc) {
+            int ww = 0, wh = 0;
+            if (sscanf(argv[++i], "%dx%d", &ww, &wh) == 2 || sscanf(argv[i], "%d,%d", &ww, &wh) == 2) {
+                g_host.win_w = ww;
+                g_host.win_h = wh;
+            }
 #ifdef SH_ENHANCED
         } else if (!strcmp(argv[i], "--authentic")) {
             cli_preset = 0;
@@ -390,6 +409,9 @@ int main(int argc, char **argv) {
             cli_pip_enabled = 1;
         } else if (!strcmp(argv[i], "--extra-mission") && i + 1 < argc) {
             snprintf(cli_extra_mission, sizeof(cli_extra_mission), "%s", argv[++i]);
+        } else if (!strcmp(argv[i], "--voice-lang") && i + 1 < argc) {
+            const char *vl = argv[++i];
+            cli_voice_lang = (!_stricmp(vl, "jp") || !_stricmp(vl, "ja")) ? (int)ENH_VOICE_JP : (int)ENH_VOICE_EN;
 #endif
         } else if (!strcmp(argv[i], "--")) {
             for (++i; i < argc; ++i) {
@@ -457,6 +479,7 @@ int main(int argc, char **argv) {
     if (cli_no_auto_turn == 1) g_enh.no_auto_turn = 1;
     if (cli_pip_enabled >= 0) g_enh.pip_enabled = cli_pip_enabled;
     if (cli_pip_layout >= 0) g_enh.pip_layout = (EnhPipLayout)cli_pip_layout;
+    if (cli_voice_lang >= 0) g_enh.voice_lang = (EnhVoiceLang)cli_voice_lang;
     enh_extras_scan(g_host.root, user_dir);
     if (cli_extra_mission[0]) {
         if (enh_extras_set_cli_override(cli_extra_mission, g_host.root, user_dir) != 0) {

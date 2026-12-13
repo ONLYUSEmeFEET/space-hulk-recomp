@@ -84,6 +84,7 @@ static void enh_set_defaults(void) {
     g_enh.mouse_invert_y     = 0;
     g_enh.gamepad_twin_stick = 1;
     g_enh.no_auto_turn       = 0;
+    g_enh.voice_lang         = ENH_VOICE_EN;
     g_enh.overlay_vk         = VK_F10;
 }
 
@@ -117,7 +118,9 @@ static void write_enhanced_section(FILE *fp) {
         "mouse_sensitivity = %.2f\n"
         "mouse_invert_y = %d\n"
         "gamepad_twin_stick = %d\n"
-        "no_auto_turn = %d\n",
+        "no_auto_turn = %d\n"
+        "# voice_lang: en (default) or jp (requires user\\extras\\voice_jp\\VOICEA.FF)\n"
+        "voice_lang = %s\n",
         g_enh.preset_enhanced ? "enhanced" : "authentic",
         g_enh.gl_presenter,
         g_enh.gpu_3d,
@@ -140,7 +143,8 @@ static void write_enhanced_section(FILE *fp) {
         g_enh.mouse_sensitivity,
         g_enh.mouse_invert_y,
         g_enh.gamepad_twin_stick,
-        g_enh.no_auto_turn);
+        g_enh.no_auto_turn,
+        g_enh.voice_lang == ENH_VOICE_JP ? "jp" : "en");
 }
 
 void enh_config_load(const char *path) {
@@ -238,6 +242,9 @@ void enh_config_load(const char *path) {
             g_enh.gamepad_twin_stick = atoi(val) != 0 ? 1 : 0;
         } else if (_stricmp(key, "no_auto_turn") == 0) {
             g_enh.no_auto_turn = atoi(val) != 0 ? 1 : 0;
+        } else if (_stricmp(key, "voice_lang") == 0) {
+            g_enh.voice_lang = (_stricmp(val, "jp") == 0 || _stricmp(val, "ja") == 0 || _stricmp(val, "1") == 0)
+                                   ? ENH_VOICE_JP : ENH_VOICE_EN;
         }
     }
     fclose(fp);

@@ -34,14 +34,21 @@ static int   s_prev_rmb;
 static void try_open_controller(void) {
     if (s_ctrl) return;
     int n = SDL_NumJoysticks();
+    int gc_idx = 0;
     for (int i = 0; i < n; ++i) {
         if (SDL_IsGameController(i)) {
+            if (g_host.gamepad_index >= 0 && gc_idx != g_host.gamepad_index) {
+                ++gc_idx;
+                continue;
+            }
             s_ctrl = SDL_GameControllerOpen(i);
             if (s_ctrl) {
                 const char *name = SDL_GameControllerName(s_ctrl);
-                hl_log("gamepad: connected '%s' (index %d)", name ? name : "unknown", i);
+                hl_log("gamepad: connected '%s' (joy %d, pad_slot %d, bg=%d)",
+                       name ? name : "unknown", i, gc_idx, g_host.bg_gamepad);
                 return;
             }
+            ++gc_idx;
         }
     }
 }
@@ -49,6 +56,9 @@ static void try_open_controller(void) {
 void host_gamepad_init(void) {
     if (g_host.deterministic || g_host.replay_path[0] || !g_cfg.gp_enabled) return;
     if (!s_sdl_inited) {
+        if (g_host.bg_gamepad) {
+            SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+        }
         if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
             hl_log("gamepad: SDL_INIT_GAMECONTROLLER failed: %s", SDL_GetError());
             return;
@@ -219,8 +229,8 @@ uint32_t host_gamepad_poll_bits(void) {
         update_virtual_cursor(s_ctrl, dt);
     }
 
-    /* Ignore digital input when game window is not focused. */
-    if (g_host.game_hwnd && GetForegroundWindow() != g_host.game_hwnd) return 0u;
+    /* Ignore digital input when game window is not focused (unless --bg-gamepad is set). */
+    if (!g_host.bg_gamepad && g_host.game_hwnd && GetForegroundWindow() != g_host.game_hwnd) return 0u;
 
     uint32_t bits = 0u;
     float lx = norm_axis(SDL_GameControllerGetAxis(s_ctrl, SDL_CONTROLLER_AXIS_LEFTX));

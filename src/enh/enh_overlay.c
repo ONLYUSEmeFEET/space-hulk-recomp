@@ -59,7 +59,7 @@ static int get_tab_count(int tab) {
     case 0: return 8;
     case 1: return 8;
     case 2: return 5;
-    case 3: return (g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1;
+    case 3: return 1 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
     case 4: return 9;
     default: return 1;
     }
@@ -222,10 +222,18 @@ static void adjust_item(int tab, int idx, int dir) {
         case 4: g_enh.no_auto_turn = !g_enh.no_auto_turn; break;
         }
     } else if (tab == 3) {
+        if (idx == 0) {
+            if (!sh_enh_enabled() || !g_enh_extras.has_voice_jp) return;
+            g_enh.voice_lang = (g_enh.voice_lang == ENH_VOICE_JP) ? ENH_VOICE_EN : ENH_VOICE_JP;
+            enh_extras_request_voice_reload();
+            enh_config_save();
+            return;
+        }
         if (dir <= 0) return; /* Launch only on Enter/Space/Right/LeftClick */
         if (!sh_enh_enabled() || g_enh_extras.mission_count <= 0) return;
-        if (idx >= 0 && idx < g_enh_extras.mission_count) {
-            if (enh_extras_request_launch(idx) == 0) {
+        int m_idx = idx - 1;
+        if (m_idx >= 0 && m_idx < g_enh_extras.mission_count) {
+            if (enh_extras_request_launch(m_idx) == 0) {
                 enh_overlay_close();
             }
         }
@@ -282,19 +290,31 @@ static void get_item_text(int tab, int idx, char *label, size_t lsz, char *val, 
         case 4: snprintf(label, lsz, "NO WALL AUTO-TURN (SP)"); snprintf(val, vsz, "%s", g_enh.no_auto_turn ? "ON" : "OFF"); break;
         }
     } else if (tab == 3) {
-        if (g_enh_extras.mission_count <= 0) {
-            snprintf(label, lsz, "NO EXTRA MISSIONS IN USER/EXTRAS/MISSIONS");
-            snprintf(val, vsz, "NONE");
-        } else if (idx >= 0 && idx < g_enh_extras.mission_count) {
-            const EnhExtraMission *m = &g_enh_extras.missions[idx];
-            snprintf(label, lsz, "%s", m->title);
+        if (idx == 0) {
+            snprintf(label, lsz, "VOICE LANGUAGE (3DO JP PACK)");
             if (!sh_enh_enabled()) {
                 snprintf(val, vsz, "LOCKED");
-            } else if (enh_extras_has_override() &&
-                       _stricmp(g_enh_extras.override_mis_path, m->path) == 0) {
-                snprintf(val, vsz, "PLAYING");
+            } else if (!g_enh_extras.has_voice_jp) {
+                snprintf(val, vsz, "EN ONLY");
             } else {
-                snprintf(val, vsz, "LAUNCH");
+                snprintf(val, vsz, "%s", g_enh.voice_lang == ENH_VOICE_JP ? "JAPANESE" : "ENGLISH");
+            }
+        } else if (g_enh_extras.mission_count <= 0) {
+            snprintf(label, lsz, "NO EXTRA MISSIONS IN USER/EXTRAS/MISSIONS");
+            snprintf(val, vsz, "NONE");
+        } else {
+            int m_idx = idx - 1;
+            if (m_idx >= 0 && m_idx < g_enh_extras.mission_count) {
+                const EnhExtraMission *m = &g_enh_extras.missions[m_idx];
+                snprintf(label, lsz, "%s", m->title);
+                if (!sh_enh_enabled()) {
+                    snprintf(val, vsz, "LOCKED");
+                } else if (enh_extras_has_override() &&
+                           _stricmp(g_enh_extras.override_mis_path, m->path) == 0) {
+                    snprintf(val, vsz, "PLAYING");
+                } else {
+                    snprintf(val, vsz, "LAUNCH");
+                }
             }
         }
     } else if (tab == 4 && idx >= 0 && idx < 9) {
@@ -538,10 +558,12 @@ void enh_overlay_render(int cw, int ch) {
 
         float vw = enh_font_measure_w(val, rs);
         float vr = 0.95f, vg = 0.82f, vb = 0.36f;
-        if (strcmp(val, "OFF") == 0 || strcmp(val, "LOCKED") == 0 || strcmp(val, "NONE") == 0) {
+        if (strcmp(val, "OFF") == 0 || strcmp(val, "LOCKED") == 0 || strcmp(val, "NONE") == 0 ||
+            strcmp(val, "EN ONLY") == 0) {
             vr = 0.62f; vg = 0.52f; vb = 0.52f;
         } else if (strcmp(val, "ACTIVE") == 0 || strcmp(val, "ON") == 0 ||
-                   strcmp(val, "LAUNCH") == 0 || strcmp(val, "PLAYING") == 0) {
+                   strcmp(val, "LAUNCH") == 0 || strcmp(val, "PLAYING") == 0 ||
+                   strcmp(val, "JAPANESE") == 0) {
             vr = 0.35f; vg = 0.95f; vb = 0.45f;
         }
         enh_font_draw(cw, ch, L.px + L.pw - 26.0f - vw, ty, rs, vr, vg, vb, 1.0f, 1, val);

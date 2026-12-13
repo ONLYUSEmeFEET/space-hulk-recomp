@@ -2,6 +2,8 @@
  * enh_extras.c - Phase 5 cross-port & custom mission discovery and loader.
  */
 #include "enh/enh_extras.h"
+#include "enh/enh_config.h"
+#include "host/ab_verify.h"
 #include "host/hostlog.h"
 
 #include <windows.h>
@@ -122,9 +124,17 @@ void enh_extras_scan(const char *game_root, const char *user_dir) {
             } while (FindNextFileA(hf, &fd));
             FindClose(hf);
         }
+
+        snprintf(g_enh_extras.voice_jp_dir, sizeof(g_enh_extras.voice_jp_dir),
+                 "%s\\extras\\voice_jp", user_dir);
+        char probe[MAX_PATH];
+        snprintf(probe, sizeof(probe), "%s\\VOICEA.FF", g_enh_extras.voice_jp_dir);
+        DWORD attr = GetFileAttributesA(probe);
+        g_enh_extras.has_voice_jp = (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) ? 1 : 0;
     }
 
-    hl_log("enh_extras: discovered %d extra mission(s)", g_enh_extras.mission_count);
+    hl_log("enh_extras: discovered %d extra mission(s), jp_voice=%d",
+           g_enh_extras.mission_count, g_enh_extras.has_voice_jp);
 }
 
 int enh_extras_set_cli_override(const char *arg, const char *game_root, const char *user_dir) {
@@ -207,4 +217,49 @@ int enh_extras_load_override(void *dst) {
     }
     hl_log("enh_extras: loaded %u bytes from '%s'", (unsigned)got, g_enh_extras.override_mis_path);
     return 1;
+}
+
+int enh_extras_redirect_voice_ff(const char *orig_path, char *out_buf, size_t out_sz) {
+    if (!orig_path || !out_buf || out_sz == 0) return 0;
+    if (!sh_enh_enabled() || g_enh.voice_lang != ENH_VOICE_JP || !g_enh_extras.has_voice_jp) return 0;
+
+    const char *base = strrchr(orig_path, '\\');
+    const char *base2 = strrchr(orig_path, '/');
+    if (base2 && (!base || base2 > base)) base = base2;
+    base = base ? base + 1 : orig_path;
+
+    if (_stricmp(base, "VOICEA.FF") != 0 && _stricmp(base, "VOICEB.FF") != 0 &&
+        _stricmp(base, "VOICEC.FF") != 0 && _stricmp(base, "VOICED.FF") != 0 &&
+        _stricmp(base, "VOICEE.FF") != 0 && _stricmp(base, "CAMPAIGN.FF") != 0) {
+        return 0;
+    }
+
+    snprintf(out_buf, out_sz, "%s\\%s", g_enh_extras.voice_jp_dir, base);
+    DWORD attr = GetFileAttributesA(out_buf);
+    if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        return 1;
+    }
+    return 0;
+}
+
+void enh_extras_request_voice_reload(void) {
+    g_enh_extras.voice_reload_requested = 1;
+}
+
+void enh_extras_poll_voice_reload(void) {
+    if (!g_enh_extras.voice_reload_requested) return;
+    g_enh_extras.voice_reload_requested = 0;
+
+    /* Stop active voice playback, close all 6 FastFile handles, and reopen via Voice_InitFastFiles. */
+    ((void (__cdecl *)(void))SH_FN(0x00407FE0u))(); /* VoiceDrv_Stop */
+    void (__cdecl *ff_fini)(uint32_t *) = (void (__cdecl *)(uint32_t *))SH_FN(0x00402160u);
+    uint32_t *ff_handles = (uint32_t *)(uintptr_t)0x0045FEE8u;
+    for (int i = 0; i < 6; ++i) {
+        if (ff_handles[i] != 0u) {
+            ff_fini((uint32_t *)(uintptr_t)ff_handles[i]);
+            ff_handles[i] = 0u;
+        }
+    }
+    ((void (__cdecl *)(int32_t))SH_FN(0x0041B5E0u))(0); /* Voice_InitFastFiles(0) */
+    hl_log("enh_extras: reloaded voice banks (%s)", g_enh.voice_lang == ENH_VOICE_JP ? "JP" : "EN");
 }
