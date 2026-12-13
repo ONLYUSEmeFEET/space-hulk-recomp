@@ -1,7 +1,7 @@
 # Packages a clean, asset-free Windows x64 Release ZIP for Space Hulk: VOTBA Recomp (Enhanced).
-# Usage: powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 [-Version v2.0.0-enhanced] [-SkipBuild]
+# Usage: powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 [-Version v3.0.0-enhanced] [-SkipBuild]
 param(
-    [string]$Version = "v2.0.0-enhanced",
+    [string]$Version = "v3.0.0-enhanced",
     [switch]$SkipBuild
 )
 
@@ -45,6 +45,10 @@ try {
     Copy-Item (Join-Path $RepoRoot "README.md") (Join-Path $stageDir "README.md")
     Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $stageDir "LICENSE")
     Copy-Item (Join-Path $RepoRoot "THIRD_PARTY_NOTICES.md") (Join-Path $stageDir "THIRD_PARTY_NOTICES.md")
+    $stageTools = Join-Path $stageDir "tools"
+    New-Item -ItemType Directory -Force -Path $stageTools | Out-Null
+    Copy-Item (Join-Path $RepoRoot "tools\import_crossport.py") (Join-Path $stageTools "import_crossport.py")
+    Copy-Item (Join-Path $RepoRoot "tools\launch_local_mp.ps1") (Join-Path $stageTools "launch_local_mp.ps1")
 
     # Strip debug symbols from staged release binary only (keep build/x64/hulk_enhanced_x64.exe with symbols for dev)
     & C:\msys64\ucrt64\bin\strip.exe --strip-unneeded (Join-Path $stageDir "hulk_enhanced_x64.exe")
@@ -75,11 +79,16 @@ try {
     }
 
     # 4. Asset-cleanliness audit on staged directory
-    $allowed = @("hulk_enhanced_x64.exe", "SDL2.dll", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md")
+    $allowedFiles = @("hulk_enhanced_x64.exe", "SDL2.dll", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "import_crossport.py", "launch_local_mp.ps1")
+    $allowedDirs  = @("tools")
     $stagedFiles = Get-ChildItem -Recurse $stageDir
     foreach ($f in $stagedFiles) {
-        if ($f.PSIsContainer -or ($allowed -notcontains $f.Name)) {
-            throw "Unexpected file/folder in staged release: $($f.FullName)"
+        if ($f.PSIsContainer) {
+            if ($allowedDirs -notcontains $f.Name) {
+                throw "Unexpected folder in staged release: $($f.FullName)"
+            }
+        } elseif ($allowedFiles -notcontains $f.Name) {
+            throw "Unexpected file in staged release: $($f.FullName)"
         }
     }
 

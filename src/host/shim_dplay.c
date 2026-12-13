@@ -16,6 +16,8 @@
  */
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <bcrypt.h>
+#include <direct.h>
 
 #include "host/dplay_shim.h"
 #include "host/host_config.h"
@@ -50,8 +52,15 @@ enum {
     /* Phase 5 MPv2 extension opcodes (ignored by vanilla v1 peers). */
     SHDP_OP_PING       = 0x20,
     SHDP_OP_PONG       = 0x21,
-    SHDP_OP_CAP        = 0x22
+    SHDP_OP_CAP        = 0x22,
+    SHDP_OP_MIS_OFFER  = 0x23,
+    SHDP_OP_MIS_CHUNK  = 0x24,
+    SHDP_OP_MIS_ACK    = 0x25
 };
+
+#define SHDP_MIS_SIZE        0x1242Cu /* 74,796 bytes */
+#define SHDP_MIS_CHUNK_BYTES 448u
+#define SHDP_MIS_CHUNK_COUNT ((SHDP_MIS_SIZE + SHDP_MIS_CHUNK_BYTES - 1u) / SHDP_MIS_CHUNK_BYTES) /* 167 */
 
 #pragma pack(push, 1)
 typedef struct ShdpHeader {
@@ -92,6 +101,25 @@ typedef struct ShdpPingPayload {
     uint32_t send_ms;
     uint32_t caps;
 } ShdpPingPayload;
+
+typedef struct ShdpMisOffer {
+    uint8_t  sha256[32];
+    uint32_t total_size;
+    char     filename[32];
+} ShdpMisOffer;
+
+typedef struct ShdpMisChunk {
+    uint16_t chunk_idx;
+    uint16_t chunk_len;
+    uint8_t  data[SHDP_MIS_CHUNK_BYTES];
+} ShdpMisChunk;
+
+typedef struct ShdpMisAck {
+    uint8_t  sha256[32];
+    uint8_t  status;     /* 0 = NEED_CHUNK, 1 = COMPLETE_OK, 2 = HASH_FAIL */
+    uint8_t  pad[3];
+    uint16_t next_chunk;
+} ShdpMisAck;
 #pragma pack(pop)
 
 typedef struct ShdpPeer {
@@ -159,10 +187,67 @@ typedef struct ShDPlay {
     int                rx_head;
     int                rx_tail;
     int                rx_count;
+
+    /* Phase 5 MPv2 Custom/Cut Mission UDP Sync state. */
+    int                mis_host_active;
+    ShdpMisOffer       mis_offer;
+    uint8_t           *mis_host_buf;
+
+    int                mis_rx_active;
+    ShdpMisOffer       mis_rx_offer;
+    uint8_t           *mis_rx_buf;
+    uint8_t            mis_rx_got[SHDP_MIS_CHUNK_COUNT];
+    uint16_t           mis_rx_count;
+    char               mis_synced_path[MAX_PATH];
 } ShDPlay;
 
 static int s_wsa_ready = 0;
 static ShDPlay *volatile s_active_dp = NULL;
+static char s_mp_cache_dir[MAX_PATH] = "";
+
+static int shdp_sha256_buf(const uint8_t *buf, uint32_t len, uint8_t out_hash[32]) {
+    BCRYPT_ALG_HANDLE alg = NULL;
+    BCRYPT_HASH_HANDLE h = NULL;
+    int rc = -1;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) == 0 &&
+        BCryptCreateHash(alg, &h, NULL, 0, NULL, 0, 0) == 0) {
+        if (BCryptHashData(h, (PUCHAR)buf, (ULONG)len, 0) == 0 &&
+            BCryptFinishHash(h, out_hash, 32, 0) == 0) {
+            rc = 0;
+        }
+    }
+    if (h) BCryptDestroyHash(h);
+    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    return rc;
+}
+
+static void shdp_cache_path_for_hash(const uint8_t sha256[32], char *out, size_t out_sz) {
+    char hex16[17];
+    for (int i = 0; i < 8; ++i) sprintf(hex16 + i * 2, "%02x", sha256[i]);
+    hex16[16] = '\0';
+    if (s_mp_cache_dir[0]) {
+        snprintf(out, out_sz, "%s\\%s.mis", s_mp_cache_dir, hex16);
+    } else {
+        snprintf(out, out_sz, "mp_cache_%s.mis", hex16);
+    }
+}
+
+void dplay_set_mp_cache_dir(const char *dir) {
+    if (!dir) return;
+    snprintf(s_mp_cache_dir, sizeof(s_mp_cache_dir), "%s", dir);
+}
+
+int dplay_client_get_synced_mission(char *out_path, size_t out_sz) {
+    if (!out_path || out_sz == 0) return 0;
+    out_path[0] = '\0';
+    ShDPlay *dp = s_active_dp;
+    if (!dp) return 0;
+    EnterCriticalSection(&dp->cs);
+    int has = (dp->mis_synced_path[0] != '\0') ? 1 : 0;
+    if (has) snprintf(out_path, out_sz, "%s", dp->mis_synced_path);
+    LeaveCriticalSection(&dp->cs);
+    return has;
+}
 
 static uint32_t local_mpv2_caps(void) {
 #ifdef SH_ENHANCED
@@ -477,6 +562,34 @@ static void handle_udp_packet(ShDPlay *dp, const struct sockaddr_in *from, const
             }
             break;
         }
+
+        case SHDP_OP_MIS_ACK: {
+            if (hdr.session_id != dp->sdesc.dwSession || hdr.payload_len < sizeof(ShdpMisAck)) break;
+            if (!dp->mis_host_active || !dp->mis_host_buf) break;
+            ShdpMisAck ack;
+            memcpy(&ack, payload, sizeof(ack));
+            if (memcmp(ack.sha256, dp->mis_offer.sha256, 32) != 0) break;
+            if (ack.status == 1u) {
+                hl_log("dplay: peer dpid=%u confirmed mission '%s' synced",
+                       (unsigned)hdr.src_dpid, dp->mis_offer.filename);
+            } else if (ack.status == 0u && ack.next_chunk < SHDP_MIS_CHUNK_COUNT) {
+                /* Send a small burst of 4 chunks per ACK to keep UDP smooth & fast. */
+                for (uint16_t b = 0; b < 4u && (uint32_t)(ack.next_chunk + b) < SHDP_MIS_CHUNK_COUNT; ++b) {
+                    uint16_t ci = (uint16_t)(ack.next_chunk + b);
+                    uint32_t off = (uint32_t)ci * SHDP_MIS_CHUNK_BYTES;
+                    uint32_t rem = SHDP_MIS_SIZE - off;
+                    uint16_t clen = (uint16_t)(rem > SHDP_MIS_CHUNK_BYTES ? SHDP_MIS_CHUNK_BYTES : rem);
+                    ShdpMisChunk chk;
+                    chk.chunk_idx = ci;
+                    chk.chunk_len = clen;
+                    memcpy(chk.data, dp->mis_host_buf + off, clen);
+                    send_udp_raw(dp->sock, from, SHDP_OP_MIS_CHUNK,
+                                 dp->sdesc.dwSession, dp->local_dpid, hdr.src_dpid,
+                                 ++dp->tx_seq, &chk, (uint16_t)(4u + clen));
+                }
+            }
+            break;
+        }
         }
     } else {
         /* CLIENT */
@@ -566,6 +679,126 @@ static void handle_udp_packet(ShDPlay *dp, const struct sockaddr_in *from, const
             if (rtt < 5000u) {
                 dp->host_rtt_ms = (dp->host_rtt_ms == 0u)
                     ? rtt : ((dp->host_rtt_ms * 3u + rtt) / 4u);
+            }
+            break;
+        }
+
+        case SHDP_OP_MIS_OFFER: {
+            if (hdr.session_id != dp->sdesc.dwSession || hdr.payload_len < sizeof(ShdpMisOffer)) break;
+            ShdpMisOffer off;
+            memcpy(&off, payload, sizeof(off));
+            if (off.total_size != SHDP_MIS_SIZE) break;
+            off.filename[sizeof(off.filename) - 1] = '\0';
+
+            char cpath[MAX_PATH];
+            shdp_cache_path_for_hash(off.sha256, cpath, sizeof(cpath));
+            /* Check if already cached with matching SHA-256. */
+            int cached_ok = 0;
+            FILE *fp = fopen(cpath, "rb");
+            if (fp) {
+                uint8_t *tmp = (uint8_t *)malloc(SHDP_MIS_SIZE);
+                if (tmp) {
+                    if (fread(tmp, 1, SHDP_MIS_SIZE, fp) == SHDP_MIS_SIZE) {
+                        uint8_t h[32];
+                        if (shdp_sha256_buf(tmp, SHDP_MIS_SIZE, h) == 0 && memcmp(h, off.sha256, 32) == 0) {
+                            cached_ok = 1;
+                        }
+                    }
+                    free(tmp);
+                }
+                fclose(fp);
+            }
+
+            ShdpMisAck ack;
+            memset(&ack, 0, sizeof(ack));
+            memcpy(ack.sha256, off.sha256, 32);
+            if (cached_ok) {
+                snprintf(dp->mis_synced_path, sizeof(dp->mis_synced_path), "%s", cpath);
+                dp->mis_rx_active = 0;
+                ack.status = 1u;
+                hl_log("dplay: mission '%s' already cached at %s", off.filename, cpath);
+            } else {
+                if (!dp->mis_rx_buf) dp->mis_rx_buf = (uint8_t *)malloc(SHDP_MIS_SIZE);
+                if (dp->mis_rx_buf) {
+                    dp->mis_rx_offer = off;
+                    memset(dp->mis_rx_got, 0, sizeof(dp->mis_rx_got));
+                    dp->mis_rx_count = 0;
+                    dp->mis_rx_active = 1;
+                    ack.status = 0u;
+                    ack.next_chunk = 0u;
+                    hl_log("dplay: requesting %u chunks for mission '%s'",
+                           (unsigned)SHDP_MIS_CHUNK_COUNT, off.filename);
+                } else {
+                    ack.status = 2u;
+                }
+            }
+            send_udp_raw(dp->sock, &dp->host_addr, SHDP_OP_MIS_ACK,
+                         dp->sdesc.dwSession, dp->local_dpid, 1,
+                         ++dp->tx_seq, &ack, (uint16_t)sizeof(ack));
+            break;
+        }
+
+        case SHDP_OP_MIS_CHUNK: {
+            if (hdr.session_id != dp->sdesc.dwSession || !dp->mis_rx_active || !dp->mis_rx_buf) break;
+            if (hdr.payload_len < 4u) break;
+            uint16_t ci = 0, clen = 0;
+            memcpy(&ci, payload, 2);
+            memcpy(&clen, payload + 2, 2);
+            if (ci >= SHDP_MIS_CHUNK_COUNT || clen == 0 || clen > SHDP_MIS_CHUNK_BYTES) break;
+            if (hdr.payload_len < (uint16_t)(4u + clen)) break;
+            uint32_t off = (uint32_t)ci * SHDP_MIS_CHUNK_BYTES;
+            if (off + clen > SHDP_MIS_SIZE) break;
+
+            if (!dp->mis_rx_got[ci]) {
+                memcpy(dp->mis_rx_buf + off, payload + 4, clen);
+                dp->mis_rx_got[ci] = 1;
+                dp->mis_rx_count++;
+            }
+
+            if (dp->mis_rx_count >= SHDP_MIS_CHUNK_COUNT) {
+                uint8_t h[32];
+                ShdpMisAck ack;
+                memset(&ack, 0, sizeof(ack));
+                memcpy(ack.sha256, dp->mis_rx_offer.sha256, 32);
+                if (shdp_sha256_buf(dp->mis_rx_buf, SHDP_MIS_SIZE, h) == 0 &&
+                    memcmp(h, dp->mis_rx_offer.sha256, 32) == 0) {
+                    if (s_mp_cache_dir[0]) _mkdir(s_mp_cache_dir);
+                    char cpath[MAX_PATH];
+                    shdp_cache_path_for_hash(h, cpath, sizeof(cpath));
+                    FILE *fp = fopen(cpath, "wb");
+                    if (fp) {
+                        fwrite(dp->mis_rx_buf, 1, SHDP_MIS_SIZE, fp);
+                        fclose(fp);
+                        snprintf(dp->mis_synced_path, sizeof(dp->mis_synced_path), "%s", cpath);
+                        ack.status = 1u;
+                        hl_log("dplay: synced & verified mission '%s' -> %s",
+                               dp->mis_rx_offer.filename, cpath);
+                    } else {
+                        ack.status = 2u;
+                    }
+                } else {
+                    ack.status = 2u;
+                    hl_log("dplay: ERROR SHA-256 mismatch on synced mission '%s'",
+                           dp->mis_rx_offer.filename);
+                }
+                dp->mis_rx_active = 0;
+                send_udp_raw(dp->sock, &dp->host_addr, SHDP_OP_MIS_ACK,
+                             dp->sdesc.dwSession, dp->local_dpid, 1,
+                             ++dp->tx_seq, &ack, (uint16_t)sizeof(ack));
+            } else {
+                /* Find first missing chunk and request next burst every 4th chunk or end. */
+                uint16_t next = 0;
+                while (next < SHDP_MIS_CHUNK_COUNT && dp->mis_rx_got[next]) ++next;
+                if ((dp->mis_rx_count & 3u) == 0u || next == SHDP_MIS_CHUNK_COUNT - 1u) {
+                    ShdpMisAck ack;
+                    memset(&ack, 0, sizeof(ack));
+                    memcpy(ack.sha256, dp->mis_rx_offer.sha256, 32);
+                    ack.status = 0u;
+                    ack.next_chunk = next;
+                    send_udp_raw(dp->sock, &dp->host_addr, SHDP_OP_MIS_ACK,
+                                 dp->sdesc.dwSession, dp->local_dpid, 1,
+                                 ++dp->tx_seq, &ack, (uint16_t)sizeof(ack));
+                }
             }
             break;
         }
@@ -762,11 +995,49 @@ static ULONG WINAPI dp_Release(ShDPlay *self) {
     if (r <= 0) {
         if (s_active_dp == self) s_active_dp = NULL;
         stop_session_io(self);
+        free(self->mis_host_buf);
+        free(self->mis_rx_buf);
         DeleteCriticalSection(&self->cs);
         sh_low_free(self);
         return 0;
     }
     return (ULONG)r;
+}
+
+int dplay_host_offer_mission(const char *filename, const uint8_t sha256[32], const uint8_t *data, uint32_t size) {
+    if (!filename || !sha256 || !data || size != SHDP_MIS_SIZE) return -1;
+    ShDPlay *dp = s_active_dp;
+    if (!dp) return -1;
+    EnterCriticalSection(&dp->cs);
+    if (!dp->session_open || !dp->is_host || dp->sock == INVALID_SOCKET) {
+        LeaveCriticalSection(&dp->cs);
+        return -1;
+    }
+    if (!dp->mis_host_buf) dp->mis_host_buf = (uint8_t *)malloc(SHDP_MIS_SIZE);
+    if (!dp->mis_host_buf) {
+        LeaveCriticalSection(&dp->cs);
+        return -1;
+    }
+    memcpy(dp->mis_host_buf, data, SHDP_MIS_SIZE);
+    memset(&dp->mis_offer, 0, sizeof(dp->mis_offer));
+    memcpy(dp->mis_offer.sha256, sha256, 32);
+    dp->mis_offer.total_size = SHDP_MIS_SIZE;
+    snprintf(dp->mis_offer.filename, sizeof(dp->mis_offer.filename), "%s", filename);
+    dp->mis_host_active = 1;
+
+    int sent = 0;
+    for (int i = 0; i < SHDP_MAX_PLAYERS; ++i) {
+        if (dp->peers[i].used && dp->peers[i].dpid != dp->local_dpid &&
+            dp->peers[i].addr.sin_port != 0 && (dp->peers[i].caps & SHDP_CAP_MIS_SYNC) != 0u) {
+            send_udp_raw(dp->sock, &dp->peers[i].addr, SHDP_OP_MIS_OFFER,
+                         dp->sdesc.dwSession, dp->local_dpid, dp->peers[i].dpid,
+                         ++dp->tx_seq, &dp->mis_offer, (uint16_t)sizeof(dp->mis_offer));
+            ++sent;
+        }
+    }
+    LeaveCriticalSection(&dp->cs);
+    hl_log("dplay: offered custom mission '%s' to %d MPv2 peer(s)", filename, sent);
+    return sent;
 }
 
 static HRESULT WINAPI dp_StubNotImpl(void *self) {

@@ -124,4 +124,9 @@ typedef struct ShdpNetSnapshot {
 /* Thread-safe read-only snapshot of active DirectPlay UDP session for HUD / F10 overlay. */
 void dplay_get_net_snapshot(ShdpNetSnapshot *out);
 
+/* Phase 5 MPv2 Custom/Cut Mission UDP Sync (74,796-byte .mis chunked transfer + SHA-256). */
+int  dplay_host_offer_mission(const char *filename, const uint8_t sha256[32], const uint8_t *data, uint32_t size);
+int  dplay_client_get_synced_mission(char *out_path, size_t out_sz);
+void dplay_set_mp_cache_dir(const char *dir);
+
 #endif /* SH_DPLAY_SHIM_H */

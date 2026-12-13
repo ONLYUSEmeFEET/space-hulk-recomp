@@ -1,5 +1,9 @@
 /*
  * enh_overlay.c - Pure-C11 Blood Angels Gothic Settings Overlay (F10).
+ *
+ * Player-centric 5-tab layout with concise labels, inline slider bars,
+ * cycle arrows, action badges, subtle section dividers, and a live
+ * contextual description bar for the currently highlighted setting.
  */
 #include "enh/enh_overlay.h"
 #include "enh/enh_config.h"
@@ -20,9 +24,21 @@
 #define G_U8(va)  (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_U32(va) (*(volatile uint32_t *)(uintptr_t)(va))
 
+#define OV_NUM_TABS 5
+#define OV_MAX_ROWS 9
+
+typedef enum OvCtrlKind {
+    OV_CTRL_TOGGLE = 0,
+    OV_CTRL_CYCLE,
+    OV_CTRL_SLIDER,
+    OV_CTRL_TEXT,
+    OV_CTRL_ACTION,
+    OV_CTRL_INFO
+} OvCtrlKind;
+
 static int    s_ready = 0;
 static int    s_open  = 0;
-static int    s_tab   = 0; /* 0=Display, 1=Timing/PIP, 2=Controls, 3=Extras/MP, 4=Cheats */
+static int    s_tab   = 0; /* 0=Video, 1=HUD/Cams, 2=Controls, 3=Extras, 4=Cheats */
 static int    s_sel   = 0;
 static int    s_scroll = 0;
 static int    s_editing_ip = 0;
@@ -50,20 +66,53 @@ static const char *k_rect_fs =
     "    frag_color = u_col;\n"
     "}\n";
 
-#define OV_NUM_TABS 5
-#define OV_MAX_ROWS 9
-
 static const char *k_tab_names[OV_NUM_TABS] = {
-    "1:DISPLAY", "2:TIMING/PIP", "3:CONTROLS", "4:EXTRAS/MP", "5:CHEATS"
+    "1:VIDEO", "2:HUD/CAMS", "3:CONTROLS", "4:EXTRAS", "5:CHEATS"
 };
+
+static const char *k_cheat_names[9] = {
+    "INVINCIBLE",
+    "SQUAD INVINCIBLE",
+    "INFINITE AMMO",
+    "NO OVERHEAT",
+    "UNLIMITED FREEZE",
+    "AUTO-WIN MELEE",
+    "FREEZE STEALERS",
+    "NO SPAWNS",
+    "INSTANT WIN"
+};
+
+static const char *k_cheat_descs[9] = {
+    "YOUR CONTROLLED TERMINATOR CANNOT TAKE DAMAGE.",
+    "ALL AI SQUADMATES ARE INVULNERABLE TO DAMAGE.",
+    "WEAPONS NEVER RUN OUT OF AMMO OR FLAMER FUEL.",
+    "STORM BOLTERS AND ASSAULT CANNONS NEVER JAM OR OVERHEAT.",
+    "FREEZE-TIME GAUGE NEVER DRAINS IN TACTICAL MODE.",
+    "AUTOMATICALLY WIN EVERY CLOSE ASSAULT ENCOUNTER.",
+    "GENESTEALERS FREEZE IN PLACE AND STOP ATTACKING.",
+    "PREVENTS NEW GENESTEALER BLIPS FROM SPAWNING.",
+    "IMMEDIATELY COMPLETES THE CURRENT MISSION OBJECTIVES."
+};
+
+static const uint32_t k_cheat_bits[9] = {
+    0x0002u, 0x0004u, 0x0040u, 0x0100u, 0x0080u,
+    0x0001u, 0x0020u, 0x0010u, 0x0008u
+};
+
+static int cheats_allowed(void) {
+    if (!sh_enh_enabled()) return 0;
+    if (g_cfg.net_enabled) return 0;
+    if (G_U8(0x0045D4D4u) != 0u) return 0;
+    return 1;
+}
 
 static int get_tab_count(int tab) {
     switch (tab) {
-    case 0: return 8;
-    case 1: return 8;
-    case 2: return 5;
-    case 3: return 4 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
-    case 4: return 9;
+    case 0: return 8; /* Video: Preset, Widescreen, FOV, Filter, Lighting, Scanlines, Smooth Motion, Frame Pacing */
+    case 1: return 7; /* HUD/Cams: HUD Layout, Radar, Helmet Cams, Cam Layout, Cam Size, Cam Scanlines, KIA Feeds */
+    case 2: return 5; /* Controls: Mouse Look, Sensitivity, Invert Y, Twin-Stick Pad, Wall Auto-Turn */
+    case 3: return 3 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
+    case 4: return 9; /* Cheats */
     default: return 1;
     }
 }
@@ -81,28 +130,23 @@ static void clamp_scroll(int cnt) {
     if (s_scroll > cnt - OV_MAX_ROWS) s_scroll = cnt - OV_MAX_ROWS;
 }
 
-static const char *k_cheat_names[9] = {
-    "AUTO-WIN CLOSE ASSAULT",
-    "PLAYER INVINCIBLE",
-    "SQUADMATES INVINCIBLE",
-    "FAST MISSION WIN",
-    "NO GENESTEALER SPAWNS",
-    "FREEZE GENESTEALERS",
-    "INFINITE AMMO",
-    "UNLIMITED FREEZE-TIME",
-    "NO WEAPON OVERHEAT/JAM"
-};
+/* Frame pacing combines VSync + FPS cap into 7 clean steps:
+ * 0=VSYNC, 1=60, 2=120, 3=144, 4=165, 5=240, 6=UNCAPPED */
+static int get_frame_pacing_idx(void) {
+    if (g_enh.vsync && g_enh.fps_cap <= 0) return 0;
+    if (g_enh.fps_cap == 60)  return 1;
+    if (g_enh.fps_cap == 120) return 2;
+    if (g_enh.fps_cap == 144) return 3;
+    if (g_enh.fps_cap == 165) return 4;
+    if (g_enh.fps_cap == 240) return 5;
+    return 6;
+}
 
-static const uint32_t k_cheat_bits[9] = {
-    0x0001u, 0x0002u, 0x0004u, 0x0008u, 0x0010u,
-    0x0020u, 0x0040u, 0x0080u, 0x0100u
-};
-
-static int cheats_allowed(void) {
-    if (!sh_enh_enabled()) return 0;
-    if (g_cfg.net_enabled) return 0;
-    if (G_U8(0x0045D4D4u) != 0u) return 0;
-    return 1;
+static void set_frame_pacing_idx(int idx) {
+    static const int k_caps[7] = { 0, 60, 120, 144, 165, 240, 0 };
+    idx = (idx + 7) % 7;
+    g_enh.vsync   = (idx == 0) ? 1 : 0;
+    g_enh.fps_cap = k_caps[idx];
 }
 
 static GLuint compile_sh(GLenum type, const char *src) {
@@ -190,29 +234,21 @@ static void adjust_item(int tab, int idx, int dir) {
             if (g_enh.fov_scale < 0.75f) g_enh.fov_scale = 0.75f;
             if (g_enh.fov_scale > 1.35f) g_enh.fov_scale = 1.35f;
             break;
-        case 3: g_enh.hud_4_3_safe = !g_enh.hud_4_3_safe; break;
-        case 4: g_enh.fixed_radar = !g_enh.fixed_radar; break;
-        case 5: g_enh.texture_filter = (EnhTexFilter)(((int)g_enh.texture_filter + (dir < 0 ? 2 : 1)) % 3); break;
-        case 6: g_enh.lighting_mode = (g_enh.lighting_mode == ENH_LIGHT_SMOOTH) ? ENH_LIGHT_PALETTE : ENH_LIGHT_SMOOTH; break;
-        case 7: g_enh.crt_scanlines = !g_enh.crt_scanlines; break;
+        case 3: g_enh.texture_filter = (EnhTexFilter)(((int)g_enh.texture_filter + (dir < 0 ? 2 : 1)) % 3); break;
+        case 4: g_enh.lighting_mode = (g_enh.lighting_mode == ENH_LIGHT_SMOOTH) ? ENH_LIGHT_PALETTE : ENH_LIGHT_SMOOTH; break;
+        case 5: g_enh.crt_scanlines = !g_enh.crt_scanlines; break;
+        case 6: g_enh.camera_interp = !g_enh.camera_interp; break;
+        case 7: set_frame_pacing_idx(get_frame_pacing_idx() + (dir < 0 ? -1 : 1)); break;
         }
     } else if (tab == 1) {
-        static const int k_caps[6] = { 0, 60, 120, 144, 165, 240 };
         switch (idx) {
-        case 0: g_enh.camera_interp = !g_enh.camera_interp; break;
-        case 1: g_enh.vsync = !g_enh.vsync; break;
-        case 2: {
-            int ci = 0;
-            for (int i = 0; i < 6; ++i) if (k_caps[i] == g_enh.fps_cap) ci = i;
-            ci = (ci + (dir < 0 ? 5 : 1)) % 6;
-            g_enh.fps_cap = k_caps[ci];
-            break;
-        }
-        case 3: g_enh.pip_enabled = !g_enh.pip_enabled; break;
-        case 4: g_enh.pip_layout = (EnhPipLayout)(((int)g_enh.pip_layout + (dir < 0 ? 2 : 1)) % 3); break;
-        case 5: g_enh.pip_size = (EnhPipSize)(((int)g_enh.pip_size + (dir < 0 ? 2 : 1)) % 3); break;
-        case 6: g_enh.pip_visor_fx = !g_enh.pip_visor_fx; break;
-        case 7: g_enh.pip_keep_kia = !g_enh.pip_keep_kia; break;
+        case 0: g_enh.hud_4_3_safe = !g_enh.hud_4_3_safe; break;
+        case 1: g_enh.fixed_radar = !g_enh.fixed_radar; break;
+        case 2: g_enh.pip_enabled = !g_enh.pip_enabled; break;
+        case 3: g_enh.pip_layout = (EnhPipLayout)(((int)g_enh.pip_layout + (dir < 0 ? 2 : 1)) % 3); break;
+        case 4: g_enh.pip_size = (EnhPipSize)(((int)g_enh.pip_size + (dir < 0 ? 2 : 1)) % 3); break;
+        case 5: g_enh.pip_visor_fx = !g_enh.pip_visor_fx; break;
+        case 6: g_enh.pip_keep_kia = !g_enh.pip_keep_kia; break;
         }
     } else if (tab == 2) {
         switch (idx) {
@@ -241,7 +277,6 @@ static void adjust_item(int tab, int idx, int dir) {
         }
         if (idx == 2) {
             if (dir < 0) {
-                /* Cycle quick presets: LAN AUTO <-> 127.0.0.1 */
                 if (g_cfg.net_connect_host[0]) {
                     g_cfg.net_connect_host[0] = '\0';
                     g_cfg.net_connect_port = 0;
@@ -251,7 +286,6 @@ static void adjust_item(int tab, int idx, int dir) {
                 }
                 return;
             }
-            /* Enter inline IP:port edit mode */
             s_editing_ip = 1;
             if (g_cfg.net_connect_host[0]) {
                 if (g_cfg.net_connect_port > 0)
@@ -263,10 +297,9 @@ static void adjust_item(int tab, int idx, int dir) {
             }
             return;
         }
-        if (idx == 3) return; /* read-only live MP session status */
-        if (dir <= 0) return; /* Launch only on Enter/Space/Right/LeftClick */
+        if (dir <= 0) return;
         if (!sh_enh_enabled() || g_enh_extras.mission_count <= 0) return;
-        int m_idx = idx - 4;
+        int m_idx = idx - 3;
         if (m_idx >= 0 && m_idx < g_enh_extras.mission_count) {
             if (enh_extras_request_launch(m_idx) == 0) {
                 enh_overlay_close();
@@ -280,119 +313,292 @@ static void adjust_item(int tab, int idx, int dir) {
         G_U32(0x004A2848u) = nv;
         G_U32(0x004A2F74u) = nv;
         G_U32(0x004A45E8u) = nv;
-        return; /* cheats are session-only, not written to INI */
+        return;
     }
     enh_config_save();
 }
 
-static void get_item_text(int tab, int idx, char *label, size_t lsz, char *val, size_t vsz) {
-    label[0] = '\0';
-    val[0]   = '\0';
+typedef struct OvRowInfo {
+    char       label[64];
+    char       val[64];
+    char       desc[120];
+    OvCtrlKind kind;
+    float      slider_frac; /* 0..1 for OV_CTRL_SLIDER */
+    int        is_positive; /* green tint */
+    int        is_muted;    /* grey tint */
+    int        is_alert;    /* red tint */
+    int        has_divider_above;
+} OvRowInfo;
+
+static void get_row_info(int tab, int idx, OvRowInfo *R) {
+    memset(R, 0, sizeof(*R));
     if (tab == 0) {
         switch (idx) {
-        case 0: snprintf(label, lsz, "MASTER PRESET (F8)");     snprintf(val, vsz, "%s", g_enh.preset_enhanced ? "ENHANCED" : "AUTHENTIC"); break;
-        case 1: snprintf(label, lsz, "HOR+ WIDESCREEN 16:9");   snprintf(val, vsz, "%s", g_enh.widescreen ? "ON" : "OFF"); break;
-        case 2: snprintf(label, lsz, "FOV SCALE");              snprintf(val, vsz, "%.2fX", g_enh.fov_scale); break;
-        case 3: snprintf(label, lsz, "HUD ANCHORING");          snprintf(val, vsz, "%s", g_enh.hud_4_3_safe ? "4:3 SAFE" : "EDGE-ANCHORED"); break;
-        case 4: snprintf(label, lsz, "MINI-RADAR MODE");        snprintf(val, vsz, "%s", g_enh.fixed_radar ? "FIXED NORTH-UP" : "ROTATING"); break;
-        case 5: snprintf(label, lsz, "TEXTURE FILTER");         snprintf(val, vsz, "%s",
-                         g_enh.texture_filter == ENH_FILTER_LINEAR ? "LINEAR" :
-                         (g_enh.texture_filter == ENH_FILTER_SHARP_BILINEAR ? "SHARP" : "NEAREST")); break;
-        case 6: snprintf(label, lsz, "CORRIDOR LIGHTING");      snprintf(val, vsz, "%s", g_enh.lighting_mode == ENH_LIGHT_SMOOTH ? "SMOOTH 60+ FPS" : "PALETTE LUT"); break;
-        case 7: snprintf(label, lsz, "CRT SCANLINES");          snprintf(val, vsz, "%s", g_enh.crt_scanlines ? "ON" : "OFF"); break;
+        case 0:
+            snprintf(R->label, sizeof(R->label), "PRESET");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.preset_enhanced ? "ENHANCED" : "AUTHENTIC");
+            snprintf(R->desc, sizeof(R->desc), "HOTKEY F8: SWITCH BETWEEN ENHANCED HD AND BIT-EXACT 1996 MODE.");
+            R->kind = OV_CTRL_CYCLE;
+            R->is_positive = g_enh.preset_enhanced;
+            break;
+        case 1:
+            snprintf(R->label, sizeof(R->label), "WIDESCREEN");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.widescreen ? "16:9" : "4:3");
+            snprintf(R->desc, sizeof(R->desc), "EXPANDS HORIZONTAL 3D VIEW TO FILL WIDESCREEN DISPLAYS (HOR+).");
+            R->kind = OV_CTRL_CYCLE;
+            R->is_positive = g_enh.widescreen;
+            break;
+        case 2:
+            snprintf(R->label, sizeof(R->label), "FIELD OF VIEW");
+            snprintf(R->val, sizeof(R->val), "%.2fX", g_enh.fov_scale);
+            snprintf(R->desc, sizeof(R->desc), "ADJUSTS 3D CAMERA ZOOM (0.75X TO 1.35X).");
+            R->kind = OV_CTRL_SLIDER;
+            R->slider_frac = (g_enh.fov_scale - 0.75f) / (1.35f - 0.75f);
+            break;
+        case 3:
+            snprintf(R->label, sizeof(R->label), "TEXTURE FILTER");
+            snprintf(R->val, sizeof(R->val), "%s",
+                     g_enh.texture_filter == ENH_FILTER_LINEAR ? "LINEAR" :
+                     (g_enh.texture_filter == ENH_FILTER_SHARP_BILINEAR ? "SHARP" : "NEAREST"));
+            snprintf(R->desc, sizeof(R->desc), "NEAREST KEEPS CRISP 1996 PIXELS; SHARP/LINEAR SMOOTH WALLS.");
+            R->kind = OV_CTRL_CYCLE;
+            break;
+        case 4:
+            snprintf(R->label, sizeof(R->label), "LIGHTING");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.lighting_mode == ENH_LIGHT_SMOOTH ? "SMOOTH" : "CLASSIC");
+            snprintf(R->desc, sizeof(R->desc), "SMOOTH BLENDS CORRIDOR SHADING; CLASSIC USES THE 8-STEP 1996 LUT.");
+            R->kind = OV_CTRL_CYCLE;
+            break;
+        case 5:
+            snprintf(R->label, sizeof(R->label), "CRT SCANLINES");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.crt_scanlines ? "ON" : "OFF");
+            snprintf(R->desc, sizeof(R->desc), "ADDS SUBTLE RETRO CRT SCANLINES OVER THE VIEWPORT.");
+            R->kind = OV_CTRL_TOGGLE;
+            R->is_positive = g_enh.crt_scanlines;
+            R->is_muted = !g_enh.crt_scanlines;
+            break;
+        case 6:
+            R->has_divider_above = 1;
+            snprintf(R->label, sizeof(R->label), "SMOOTH MOTION");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.camera_interp ? "60+ FPS" : "12.5 HZ");
+            snprintf(R->desc, sizeof(R->desc), "INTERPOLATES CAMERA & SPRITES AT 60/165+ FPS OVER THE 12.5 HZ SIM.");
+            R->kind = OV_CTRL_CYCLE;
+            R->is_positive = g_enh.camera_interp;
+            break;
+        case 7: {
+            static const char *k_pace[7] = { "VSYNC", "60 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS", "UNCAPPED" };
+            int pi = get_frame_pacing_idx();
+            snprintf(R->label, sizeof(R->label), "FRAME PACING");
+            snprintf(R->val, sizeof(R->val), "%s", k_pace[pi]);
+            snprintf(R->desc, sizeof(R->desc), "LOCKS PRESENTATION TO MONITOR VSYNC OR A CUSTOM FPS CAP.");
+            R->kind = OV_CTRL_CYCLE;
+            break;
+        }
         }
     } else if (tab == 1) {
         switch (idx) {
-        case 0: snprintf(label, lsz, "60/165+ FPS INTERP");     snprintf(val, vsz, "%s", g_enh.camera_interp ? "ON" : "OFF (12.5 HZ)"); break;
-        case 1: snprintf(label, lsz, "VSYNC");                  snprintf(val, vsz, "%s", g_enh.vsync ? "ON" : "OFF"); break;
-        case 2: snprintf(label, lsz, "FPS CAP");                if (g_enh.fps_cap <= 0) snprintf(val, vsz, "AUTO (VSYNC)"); else snprintf(val, vsz, "%d FPS", g_enh.fps_cap); break;
-        case 3: snprintf(label, lsz, "SQUAD PIP CAMS (F9)");    snprintf(val, vsz, "%s", g_enh.pip_enabled ? "ON" : "OFF"); break;
-        case 4: snprintf(label, lsz, "PIP LAYOUT (SHIFT+F9)");  snprintf(val, vsz, "%s",
-                         g_enh.pip_layout == ENH_PIP_TOP ? "TOP ROW" :
-                         (g_enh.pip_layout == ENH_PIP_SIDES ? "SPLIT SIDES" : "RIGHT 2X2")); break;
-        case 5: snprintf(label, lsz, "PIP SIZE");               snprintf(val, vsz, "%s",
-                         g_enh.pip_size == ENH_PIP_SMALL ? "SMALL" :
-                         (g_enh.pip_size == ENH_PIP_LARGE ? "LARGE" : "MEDIUM")); break;
-        case 6: snprintf(label, lsz, "PIP VISOR SCANLINES");    snprintf(val, vsz, "%s", g_enh.pip_visor_fx ? "ON" : "OFF"); break;
-        case 7: snprintf(label, lsz, "PIP FALLEN MARINES");     snprintf(val, vsz, "%s", g_enh.pip_keep_kia ? "KEEP STATIC" : "HIDE DEAD"); break;
+        case 0:
+            snprintf(R->label, sizeof(R->label), "HUD LAYOUT");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.hud_4_3_safe ? "4:3 SAFE" : "WIDE");
+            snprintf(R->desc, sizeof(R->desc), "ANCHORS RADAR AND WEAPON HUD TO SCREEN EDGES OR CENTERED 4:3.");
+            R->kind = OV_CTRL_CYCLE;
+            break;
+        case 1:
+            snprintf(R->label, sizeof(R->label), "MINI-RADAR");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.fixed_radar ? "NORTH-UP" : "ROTATING");
+            snprintf(R->desc, sizeof(R->desc), "NORTH-UP KEEPS THE RADAR FIXED LIKE THE TACTICAL MAP.");
+            R->kind = OV_CTRL_CYCLE;
+            R->is_positive = g_enh.fixed_radar;
+            break;
+        case 2:
+            R->has_divider_above = 1;
+            snprintf(R->label, sizeof(R->label), "HELMET CAMS");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.pip_enabled ? "ON" : "OFF");
+            snprintf(R->desc, sizeof(R->desc), "HOTKEY F9: LIVE SQUADMATE PIP FEEDS (CLICK OR F1-F5 TO SWITCH).");
+            R->kind = OV_CTRL_TOGGLE;
+            R->is_positive = g_enh.pip_enabled;
+            R->is_muted = !g_enh.pip_enabled;
+            break;
+        case 3:
+            snprintf(R->label, sizeof(R->label), "CAM LAYOUT");
+            snprintf(R->val, sizeof(R->val), "%s",
+                     g_enh.pip_layout == ENH_PIP_TOP ? "TOP ROW" :
+                     (g_enh.pip_layout == ENH_PIP_SIDES ? "SIDES" : "2X2 GRID"));
+            snprintf(R->desc, sizeof(R->desc), "HOTKEY SHIFT+F9: CYCLE HELMET CAM ARRANGEMENT ON SCREEN.");
+            R->kind = OV_CTRL_CYCLE;
+            break;
+        case 4:
+            snprintf(R->label, sizeof(R->label), "CAM SIZE");
+            snprintf(R->val, sizeof(R->val), "%s",
+                     g_enh.pip_size == ENH_PIP_SMALL ? "SMALL" :
+                     (g_enh.pip_size == ENH_PIP_LARGE ? "LARGE" : "MEDIUM"));
+            snprintf(R->desc, sizeof(R->desc), "ADJUSTS THE SIZE OF SQUAD HELMET-CAM WINDOWS.");
+            R->kind = OV_CTRL_CYCLE;
+            break;
+        case 5:
+            snprintf(R->label, sizeof(R->label), "CAM SCANLINES");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.pip_visor_fx ? "ON" : "OFF");
+            snprintf(R->desc, sizeof(R->desc), "ADDS SUBTLE VISOR SCANLINES TO HELMET-CAM FEEDS.");
+            R->kind = OV_CTRL_TOGGLE;
+            R->is_positive = g_enh.pip_visor_fx;
+            R->is_muted = !g_enh.pip_visor_fx;
+            break;
+        case 6:
+            snprintf(R->label, sizeof(R->label), "KIA FEEDS");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.pip_keep_kia ? "STATIC" : "HIDE");
+            snprintf(R->desc, sizeof(R->desc), "KEEPS FALLEN MARINES AS ANIMATED STATIC OR HIDES THEIR FEED.");
+            R->kind = OV_CTRL_CYCLE;
+            break;
         }
     } else if (tab == 2) {
         switch (idx) {
-        case 0: snprintf(label, lsz, "MOUSE TURNING/PITCH");    snprintf(val, vsz, "%s", g_enh.mouse_turn ? "ON" : "OFF"); break;
-        case 1: snprintf(label, lsz, "MOUSE SENSITIVITY");      snprintf(val, vsz, "%.2f", g_enh.mouse_sensitivity); break;
-        case 2: snprintf(label, lsz, "INVERT LOOK Y-AXIS");     snprintf(val, vsz, "%s", g_enh.mouse_invert_y ? "ON" : "OFF"); break;
-        case 3: snprintf(label, lsz, "TWIN-STICK GAMEPAD");     snprintf(val, vsz, "%s", g_enh.gamepad_twin_stick ? "ON" : "OFF"); break;
-        case 4: snprintf(label, lsz, "NO WALL AUTO-TURN (SP)"); snprintf(val, vsz, "%s", g_enh.no_auto_turn ? "ON" : "OFF"); break;
+        case 0:
+            snprintf(R->label, sizeof(R->label), "MOUSE LOOK");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.mouse_turn ? "ON" : "OFF");
+            snprintf(R->desc, sizeof(R->desc), "CAPTURED RAW MOUSE TURNING & PITCH IN 1ST-PERSON (MP SAFE).");
+            R->kind = OV_CTRL_TOGGLE;
+            R->is_positive = g_enh.mouse_turn;
+            R->is_muted = !g_enh.mouse_turn;
+            break;
+        case 1:
+            snprintf(R->label, sizeof(R->label), "SENSITIVITY");
+            snprintf(R->val, sizeof(R->val), "%.2f", g_enh.mouse_sensitivity);
+            snprintf(R->desc, sizeof(R->desc), "ADJUSTS RAW MOUSE TURNING SPEED (0.20 TO 4.00).");
+            R->kind = OV_CTRL_SLIDER;
+            R->slider_frac = (g_enh.mouse_sensitivity - 0.20f) / (4.00f - 0.20f);
+            break;
+        case 2:
+            snprintf(R->label, sizeof(R->label), "INVERT LOOK Y");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.mouse_invert_y ? "ON" : "OFF");
+            snprintf(R->desc, sizeof(R->desc), "INVERTS VERTICAL PITCH FOR MOUSE AND GAMEPAD RIGHT STICK.");
+            R->kind = OV_CTRL_TOGGLE;
+            R->is_positive = g_enh.mouse_invert_y;
+            R->is_muted = !g_enh.mouse_invert_y;
+            break;
+        case 3:
+            snprintf(R->label, sizeof(R->label), "TWIN-STICK PAD");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.gamepad_twin_stick ? "ON" : "OFF");
+            snprintf(R->desc, sizeof(R->desc), "RIGHT STICK TURNS AND PITCHES IN 1ST-PERSON ON CONTROLLERS.");
+            R->kind = OV_CTRL_TOGGLE;
+            R->is_positive = g_enh.gamepad_twin_stick;
+            R->is_muted = !g_enh.gamepad_twin_stick;
+            break;
+        case 4:
+            snprintf(R->label, sizeof(R->label), "WALL AUTO-TURN");
+            snprintf(R->val, sizeof(R->val), "%s", g_enh.no_auto_turn ? "OFF" : "ON");
+            snprintf(R->desc, sizeof(R->desc), "SINGLE-PLAYER: AUTOMATICALLY TURNS CORNERS WHEN WALKING INTO WALLS.");
+            R->kind = OV_CTRL_TOGGLE;
+            R->is_positive = !g_enh.no_auto_turn;
+            R->is_muted = g_enh.no_auto_turn;
+            break;
         }
     } else if (tab == 3) {
         if (idx == 0) {
-            snprintf(label, lsz, "VOICE LANGUAGE (3DO JP PACK)");
+            snprintf(R->label, sizeof(R->label), "VOICE AUDIO");
             if (!sh_enh_enabled()) {
-                snprintf(val, vsz, "LOCKED");
+                snprintf(R->val, sizeof(R->val), "LOCKED");
+                R->is_muted = 1;
             } else if (!g_enh_extras.has_voice_jp) {
-                snprintf(val, vsz, "EN ONLY");
+                snprintf(R->val, sizeof(R->val), "ENGLISH");
+                R->is_muted = 1;
+                snprintf(R->desc, sizeof(R->desc), "IMPORT 3DO JAPAN DISC WITH IMPORT_CROSSPORT.PY FOR JP VOICES.");
             } else {
-                snprintf(val, vsz, "%s", g_enh.voice_lang == ENH_VOICE_JP ? "JAPANESE" : "ENGLISH");
+                snprintf(R->val, sizeof(R->val), "%s", g_enh.voice_lang == ENH_VOICE_JP ? "JAPANESE" : "ENGLISH");
+                R->is_positive = (g_enh.voice_lang == ENH_VOICE_JP);
+                snprintf(R->desc, sizeof(R->desc), "LIVE SWITCH BETWEEN PC ENGLISH AND 3DO JAPANESE VOICE BANKS.");
             }
+            R->kind = OV_CTRL_CYCLE;
         } else if (idx == 1) {
-            snprintf(label, lsz, "MP NETWORK MODE");
-            if (g_cfg.net_enabled) snprintf(val, vsz, "ON (PORT %d)", g_cfg.net_port);
-            else snprintf(val, vsz, "OFF");
-        } else if (idx == 2) {
-            snprintf(label, lsz, "MP QUICK-CONNECT IP");
-            if (s_editing_ip) {
-                snprintf(val, vsz, "%s_", s_ip_buf);
-            } else if (g_cfg.net_connect_host[0]) {
-                if (g_cfg.net_connect_port > 0)
-                    snprintf(val, vsz, "%s:%d", g_cfg.net_connect_host, g_cfg.net_connect_port);
-                else
-                    snprintf(val, vsz, "%s", g_cfg.net_connect_host);
-            } else {
-                snprintf(val, vsz, "LAN AUTO");
-            }
-        } else if (idx == 3) {
-            snprintf(label, lsz, "MP SESSION STATUS");
             ShdpNetSnapshot ns;
             dplay_get_net_snapshot(&ns);
-            if (!ns.active) {
-                snprintf(val, vsz, "OFFLINE");
-            } else if (ns.session_lost) {
-                snprintf(val, vsz, "LINK LOST");
-            } else if (ns.is_host) {
-                uint32_t max_rtt = 0;
-                for (int p = 0; p < ns.peer_count; ++p)
-                    if (!ns.peers[p].is_local && ns.peers[p].rtt_ms > max_rtt) max_rtt = ns.peers[p].rtt_ms;
-                if (max_rtt > 0) snprintf(val, vsz, "HOST %dP (%u MS)", ns.peer_count, (unsigned)max_rtt);
-                else snprintf(val, vsz, "HOST %dP (OK)", ns.peer_count > 0 ? ns.peer_count : 1);
+            snprintf(R->label, sizeof(R->label), "NETPLAY");
+            if (ns.active) {
+                if (ns.session_lost) {
+                    snprintf(R->val, sizeof(R->val), "LINK LOST");
+                    R->is_alert = 1;
+                } else if (ns.is_host) {
+                    uint32_t max_rtt = 0;
+                    for (int p = 0; p < ns.peer_count; ++p)
+                        if (!ns.peers[p].is_local && ns.peers[p].rtt_ms > max_rtt) max_rtt = ns.peers[p].rtt_ms;
+                    if (max_rtt > 0) snprintf(R->val, sizeof(R->val), "HOST %dP %uMS", ns.peer_count, (unsigned)max_rtt);
+                    else snprintf(R->val, sizeof(R->val), "HOST %dP OK", ns.peer_count > 0 ? ns.peer_count : 1);
+                    R->is_positive = 1;
+                } else {
+                    if (ns.host_rtt_ms > 0) snprintf(R->val, sizeof(R->val), "JOINED %uMS", (unsigned)ns.host_rtt_ms);
+                    else snprintf(R->val, sizeof(R->val), "JOINED OK");
+                    R->is_positive = 1;
+                }
+            } else if (g_cfg.net_enabled) {
+                snprintf(R->val, sizeof(R->val), "ON (%d)", g_cfg.net_port);
+                R->is_positive = 1;
             } else {
-                if (ns.host_rtt_ms > 0) snprintf(val, vsz, "CLIENT (%u MS)", (unsigned)ns.host_rtt_ms);
-                else snprintf(val, vsz, "CLIENT (OK)");
+                snprintf(R->val, sizeof(R->val), "OFF");
+                R->is_muted = 1;
             }
+            snprintf(R->desc, sizeof(R->desc), "ENABLES UDP CO-OP & DEATHMATCH LOBBY MENUS (PORT %d).", g_cfg.net_port);
+            R->kind = OV_CTRL_TOGGLE;
+        } else if (idx == 2) {
+            snprintf(R->label, sizeof(R->label), "DIRECT IP");
+            if (s_editing_ip) {
+                snprintf(R->val, sizeof(R->val), "%s_", s_ip_buf);
+                snprintf(R->desc, sizeof(R->desc), "TYPE HOST IP:PORT, THEN PRESS ENTER TO SAVE OR ESC TO CANCEL.");
+            } else if (g_cfg.net_connect_host[0]) {
+                if (g_cfg.net_connect_port > 0)
+                    snprintf(R->val, sizeof(R->val), "%s:%d", g_cfg.net_connect_host, g_cfg.net_connect_port);
+                else
+                    snprintf(R->val, sizeof(R->val), "%s", g_cfg.net_connect_host);
+                snprintf(R->desc, sizeof(R->desc), "ENTER/CLICK TO EDIT IP; LEFT TO CLEAR BACK TO LAN AUTO.");
+            } else {
+                snprintf(R->val, sizeof(R->val), "LAN AUTO");
+                snprintf(R->desc, sizeof(R->desc), "ENTER/CLICK TO TYPE A DIRECT HOST IP; LEFT FOR 127.0.0.1.");
+            }
+            R->kind = OV_CTRL_TEXT;
         } else if (g_enh_extras.mission_count <= 0) {
-            snprintf(label, lsz, "NO EXTRA MISSIONS IN USER/EXTRAS/MISSIONS");
-            snprintf(val, vsz, "NONE");
+            R->has_divider_above = 1;
+            snprintf(R->label, sizeof(R->label), "NO EXTRA MISSIONS FOUND");
+            snprintf(R->val, sizeof(R->val), "NONE");
+            snprintf(R->desc, sizeof(R->desc), "DROP .MIS FILES INTO USER/EXTRAS/MISSIONS/ OR RUN IMPORT_CROSSPORT.PY.");
+            R->kind = OV_CTRL_INFO;
+            R->is_muted = 1;
         } else {
-            int m_idx = idx - 4;
+            int m_idx = idx - 3;
+            if (m_idx == 0) R->has_divider_above = 1;
             if (m_idx >= 0 && m_idx < g_enh_extras.mission_count) {
                 const EnhExtraMission *m = &g_enh_extras.missions[m_idx];
-                snprintf(label, lsz, "%s", m->title);
+                /* Strip verbose prefixes ("PC HIDDEN: ", "3DO CUT: ") for crisp display */
+                const char *short_name = strstr(m->title, ": ");
+                snprintf(R->label, sizeof(R->label), "%s", short_name ? (short_name + 2) : m->title);
                 if (!sh_enh_enabled()) {
-                    snprintf(val, vsz, "LOCKED");
+                    snprintf(R->val, sizeof(R->val), "LOCKED");
+                    R->is_muted = 1;
+                    R->kind = OV_CTRL_INFO;
                 } else if (enh_extras_has_override() &&
                            _stricmp(g_enh_extras.override_mis_path, m->path) == 0) {
-                    snprintf(val, vsz, "PLAYING");
+                    snprintf(R->val, sizeof(R->val), "PLAYING");
+                    R->is_positive = 1;
+                    R->kind = OV_CTRL_ACTION;
                 } else {
-                    snprintf(val, vsz, "LAUNCH");
+                    snprintf(R->val, sizeof(R->val), "PLAY");
+                    R->is_positive = 1;
+                    R->kind = OV_CTRL_ACTION;
                 }
+                snprintf(R->desc, sizeof(R->desc), "%s  -  PRESS ENTER OR CLICK TO LAUNCH.", m->title);
             }
         }
     } else if (tab == 4 && idx >= 0 && idx < 9) {
-        snprintf(label, lsz, "%s", k_cheat_names[idx]);
+        snprintf(R->label, sizeof(R->label), "%s", k_cheat_names[idx]);
         if (!cheats_allowed()) {
-            snprintf(val, vsz, "LOCKED");
+            snprintf(R->val, sizeof(R->val), "LOCKED");
+            snprintf(R->desc, sizeof(R->desc), "CHEATS ARE LOCKED IN MULTIPLAYER AND AUTHENTIC MODE.");
+            R->kind = OV_CTRL_INFO;
+            R->is_muted = 1;
         } else {
             int on = (G_U32(0x004A2848u) & k_cheat_bits[idx]) != 0u;
-            snprintf(val, vsz, "%s", on ? "ACTIVE" : "OFF");
+            snprintf(R->val, sizeof(R->val), "%s", on ? "ON" : "OFF");
+            snprintf(R->desc, sizeof(R->desc), "%s", k_cheat_descs[idx]);
+            R->kind = OV_CTRL_TOGGLE;
+            R->is_positive = on;
+            R->is_muted = !on;
         }
     }
 }
@@ -408,17 +614,17 @@ static void compute_layout(int cw, int ch, OvLayout *L) {
     L->pw = (float)cw * 0.62f;
     if (L->pw < 560.0f) L->pw = (float)cw * 0.88f;
     if (L->pw > 860.0f) L->pw = 860.0f;
-    L->ph = (float)ch * 0.72f;
-    if (L->ph < 400.0f) L->ph = (float)ch * 0.88f;
-    if (L->ph > 620.0f) L->ph = 620.0f;
+    L->ph = (float)ch * 0.74f;
+    if (L->ph < 420.0f) L->ph = (float)ch * 0.88f;
+    if (L->ph > 640.0f) L->ph = 640.0f;
     L->px = ((float)cw - L->pw) * 0.5f;
     L->py = ((float)ch - L->ph) * 0.5f;
     L->fscale = (L->ph >= 500.0f) ? 2.0f : 1.5f;
-    L->tab_y  = L->py + 52.0f;
+    L->tab_y  = L->py + 50.0f;
     L->tab_h  = 30.0f;
     L->tab_w  = (L->pw - 24.0f) / (float)OV_NUM_TABS;
-    L->list_y = L->tab_y + L->tab_h + 16.0f;
-    L->row_h  = (L->ph - (L->list_y - L->py) - 44.0f) / (float)OV_MAX_ROWS;
+    L->list_y = L->tab_y + L->tab_h + 14.0f;
+    L->row_h  = (L->ph - (L->list_y - L->py) - 52.0f) / (float)OV_MAX_ROWS;
     if (L->row_h < 28.0f) L->row_h = 28.0f;
 }
 
@@ -498,9 +704,10 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ddshim_repaint();
             return 1;
         }
-        return 1; /* swallow all other keys while overlay is open */
+        return 1;
     }
     case WM_KEYUP:
+        return 1;
     case WM_CHAR:
         if (s_editing_ip) {
             char ch = (char)wp;
@@ -522,11 +729,11 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         float my = (float)(short)HIWORD(lp);
         OvLayout L;
         compute_layout(s_last_cw, s_last_ch, &L);
-        /* Tab hit test */
         if (my >= L.tab_y && my <= L.tab_y + L.tab_h &&
             mx >= L.px + 12.0f && mx <= L.px + L.pw - 12.0f) {
             int t = (int)((mx - (L.px + 12.0f)) / L.tab_w);
             if (t >= 0 && t < OV_NUM_TABS && msg == WM_LBUTTONDOWN) {
+                s_editing_ip = 0;
                 s_tab = t;
                 s_sel = 0;
                 s_scroll = 0;
@@ -534,7 +741,6 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 1;
         }
-        /* Row hit test */
         int cnt = get_tab_count(s_tab);
         int vis = (cnt > OV_MAX_ROWS) ? OV_MAX_ROWS : cnt;
         if (mx >= L.px + 14.0f && mx <= L.px + L.pw - 14.0f &&
@@ -606,93 +812,139 @@ void enh_overlay_render(int cw, int ch) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     /* Subtle dark backdrop scrim */
-    draw_rect(cw, ch, 0.0f, 0.0f, (float)cw, (float)ch, 0.0f, 0.0f, 0.0f, 0.45f);
+    draw_rect(cw, ch, 0.0f, 0.0f, (float)cw, (float)ch, 0.0f, 0.0f, 0.0f, 0.50f);
 
     /* Blood Angels Gothic panel body + double crimson/gold borders */
-    draw_rect(cw, ch, L.px, L.py, L.pw, L.ph, 0.07f, 0.04f, 0.05f, 0.94f);
+    draw_rect(cw, ch, L.px, L.py, L.pw, L.ph, 0.07f, 0.04f, 0.05f, 0.95f);
     draw_border(cw, ch, L.px, L.py, L.pw, L.ph, 3.0f, 0.62f, 0.10f, 0.10f, 1.0f);
     draw_border(cw, ch, L.px + 5.0f, L.py + 5.0f, L.pw - 10.0f, L.ph - 10.0f, 1.5f, 0.78f, 0.60f, 0.22f, 0.90f);
 
     /* Header banner */
-    draw_rect(cw, ch, L.px + 7.0f, L.py + 7.0f, L.pw - 14.0f, 38.0f, 0.24f, 0.05f, 0.06f, 0.95f);
-    enh_font_draw(cw, ch, L.px + 18.0f, L.py + 19.0f, L.fscale,
-                  0.95f, 0.78f, 0.32f, 1.0f, 1, "BLOOD ANGELS // ENHANCED CONFIG");
+    draw_rect(cw, ch, L.px + 7.0f, L.py + 7.0f, L.pw - 14.0f, 36.0f, 0.24f, 0.05f, 0.06f, 0.95f);
+    enh_font_draw(cw, ch, L.px + 18.0f, L.py + 18.0f, L.fscale * 0.95f,
+                  0.95f, 0.78f, 0.32f, 1.0f, 1, "BLOOD ANGELS // OPTIONS");
 
     const char *badge = g_enh.preset_enhanced ? "ENHANCED" : "AUTHENTIC";
-    float bw = enh_font_measure_w(badge, L.fscale * 0.85f);
-    enh_font_draw(cw, ch, L.px + L.pw - 18.0f - bw, L.py + 21.0f, L.fscale * 0.85f,
-                  g_enh.preset_enhanced ? 0.35f : 0.85f,
-                  g_enh.preset_enhanced ? 0.95f : 0.75f,
-                  g_enh.preset_enhanced ? 0.45f : 0.35f, 1.0f, 1, badge);
+    float bs = L.fscale * 0.78f;
+    float bw = enh_font_measure_w(badge, bs);
+    draw_rect(cw, ch, L.px + L.pw - 26.0f - bw, L.py + 14.0f, bw + 14.0f, 22.0f,
+              g_enh.preset_enhanced ? 0.08f : 0.26f,
+              g_enh.preset_enhanced ? 0.26f : 0.18f,
+              g_enh.preset_enhanced ? 0.12f : 0.08f, 0.90f);
+    draw_border(cw, ch, L.px + L.pw - 26.0f - bw, L.py + 14.0f, bw + 14.0f, 22.0f, 1.0f,
+                g_enh.preset_enhanced ? 0.35f : 0.85f,
+                g_enh.preset_enhanced ? 0.90f : 0.70f,
+                g_enh.preset_enhanced ? 0.45f : 0.30f, 0.90f);
+    enh_font_draw(cw, ch, L.px + L.pw - 19.0f - bw, L.py + 20.0f, bs,
+                  g_enh.preset_enhanced ? 0.40f : 0.95f,
+                  g_enh.preset_enhanced ? 0.98f : 0.80f,
+                  g_enh.preset_enhanced ? 0.50f : 0.38f, 1.0f, 1, badge);
 
     /* Tabs */
     for (int t = 0; t < OV_NUM_TABS; ++t) {
         float tx = L.px + 12.0f + (float)t * L.tab_w;
         int active = (t == s_tab);
         draw_rect(cw, ch, tx + 2.0f, L.tab_y, L.tab_w - 4.0f, L.tab_h,
-                  active ? 0.42f : 0.12f,
+                  active ? 0.44f : 0.12f,
                   active ? 0.08f : 0.08f,
                   active ? 0.09f : 0.10f, 0.95f);
-        draw_border(cw, ch, tx + 2.0f, L.tab_y, L.tab_w - 4.0f, L.tab_h, 1.5f,
-                    active ? 0.88f : 0.38f,
-                    active ? 0.68f : 0.24f,
-                    active ? 0.24f : 0.20f, 0.95f);
-        float ts = L.fscale * 0.72f;
+        draw_border(cw, ch, tx + 2.0f, L.tab_y, L.tab_w - 4.0f, L.tab_h, active ? 2.0f : 1.0f,
+                    active ? 0.92f : 0.36f,
+                    active ? 0.72f : 0.24f,
+                    active ? 0.26f : 0.20f, 0.95f);
+        float ts = L.fscale * 0.74f;
         float tw = enh_font_measure_w(k_tab_names[t], ts);
         enh_font_draw(cw, ch, tx + (L.tab_w - tw) * 0.5f, L.tab_y + (L.tab_h - 7.0f * ts) * 0.5f,
-                      ts, active ? 1.0f : 0.72f, active ? 0.88f : 0.70f, active ? 0.45f : 0.68f, 1.0f, 1, k_tab_names[t]);
+                      ts, active ? 1.0f : 0.70f, active ? 0.90f : 0.68f, active ? 0.48f : 0.66f, 1.0f, 1, k_tab_names[t]);
     }
 
     /* Item rows */
     int cnt = get_tab_count(s_tab);
     clamp_scroll(cnt);
     int vis = (cnt > OV_MAX_ROWS) ? OV_MAX_ROWS : cnt;
-    float rs = L.fscale * 0.88f;
+    float rs = L.fscale * 0.86f;
+    OvRowInfo sel_info;
+    memset(&sel_info, 0, sizeof(sel_info));
+
     for (int row = 0; row < vis; ++row) {
         int i = s_scroll + row;
         float ry = L.list_y + (float)row * L.row_h;
         int sel = (i == s_sel);
+
+        OvRowInfo info;
+        get_row_info(s_tab, i, &info);
+        if (sel) sel_info = info;
+
+        if (info.has_divider_above && row > 0) {
+            draw_rect(cw, ch, L.px + 20.0f, ry - 2.0f, L.pw - 40.0f, 1.0f, 0.65f, 0.46f, 0.18f, 0.55f);
+        }
+
         if (sel) {
-            draw_rect(cw, ch, L.px + 14.0f, ry, L.pw - 28.0f, L.row_h - 3.0f, 0.38f, 0.09f, 0.10f, 0.88f);
-            draw_border(cw, ch, L.px + 14.0f, ry, L.pw - 28.0f, L.row_h - 3.0f, 1.5f, 0.86f, 0.68f, 0.26f, 0.95f);
+            draw_rect(cw, ch, L.px + 14.0f, ry + 1.0f, L.pw - 28.0f, L.row_h - 4.0f, 0.36f, 0.08f, 0.09f, 0.90f);
+            draw_border(cw, ch, L.px + 14.0f, ry + 1.0f, L.pw - 28.0f, L.row_h - 4.0f, 1.5f, 0.88f, 0.70f, 0.28f, 0.95f);
         } else if (row & 1) {
-            draw_rect(cw, ch, L.px + 14.0f, ry, L.pw - 28.0f, L.row_h - 3.0f, 0.10f, 0.07f, 0.08f, 0.55f);
+            draw_rect(cw, ch, L.px + 14.0f, ry + 1.0f, L.pw - 28.0f, L.row_h - 4.0f, 0.10f, 0.07f, 0.08f, 0.48f);
         }
 
-        char label[64], val[64];
-        get_item_text(s_tab, i, label, sizeof(label), val, sizeof(val));
         float ty = ry + (L.row_h - 3.0f - 7.0f * rs) * 0.5f;
-        enh_font_draw(cw, ch, L.px + 26.0f, ty, rs,
-                      sel ? 1.0f : 0.86f, sel ? 0.95f : 0.84f, sel ? 0.78f : 0.82f, 1.0f, 1, label);
+        enh_font_draw(cw, ch, L.px + 28.0f, ty, rs,
+                      sel ? 1.0f : 0.85f, sel ? 0.95f : 0.83f, sel ? 0.80f : 0.81f, 1.0f, 1, info.label);
 
-        float vw = enh_font_measure_w(val, rs);
+        /* Right-side control rendering by kind */
         float vr = 0.95f, vg = 0.82f, vb = 0.36f;
-        if (strcmp(val, "OFF") == 0 || strcmp(val, "LOCKED") == 0 || strcmp(val, "NONE") == 0 ||
-            strcmp(val, "EN ONLY") == 0 || strcmp(val, "OFFLINE") == 0) {
-            vr = 0.62f; vg = 0.52f; vb = 0.52f;
-        } else if (strcmp(val, "ACTIVE") == 0 || strcmp(val, "ON") == 0 ||
-                   strcmp(val, "LAUNCH") == 0 || strcmp(val, "PLAYING") == 0 ||
-                   strcmp(val, "JAPANESE") == 0 || strncmp(val, "ON (", 4) == 0 ||
-                   strncmp(val, "HOST ", 5) == 0 || strncmp(val, "CLIENT ", 7) == 0) {
-            vr = 0.35f; vg = 0.95f; vb = 0.45f;
-        } else if (strcmp(val, "LINK LOST") == 0) {
-            vr = 1.0f; vg = 0.28f; vb = 0.25f;
+        if (info.is_alert)         { vr = 1.0f;  vg = 0.28f; vb = 0.24f; }
+        else if (info.is_muted)    { vr = 0.60f; vg = 0.52f; vb = 0.52f; }
+        else if (info.is_positive) { vr = 0.38f; vg = 0.95f; vb = 0.48f; }
+
+        char disp[80];
+        if (info.kind == OV_CTRL_CYCLE && sel) {
+            snprintf(disp, sizeof(disp), "< %s >", info.val);
+        } else {
+            snprintf(disp, sizeof(disp), "%s", info.val);
         }
-        enh_font_draw(cw, ch, L.px + L.pw - 26.0f - vw, ty, rs, vr, vg, vb, 1.0f, 1, val);
+
+        float vw = enh_font_measure_w(disp, rs);
+        float vx = L.px + L.pw - 28.0f - vw;
+
+        if (info.kind == OV_CTRL_ACTION || info.kind == OV_CTRL_TOGGLE) {
+            float pill_w = vw + 16.0f;
+            float pill_h = L.row_h - 10.0f;
+            if (pill_h < 18.0f) pill_h = 18.0f;
+            float pill_x = L.px + L.pw - 22.0f - pill_w;
+            float pill_y = ry + (L.row_h - 3.0f - pill_h) * 0.5f;
+            draw_rect(cw, ch, pill_x, pill_y, pill_w, pill_h,
+                      info.is_positive ? 0.08f : 0.14f,
+                      info.is_positive ? 0.24f : 0.10f,
+                      info.is_positive ? 0.11f : 0.11f, 0.90f);
+            draw_border(cw, ch, pill_x, pill_y, pill_w, pill_h, 1.0f,
+                        vr * 0.85f, vg * 0.85f, vb * 0.85f, 0.85f);
+            vx = pill_x + 8.0f;
+        } else if (info.kind == OV_CTRL_SLIDER) {
+            float bar_w = 110.0f;
+            float bar_h = 8.0f;
+            float bar_x = vx - bar_w - 14.0f;
+            float bar_y = ry + (L.row_h - 3.0f - bar_h) * 0.5f;
+            float frac = info.slider_frac;
+            if (frac < 0.0f) frac = 0.0f;
+            if (frac > 1.0f) frac = 1.0f;
+            draw_rect(cw, ch, bar_x, bar_y, bar_w, bar_h, 0.15f, 0.10f, 0.11f, 0.95f);
+            draw_rect(cw, ch, bar_x + 1.0f, bar_y + 1.0f, (bar_w - 2.0f) * frac, bar_h - 2.0f,
+                      0.88f, 0.66f, 0.24f, 0.95f);
+            draw_border(cw, ch, bar_x, bar_y, bar_w, bar_h, 1.0f, 0.62f, 0.45f, 0.22f, 0.90f);
+        }
+
+        enh_font_draw(cw, ch, vx, ty, rs, vr, vg, vb, 1.0f, 1, disp);
     }
 
-    /* Footer hint bar */
-    float fy = L.py + L.ph - 28.0f;
-    draw_rect(cw, ch, L.px + 10.0f, fy - 4.0f, L.pw - 20.0f, 22.0f, 0.14f, 0.05f, 0.06f, 0.90f);
-    const char *hint = (s_tab == 4 && !cheats_allowed())
-        ? "CHEATS LOCKED IN MULTIPLAYER & AUTHENTIC MODE  -  F10/ESC: CLOSE"
-        : (s_tab == 3)
-        ? "UP/DOWN: SELECT MAP  -  ENTER/CLICK: LAUNCH MISSION  -  TAB: CATEGORY  -  F10/ESC: CLOSE"
-        : "UP/DOWN: SELECT  -  LEFT/RIGHT/CLICK: CHANGE  -  TAB: CATEGORY  -  F10/ESC: SAVE";
-    float hs = L.fscale * 0.62f;
-    float hw = enh_font_measure_w(hint, hs);
-    enh_font_draw(cw, ch, L.px + (L.pw - hw) * 0.5f, fy + 2.0f, hs,
-                  0.82f, 0.74f, 0.60f, 0.95f, 1, hint);
+    /* Live contextual description + compact hotkey bar */
+    float fy = L.py + L.ph - 36.0f;
+    draw_rect(cw, ch, L.px + 10.0f, fy - 4.0f, L.pw - 20.0f, 28.0f, 0.14f, 0.05f, 0.06f, 0.92f);
+    draw_border(cw, ch, L.px + 10.0f, fy - 4.0f, L.pw - 20.0f, 28.0f, 1.0f, 0.45f, 0.14f, 0.14f, 0.70f);
+    float ds = L.fscale * 0.62f;
+    const char *desc = sel_info.desc[0] ? sel_info.desc : "TAB: SWITCH TABS  -  F10/ESC: SAVE & CLOSE";
+    float dw = enh_font_measure_w(desc, ds);
+    enh_font_draw(cw, ch, L.px + (L.pw - dw) * 0.5f, fy + 4.0f, ds,
+                  0.88f, 0.80f, 0.64f, 0.96f, 1, desc);
 
     glDisable(GL_BLEND);
 }

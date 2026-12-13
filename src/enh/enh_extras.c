@@ -4,11 +4,13 @@
 #include "enh/enh_extras.h"
 #include "enh/enh_config.h"
 #include "host/ab_verify.h"
+#include "host/dplay_shim.h"
 #include "host/hostlog.h"
 
 #include <windows.h>
 #include <bcrypt.h>
 #include <ctype.h>
+#include <direct.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -131,6 +133,10 @@ void enh_extras_scan(const char *game_root, const char *user_dir) {
         snprintf(probe, sizeof(probe), "%s\\VOICEA.FF", g_enh_extras.voice_jp_dir);
         DWORD attr = GetFileAttributesA(probe);
         g_enh_extras.has_voice_jp = (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) ? 1 : 0;
+
+        char cache_dir[MAX_PATH];
+        snprintf(cache_dir, sizeof(cache_dir), "%s\\extras\\missions\\mp_cache", user_dir);
+        dplay_set_mp_cache_dir(cache_dir);
     }
 
     hl_log("enh_extras: discovered %d extra mission(s), jp_voice=%d",
@@ -186,21 +192,34 @@ void enh_extras_clear_override(void) {
 }
 
 int enh_extras_has_override(void) {
-    return g_enh_extras.override_mis_path[0] != '\0';
+    if (g_enh_extras.override_mis_path[0] != '\0') return 1;
+    char synced[MAX_PATH];
+    if (dplay_client_get_synced_mission(synced, sizeof(synced))) return 1;
+    return 0;
 }
 
 int enh_extras_load_override(void *dst) {
-    if (!g_enh_extras.override_mis_path[0] || !dst) return 0;
-    FILE *fp = fopen(g_enh_extras.override_mis_path, "rb");
+    if (!dst) return 0;
+    char path_to_load[MAX_PATH];
+    path_to_load[0] = '\0';
+    int from_mp_sync = 0;
+    if (dplay_client_get_synced_mission(path_to_load, sizeof(path_to_load))) {
+        from_mp_sync = 1;
+    } else if (g_enh_extras.override_mis_path[0]) {
+        snprintf(path_to_load, sizeof(path_to_load), "%s", g_enh_extras.override_mis_path);
+    } else {
+        return 0;
+    }
+    FILE *fp = fopen(path_to_load, "rb");
     if (!fp) {
-        hl_log("enh_extras: failed to open override '%s'", g_enh_extras.override_mis_path);
+        hl_log("enh_extras: failed to open override '%s'", path_to_load);
         return -1;
     }
     size_t got = fread(dst, 1, ENH_MIS_FILE_SIZE, fp);
     fclose(fp);
     if (got != ENH_MIS_FILE_SIZE) {
         hl_log("enh_extras: short read %lu != %u for '%s'",
-               (unsigned long)got, (unsigned)ENH_MIS_FILE_SIZE, g_enh_extras.override_mis_path);
+               (unsigned long)got, (unsigned)ENH_MIS_FILE_SIZE, path_to_load);
         return -1;
     }
     /* Sanitize stale 1995 editor order-script pointers (e.g. 0x00414340+i*0x320 inside .text)
@@ -215,7 +234,20 @@ int enh_extras_load_override(void *dst) {
             }
         }
     }
-    hl_log("enh_extras: loaded %u bytes from '%s'", (unsigned)got, g_enh_extras.override_mis_path);
+    if (!from_mp_sync) {
+        ShdpNetSnapshot ns;
+        dplay_get_net_snapshot(&ns);
+        if (ns.active && ns.is_host) {
+            uint8_t hash[32];
+            if (compute_sha256_and_check_size(path_to_load, hash) == 0) {
+                const char *bn = strrchr(path_to_load, '\\');
+                bn = bn ? bn + 1 : path_to_load;
+                dplay_host_offer_mission(bn, hash, (const uint8_t *)dst, ENH_MIS_FILE_SIZE);
+            }
+        }
+    }
+    hl_log("enh_extras: loaded %u bytes from '%s'%s",
+           (unsigned)got, path_to_load, from_mp_sync ? " (MP synced)" : "");
     return 1;
 }
 
