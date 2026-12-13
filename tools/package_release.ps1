@@ -2,7 +2,9 @@
 # Usage: powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 [-Version v3.0.0-enhanced] [-SkipBuild]
 param(
     [string]$Version = "v3.0.0-enhanced",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [string]$ExePath = "",
+    [string]$SdlPath = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,8 +16,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Build failed (exit $LASTEXITCODE)" }
     }
 
-    $exeSrc = Join-Path $RepoRoot "build\x64\hulk_enhanced_x64.exe"
-    $sdlSrc = Join-Path $RepoRoot "build\x64\SDL2.dll"
+    $exeSrc = if ($ExePath) { (Resolve-Path $ExePath).Path } else { Join-Path $RepoRoot "build\x64\hulk_enhanced_x64.exe" }
+    $sdlSrc = if ($SdlPath) { (Resolve-Path $SdlPath).Path } else { Join-Path $RepoRoot "build\x64\SDL2.dll" }
     if (-not (Test-Path $exeSrc)) { throw "Missing $exeSrc" }
     if (-not (Test-Path $sdlSrc)) { throw "Missing $sdlSrc" }
 
@@ -51,9 +53,11 @@ try {
     Copy-Item (Join-Path $RepoRoot "tools\import_crossport.py") (Join-Path $stageTools "import_crossport.py")
     Copy-Item (Join-Path $RepoRoot "tools\launch_local_mp.ps1") (Join-Path $stageTools "launch_local_mp.ps1")
 
-    # Strip debug symbols from staged release binary only (keep build/x64/hulk_enhanced_x64.exe with symbols for dev)
-    & C:\msys64\ucrt64\bin\strip.exe --strip-unneeded (Join-Path $stageDir "hulk_enhanced_x64.exe")
-    if ($LASTEXITCODE -ne 0) { throw "strip failed" }
+    # Strip debug symbols from staged MinGW release binary only (never run GNU strip on an MSVC PE)
+    if (-not $ExePath) {
+        & C:\msys64\ucrt64\bin\strip.exe --strip-unneeded (Join-Path $stageDir "hulk_enhanced_x64.exe")
+        if ($LASTEXITCODE -ne 0) { throw "strip failed" }
+    }
 
     # 3. Clean-PATH smoke test from staged folder (verifies zero missing DLLs under Explorer PATH)
     $dataRoot = Join-Path $RepoRoot "data"
