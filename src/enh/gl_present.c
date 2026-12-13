@@ -3,6 +3,7 @@
  */
 #include "enh/gl_present.h"
 #include "enh/enh_config.h"
+#include "enh/enh_interp.h"
 #include "enh/enh_scene.h"
 #include "enh/gl_loader.h"
 #include "enh/gl_world.h"
@@ -254,6 +255,7 @@ int gl_present_surface(HWND hwnd,
                     gl_present_save_bmp(shot_path);
                 }
                 SwapBuffers(s_hdc);
+                enh_interp_note_present();
                 return 1;
             }
         } else if (g_enh_scene.has_3d_frame) {
@@ -266,6 +268,7 @@ int gl_present_surface(HWND hwnd,
                     gl_present_save_bmp(shot_path);
                 }
                 SwapBuffers(s_hdc);
+                enh_interp_note_present();
                 return 1;
             }
         }
@@ -417,6 +420,11 @@ int gl_present_save_bmp(const char *path) {
 }
 
 void gl_present_shutdown(void) {
+    if (enh_interp_get_subframe_count() > 0) {
+        hl_log("enh_interp: presented %llu interpolated sub-frames (last %.1f FPS)",
+               (unsigned long long)enh_interp_get_subframe_count(),
+               (double)enh_interp_get_fps());
+    }
     if (s_hglrc && GetCurrentThreadId() == s_owner_tid) {
         wglMakeCurrent(s_hdc, s_hglrc);
         gl_world_shutdown();

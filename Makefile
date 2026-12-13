@@ -78,6 +78,7 @@ HOST_SRCS := \
 
 ENH_SRCS := \
 	src/enh/enh_config.c \
+	src/enh/enh_interp.c \
 	src/enh/enh_scene.c \
 	src/enh/enh_texcache.c \
 	src/enh/gl_loader.c \

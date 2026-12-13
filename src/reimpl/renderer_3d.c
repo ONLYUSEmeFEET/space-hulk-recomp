@@ -6,6 +6,7 @@
 #include "host/ab_verify.h"
 #ifdef SH_ENHANCED
 #include "enh/enh_config.h"
+#include "enh/enh_interp.h"
 #include "enh/enh_scene.h"
 #include "enh/enh_texcache.h"
 #endif
@@ -228,7 +229,11 @@ static void __cdecl reimpl_Draw_Hulk(uint32_t *cam) {
 
     reimpl_Renderer_ResetLocalVisGrid((uint32_t)(uintptr_t)cam);
 #ifdef SH_ENHANCED
-    if (sh_enh_gpu_3d_active()) enh_scene_begin_3d();
+    if (sh_enh_gpu_3d_active()) {
+        enh_scene_begin_3d();
+        int cam_tidx = (int)(((uintptr_t)cam - (uintptr_t)0x00472008u) / (0x2Eu * sizeof(uint32_t)));
+        enh_interp_record_scene_cam(cam, cam_tidx);
+    }
 #endif
     reimpl_Renderer_CastVisibilityRays(cam);
     if (G_I32(0x004927A4u) > 0x513) CALL_DEBUG_PRINTF();

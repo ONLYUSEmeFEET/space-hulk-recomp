@@ -2,6 +2,7 @@
  * enh_scene.c - 3D scene quad capture queue, 16:9 overlay queue, and HUD alpha layer.
  */
 #include "enh/enh_scene.h"
+#include "enh/enh_interp.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +38,7 @@ void enh_scene_begin_3d(void) {
     g_enh_scene.shake_y = 0.0f;
     g_enh_scene.death_static_active = 0;
     g_enh_scene.death_static_need_snap = 0;
+    enh_interp_reset();
 }
 
 void enh_scene_end_3d(void) {
@@ -59,6 +61,7 @@ void enh_scene_clear_3d(void) {
     g_enh_scene.shake_y = 0.0f;
     g_enh_scene.death_static_active = 0;
     g_enh_scene.death_static_need_snap = 0;
+    enh_interp_reset();
 }
 
 void enh_scene_begin_hud(void) {

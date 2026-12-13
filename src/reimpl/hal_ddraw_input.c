@@ -3,6 +3,10 @@
  * Raster_Upscale2x8to16bpp (1), and CRT_clock (1) = 39 functions.
  */
 #include "host/ab_verify.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#include "enh/enh_interp.h"
+#endif
 #include "host/host_gamepad.h"
 #include "host/oracle.h"
 #include "host/shims.h"
@@ -373,6 +377,12 @@ static void __cdecl reimpl_Hal_PresentAndPollInput(int32_t pace_ticks) {
 }
 AB_WRAP_V1(0x00408E50u, Hal_PresentAndPollInput, int32_t)
 
+#ifdef SH_ENHANCED
+static void enh_pace_pump_cb(void)   { reimpl_HalInput_PumpMessages(); }
+static void enh_pace_cursor_cb(void) { reimpl_HalInput_UpdateCursor(); }
+static uint32_t enh_pace_time_cb(void) { return CALL_HAL_GET_TIME_MS(); }
+#endif
+
 /* @phase P3 @va 0x004166B0 Hal_WaitFramePacing */
 static void __cdecl reimpl_Hal_WaitFramePacing(int32_t pace_ticks) {
     void *prim = G_PTR(0x0045F278u);
@@ -387,6 +397,12 @@ static void __cdecl reimpl_Hal_WaitFramePacing(int32_t pace_ticks) {
     uint32_t prev_slot = (G_U32(0x00483C6Cu) - 1u) & 3u;
     uint32_t now = CALL_HAL_GET_TIME_MS();
     uint32_t target = ring[prev_slot] + (uint32_t)(pace_ticks * 18);
+#ifdef SH_ENHANCED
+    if (sh_enh_interp_active() && !g_host.fast_mode && !g_host.deterministic && !g_host.replay_path[0] && now < target) {
+        enh_interp_wait_loop(now, target, enh_pace_pump_cb, enh_pace_cursor_cb, enh_pace_time_cb);
+        now = CALL_HAL_GET_TIME_MS();
+    } else
+#endif
     while (now < target) {
         sleep_fn(0);
         reimpl_HalInput_PumpMessages();

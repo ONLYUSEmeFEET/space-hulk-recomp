@@ -5,6 +5,7 @@
  */
 #include "enh/gl_world.h"
 #include "enh/enh_config.h"
+#include "enh/enh_interp.h"
 #include "enh/enh_scene.h"
 #include "enh/enh_texcache.h"
 #include "enh/gl_loader.h"
@@ -48,6 +49,7 @@ static int    s_death_snap_h;
 static GLint s_u3d_proj;
 static GLint s_u3d_zrange;
 static GLint s_u3d_shake;
+static GLint s_u3d_cam_xform;
 static GLint s_u3d_tex;
 static GLint s_u3d_pluts;
 static GLint s_u3d_pal;
@@ -99,13 +101,15 @@ static const char *k_world_vs =
     "uniform vec2 u_proj;\n"
     "uniform vec2 u_zrange;\n"
     "uniform vec2 u_shake;\n"
+    "uniform mat4 u_cam_xform;\n"
     "void main() {\n"
     "    v_uv = a_uv;\n"
-    "    v_z = a_pos.z;\n"
-    "    gl_Position = vec4(a_pos.x * u_proj.x + u_shake.x * a_pos.z,\n"
-    "                       a_pos.y * u_proj.y + u_shake.y * a_pos.z,\n"
-    "                       a_pos.z * u_zrange.x + u_zrange.y,\n"
-    "                       a_pos.z);\n"
+    "    vec3 p = (u_cam_xform * vec4(a_pos, 1.0)).xyz;\n"
+    "    v_z = p.z;\n"
+    "    gl_Position = vec4(p.x * u_proj.x + u_shake.x * p.z,\n"
+    "                       p.y * u_proj.y + u_shake.y * p.z,\n"
+    "                       p.z * u_zrange.x + u_zrange.y,\n"
+    "                       p.z);\n"
     "}\n";
 
 static const char *k_world_fs =
@@ -386,6 +390,7 @@ int gl_world_ensure_init(void) {
     s_u3d_proj          = g_gl.GetUniformLocation(s_prog_3d, "u_proj");
     s_u3d_zrange        = g_gl.GetUniformLocation(s_prog_3d, "u_zrange");
     s_u3d_shake         = g_gl.GetUniformLocation(s_prog_3d, "u_shake");
+    s_u3d_cam_xform     = g_gl.GetUniformLocation(s_prog_3d, "u_cam_xform");
     s_u3d_tex           = g_gl.GetUniformLocation(s_prog_3d, "u_tex");
     s_u3d_pluts         = g_gl.GetUniformLocation(s_prog_3d, "u_pluts");
     s_u3d_pal           = g_gl.GetUniformLocation(s_prog_3d, "u_pal");
@@ -672,6 +677,11 @@ int gl_world_render_frame(int cw, int ch,
     g_gl.Uniform2f(s_u3d_proj, proj_x, proj_y);
     g_gl.Uniform2f(s_u3d_zrange, zr_x, zr_y);
     g_gl.Uniform2f(s_u3d_shake, g_enh_scene.shake_x, g_enh_scene.shake_y);
+    {
+        float cam_m[16];
+        enh_interp_get_mat4(cam_m);
+        g_gl.UniformMatrix4fv(s_u3d_cam_xform, 1, GL_FALSE, cam_m);
+    }
     g_gl.Uniform1i(s_u3d_tex, 0);
     g_gl.Uniform1i(s_u3d_pluts, 1);
     g_gl.Uniform1i(s_u3d_pal, 2);
