@@ -5,6 +5,7 @@
 #include "host/ab_verify.h"
 #ifdef SH_ENHANCED
 #include "enh/enh_config.h"
+#include "enh/enh_input.h"
 #include "enh/enh_interp.h"
 #endif
 #include "host/host_gamepad.h"
@@ -801,9 +802,16 @@ AB_WRAP_V2(0x0041ED20u, HalInput_InitJoystick, UINT_PTR, uint32_t)
 static void __cdecl reimpl_HalInput_PollJoystick(void) {
     int use_sdl = (!g_host.deterministic && !g_host.replay_path[0]);
     uint32_t gp_bits = use_sdl ? host_gamepad_poll_bits() : 0u;
+    uint32_t mouse_bits = 0u;
+#ifdef SH_ENHANCED
+    if (use_sdl) {
+        uint32_t existing = G_U32(0x004734F0u) | gp_bits;
+        mouse_bits = enh_input_poll_mouse_bits(existing);
+    }
+#endif
     int has_winmm = (G_I32(0x0049D5A4u) >= 0 && G_U32(0x0049D5A8u) != 0);
-    if (has_winmm || (use_sdl && (host_gamepad_is_active() || G_U32(0x00460354u) != 0u))) {
-        uint32_t cur = gp_bits;
+    if (has_winmm || (use_sdl && (host_gamepad_is_active() || mouse_bits != 0u || G_U32(0x00460354u) != 0u))) {
+        uint32_t cur = gp_bits | mouse_bits;
         if (has_winmm && !host_gamepad_is_active()) {
             cur |= reimpl_HalInput_ReadJoystickBits(G_U32(0x0049D5A8u));
         }

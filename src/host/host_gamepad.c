@@ -10,6 +10,10 @@
 #include "host/host_config.h"
 #include "host/hostlog.h"
 #include "host/shims.h"
+#ifdef SH_ENHANCED
+#include "enh/enh_config.h"
+#include "enh/enh_input.h"
+#endif
 
 #include <SDL.h>
 #include <windows.h>
@@ -207,7 +211,13 @@ uint32_t host_gamepad_poll_bits(void) {
         s_last_poll_qpc = now;
     }
 
-    update_virtual_cursor(s_ctrl, dt);
+    int twin_stick_fp = 0;
+#ifdef SH_ENHANCED
+    twin_stick_fp = (sh_enh_enabled() && g_enh.gamepad_twin_stick && enh_input_is_fp_active()) ? 1 : 0;
+#endif
+    if (!twin_stick_fp) {
+        update_virtual_cursor(s_ctrl, dt);
+    }
 
     /* Ignore digital input when game window is not focused. */
     if (g_host.game_hwnd && GetForegroundWindow() != g_host.game_hwnd) return 0u;
@@ -221,6 +231,32 @@ uint32_t host_gamepad_poll_bits(void) {
     if (ly >  dz || button_down(s_ctrl, GP_DPAD_DOWN))  bits |= 0x40u; /* Move Backward */
     if (lx < -dz || button_down(s_ctrl, GP_DPAD_LEFT))  bits |= 0x10u; /* Turn Left     */
     if (lx >  dz || button_down(s_ctrl, GP_DPAD_RIGHT)) bits |= 0x08u; /* Turn Right    */
+
+#ifdef SH_ENHANCED
+    if (twin_stick_fp) {
+        float rx = norm_axis(SDL_GameControllerGetAxis(s_ctrl, SDL_CONTROLLER_AXIS_RIGHTX));
+        float ry = norm_axis(SDL_GameControllerGetAxis(s_ctrl, SDL_CONTROLLER_AXIS_RIGHTY));
+        int walking = ((bits & 0x60u) != 0u) ? 1 : 0;
+        float fine_hi = dz + (1.0f - dz) * 0.45f;
+        int coarse_turn = 0;
+        if (rx > fine_hi) {
+            bits |= 0x08u;
+            coarse_turn = 1;
+        } else if (rx < -fine_hi) {
+            bits |= 0x10u;
+            coarse_turn = 1;
+        } else if (rx > dz) {
+            bits |= walking ? 0x08u : (0x100u | 0x08u);
+        } else if (rx < -dz) {
+            bits |= walking ? 0x10u : (0x100u | 0x10u);
+        }
+        if (!walking && !coarse_turn) {
+            float py = g_enh.mouse_invert_y ? -ry : ry;
+            if (py > dz)      bits |= (0x100u | 0x20u); /* Look Down */
+            else if (py < -dz) bits |= (0x100u | 0x40u); /* Look Up   */
+        }
+    }
+#endif
 
     if (button_down(s_ctrl, g_cfg.gp_bind[GPA_FIRE_PRIMARY]))     bits |= 0x01u;
     if (button_down(s_ctrl, g_cfg.gp_bind[GPA_FIRE_SECONDARY]))   bits |= 0x02u;

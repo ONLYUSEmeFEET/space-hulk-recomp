@@ -3,6 +3,7 @@
  */
 #include "enh/gl_present.h"
 #include "enh/enh_config.h"
+#include "enh/enh_input.h"
 #include "enh/enh_interp.h"
 #include "enh/enh_scene.h"
 #include "enh/gl_loader.h"
@@ -244,6 +245,7 @@ int gl_present_surface(HWND hwnd,
     gl_present_apply_vsync();
     s_last_cw = cw;
     s_last_ch = ch;
+    enh_input_sync_capture(s_hwnd);
 
     if (sh_enh_gpu_3d_active() && bpp == 8) {
         if (g_enh_scene.death_static_active) {

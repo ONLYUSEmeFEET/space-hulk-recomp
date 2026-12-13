@@ -13,6 +13,7 @@
 #include "host/ddshim.h"
 #ifdef SH_ENHANCED
 #include "enh/enh_config.h"
+#include "enh/enh_input.h"
 #endif
 
 #include <string.h>
@@ -81,6 +82,11 @@ static void toggle_fullscreen(HWND hwnd) {
 }
 
 static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+#ifdef SH_ENHANCED
+    if (!g_host.replay_path[0] && enh_input_handle_wndproc(hwnd, msg, wp, lp)) {
+        return 0;
+    }
+#endif
     switch (msg) {
     case WM_MOUSEMOVE:
     case WM_LBUTTONDOWN: case WM_LBUTTONUP:
@@ -97,6 +103,7 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
 #ifdef SH_ENHANCED
         if (wp == VK_F8 && (lp & (1 << 30)) == 0 && !g_host.deterministic) {
             g_enh.preset_enhanced = !g_enh.preset_enhanced;
+            if (!g_enh.preset_enhanced) enh_input_release_capture();
             enh_config_save();
             hl_log("enh: live preset switched to %s (F8)",
                    g_enh.preset_enhanced ? "enhanced" : "authentic");
@@ -144,6 +151,11 @@ static LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
          * focus loss (Alt-Tab or 2-window same-PC play) never freezes the lockstep loop. */
         if ((g_host.deterministic || g_cfg.net_enabled) && wp == 0) wp = 1;
         break;
+    case WM_DESTROY:
+#ifdef SH_ENHANCED
+        enh_input_release_capture();
+#endif
+        break;
     default:
         break;
     }
@@ -172,6 +184,11 @@ static HWND WINAPI sh_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR title, DWORD 
     if (is_game && hwnd) {
         g_host.game_hwnd = hwnd;
         s_guest_wndproc = (WNDPROC)SetWindowLongPtrA(hwnd, GWLP_WNDPROC, (LONG_PTR)host_wndproc);
+#ifdef SH_ENHANCED
+        if (!g_host.deterministic && !g_host.replay_path[0]) {
+            enh_input_register_raw_mouse(hwnd);
+        }
+#endif
     }
     return hwnd;
 }
