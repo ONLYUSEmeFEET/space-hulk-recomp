@@ -106,6 +106,7 @@ X64_LDFLAGS := -static-libgcc -Wl,--image-base,0x140000000 -Wl,--dynamicbase -Wl
 X64_LIBS    := -LC:/msys64/ucrt64/lib -lSDL2 -lbcrypt -lgdi32 -lwinmm -lole32 -lws2_32 -lm
 X64_SDL2    := C:/msys64/ucrt64/bin/SDL2.dll
 X64_RES     := $(BUILD)/x64/host/hulk_x64.res
+ENH_RES     := $(BUILD)/enh_x64/host/hulk_enhanced_x64.res
 ENH_CFLAGS  := $(X64_CFLAGS) -DSH_ENHANCED
 ENH_LIBS    := $(X64_LIBS) -lopengl32
 
@@ -131,12 +132,16 @@ $(BUILD)/x64/hulk_x64.exe: $(X64_OBJS) $(X64_RES)
 	$(X64_CC) -o $@ $^ $(X64_LDFLAGS) $(X64_LIBS)
 	@copy /Y "$(subst /,\,$(X64_SDL2))" "$(BUILD)\x64\SDL2.dll" >nul
 
-$(BUILD)/x64/hulk_enhanced_x64.exe: $(ENH_X64_OBJS) $(X64_RES)
+$(BUILD)/x64/hulk_enhanced_x64.exe: $(ENH_X64_OBJS) $(ENH_RES)
 	$(X64_CC) -o $@ $^ $(X64_LDFLAGS) $(ENH_LIBS)
 	@copy /Y "$(subst /,\,$(X64_SDL2))" "$(BUILD)\x64\SDL2.dll" >nul
 
 $(X64_RES): src/host/hulk_x64.rc src/host/hulk_x64.manifest
 	@if not exist "$(BUILD)\x64\host" mkdir "$(BUILD)\x64\host"
+	$(X64_WINDRES) -I src/host -i $< -O coff -o $@
+
+$(ENH_RES): src/host/hulk_enhanced_x64.rc src/host/hulk_x64.manifest
+	@if not exist "$(BUILD)\enh_x64\host" mkdir "$(BUILD)\enh_x64\host"
 	$(X64_WINDRES) -I src/host -i $< -O coff -o $@
 
 $(BUILD)/host/%.o: src/host/%.c
