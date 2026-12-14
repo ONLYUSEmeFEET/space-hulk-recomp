@@ -1,8 +1,8 @@
-# Space Hulk: Vengeance of the Blood Angels Native Recomp (Vanilla)
+﻿# Space Hulk: Vengeance of the Blood Angels Native Recomp (Vanilla)
 
-A bit-exact 64-bit Windows 10 and 11 port of the 1996 PC release of *Space Hulk: Vengeance of the Blood Angels*. This `main` branch preserves the pure 1996 retail experience (`v1.1.0-vanilla`) with modern Windows support, gamepad controls, portable saves, and LAN or Internet UDP multiplayer.
+A bit-exact 64-bit Windows 10 and 11 port of the 1996 PC release of *Space Hulk: Vengeance of the Blood Angels*. This `vanilla` branch preserves the pure 1996 retail experience (`v1.1.0-vanilla`) with modern Windows support, gamepad controls, portable saves, and LAN or Internet UDP multiplayer.
 
-*Looking for the OpenGL 3.3 HD widescreen remaster with 60/165+ FPS motion, Squad PIP Helmet-Cams, and the in-game `F10` overlay? Switch to the default [`enhanced`](https://github.com/ONLYUSEmeFEET/space-hulk-recomp/tree/enhanced) branch.*
+*Looking for the OpenGL 3.3 HD widescreen remaster with 60/165+ FPS motion, Squad PIP Helmet-Cams, and the in-game `F10` overlay? Switch to the default [`main`](https://github.com/ONLYUSEmeFEET/space-hulk-recomp/tree/main) branch.*
 
 <p align="center">
   <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>

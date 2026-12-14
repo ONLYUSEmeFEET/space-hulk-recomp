@@ -1,6 +1,6 @@
-# Space Hulk: Vengeance of the Blood Angels Recomp (Vanilla): Technical Internals
+﻿# Space Hulk: Vengeance of the Blood Angels Recomp (Vanilla): Technical Internals
 
-This document covers the oracle-first binary lifting architecture, verification gates, UDP netcode shim, and developer CLI flags for the `v1.1.0-vanilla` (`main`) branch of `space-hulk-recomp`.
+This document covers the oracle-first binary lifting architecture, verification gates, UDP netcode shim, and developer CLI flags for the `v1.1.0-vanilla` (`vanilla`) branch of `space-hulk-recomp`.
 
 ## Oracle-First Architecture
 
