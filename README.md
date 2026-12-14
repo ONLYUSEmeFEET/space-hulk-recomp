@@ -79,6 +79,9 @@ Press `Alt + Enter` anytime to toggle fullscreen. Rebind any key or controller b
 | `--root <dir>` | Point to a specific directory containing `HULKDATA\` |
 | `--mission <NAME>` | Skip menus and jump straight into a mission (such as `CMP01`) |
 | `--extra-mission <name>` | Launch a custom or imported `.mis` mission directly |
+| `--authentic` / `--enhanced` | Force Authentic 1996 or Enhanced HD visual mode on startup |
+| `--no-pip` / `--pip-layout <right_grid\|sides\|top>` | Disable Squad PIP Helmet-Cams or select their layout |
+| `--voice-lang <en\|jp>` | Choose English or imported Japanese 3DO voice audio |
 
 ## Building from Source
 
