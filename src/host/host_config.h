@@ -82,6 +82,7 @@ typedef struct HostConfig {
     /* [Gameplay] */
     int   difficulty;                /* 0..255 (0=easy, 128=normal, 255=hard) */
     int   difficulty_overridden;
+    int   skip_fmv;                  /* 1 = skip intro/cutscene TGV movies straight to menus */
 
     /* [Network] */
     int   net_enabled;               /* 0 = solo menus (default), 1 = retail MP menus */
@@ -114,16 +115,20 @@ void host_config_apply_gameplay_to_setup(uint8_t setup_cu[48]);
 void host_config_apply_network_to_setup(uint8_t setup_lm[0x68]);
 
 /* Friendly key / gamepad button naming & live rebinding helpers. */
+uint8_t     host_resolve_key_vk(uintptr_t wp, intptr_t lp);
 void        host_vk_to_display_name(uint8_t vk, char *out, size_t out_sz);
 void        host_vk_to_ini_name(uint8_t vk, char *out, size_t out_sz);
 uint8_t     host_parse_vk_name(const char *s);
 const char *host_gp_button_display_name(HostGpButton b);
 const char *host_gp_button_ini_name(HostGpButton b);
 
-/* Apply g_cfg.kb_vk immediately into live guest memory (0x004A30A0) and persist [Keyboard]/[Gamepad]. */
+/* Apply g_cfg settings live into guest memory and persist INI sections atomically. */
 void host_config_sync_live_keyboard(void);
+void host_config_sync_live_difficulty(void);
 void host_config_reset_keyboard(int wasd_preset);
 void host_config_reset_gamepad(void);
 void host_config_save_controls(void);
+void host_config_save_audio(void);
+void host_config_save_gameplay(void);
 
 #endif /* SH_HOST_CONFIG_H */

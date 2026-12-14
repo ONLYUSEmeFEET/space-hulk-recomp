@@ -18,7 +18,10 @@ int host_gamepad_is_active(void);
  * deterministic/replay mode or when disabled. */
 uint32_t host_gamepad_poll_bits(void);
 
-/* Returns the first currently pressed gamepad button/trigger (for F10 live rebinding), or GP_NONE. */
+/* Snapshot currently held buttons before starting live gamepad rebind capture. */
+void host_gamepad_begin_capture(void);
+
+/* Returns a newly pressed gamepad button/trigger (edge-detected for F10 live rebinding), or GP_NONE. */
 HostGpButton host_gamepad_poll_any_button(void);
 
 #endif /* SH_HOST_GAMEPAD_H */

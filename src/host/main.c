@@ -491,6 +491,11 @@ int main(int argc, char **argv) {
     char cli_connect[128] = "";
     char cli_player_name[20] = "";
     char cli_difficulty[32] = "";
+    int cli_skip_fmv = -1;
+    int cli_master_vol = -1;
+    int cli_music_vol = -1;
+    int cli_voice_vol = -1;
+    int cli_sfx_vol = -1;
 #ifdef SH_ENHANCED
     int cli_preset = -1; /* -1 = use INI, 0 = --authentic, 1 = --enhanced */
     int cli_fixed_radar = -1;
@@ -544,6 +549,18 @@ int main(int argc, char **argv) {
             snprintf(cli_player_name, sizeof(cli_player_name), "%.18s", argv[++i]);
         } else if (!strcmp(argv[i], "--difficulty") && i + 1 < argc) {
             snprintf(cli_difficulty, sizeof(cli_difficulty), "%s", argv[++i]);
+        } else if (!strcmp(argv[i], "--skip-fmv") || !strcmp(argv[i], "--no-fmv") || !strcmp(argv[i], "--skip-intro")) {
+            cli_skip_fmv = 1;
+        } else if (!strcmp(argv[i], "--no-audio") || !strcmp(argv[i], "--mute")) {
+            cli_master_vol = 0;
+        } else if (!strcmp(argv[i], "--volume") && i + 1 < argc) {
+            cli_master_vol = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--music-volume") && i + 1 < argc) {
+            cli_music_vol = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--voice-volume") && i + 1 < argc) {
+            cli_voice_vol = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--sfx-volume") && i + 1 < argc) {
+            cli_sfx_vol = atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--gamepad-index") && i + 1 < argc) {
             g_host.gamepad_index = atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--bg-gamepad")) {
@@ -562,7 +579,7 @@ int main(int argc, char **argv) {
                 g_host.win_h = wh;
             }
 #ifdef SH_ENHANCED
-        } else if (!strcmp(argv[i], "--authentic")) {
+        } else if (!strcmp(argv[i], "--authentic") || !strcmp(argv[i], "--vanilla")) {
             cli_preset = 0;
         } else if (!strcmp(argv[i], "--enhanced")) {
             cli_preset = 1;
@@ -676,6 +693,11 @@ int main(int argc, char **argv) {
     if (cli_connect[0]) host_config_set_connect(cli_connect);
     if (cli_player_name[0]) snprintf(g_cfg.net_player_name, sizeof(g_cfg.net_player_name), "%.18s", cli_player_name);
     if (cli_difficulty[0]) host_config_set_difficulty(cli_difficulty);
+    if (cli_skip_fmv >= 0) g_cfg.skip_fmv = cli_skip_fmv;
+    if (cli_master_vol >= 0) g_cfg.master_volume = (cli_master_vol > 100) ? 100 : cli_master_vol;
+    if (cli_music_vol  >= 0) g_cfg.music_volume  = (cli_music_vol  > 100) ? 100 : cli_music_vol;
+    if (cli_voice_vol  >= 0) g_cfg.voice_volume  = (cli_voice_vol  > 100) ? 100 : cli_voice_vol;
+    if (cli_sfx_vol    >= 0) g_cfg.sfx_volume    = (cli_sfx_vol    > 100) ? 100 : cli_sfx_vol;
     if (!cli_windowed && !g_host.deterministic && !g_host.replay_path[0]) {
         g_host.windowed = g_cfg.fullscreen ? 0 : 1;
         g_host.win_scale = g_cfg.window_scale;

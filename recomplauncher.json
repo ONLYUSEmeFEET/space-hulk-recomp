@@ -46,6 +46,7 @@
         "Keyboard/preset": "retail",
         "Gamepad/enabled": "1",
         "Gameplay/difficulty": "normal",
+        "Gameplay/skip_fmv": "0",
         "Network/enabled": "0",
         "Network/port": "23456",
         "Enhanced/preset": "enhanced",
@@ -181,6 +182,16 @@
         { "label": "Hard", "set": { "Gameplay/difficulty": "hard" } }
       ],
       "defaults": { "Gameplay/difficulty": "normal" }
+    },
+    {
+      "id": "skip_fmv",
+      "label": "Skip FMV Movies",
+      "help": "Skips startup logos and transition FMV movies to jump straight into the menus.",
+      "choices": [
+        { "label": "Play FMVs (Default)", "set": { "Gameplay/skip_fmv": "0" } },
+        { "label": "Skip FMVs", "set": { "Gameplay/skip_fmv": "1" } }
+      ],
+      "defaults": { "Gameplay/skip_fmv": "0" }
     },
     {
       "id": "voice_lang",

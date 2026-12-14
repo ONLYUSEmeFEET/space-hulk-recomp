@@ -4,6 +4,7 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#include "host/host_config.h"
 #include "host/shims.h"
 
 #include <windows.h>
@@ -269,6 +270,11 @@ AB_WRAP_V0(0x00401E90u, TGV_AdvanceAudioCursor)
 
 /* @va 0x004079A0 @name TGV_CheckSkipInput @status VERIFIED_AB */
 static uint8_t __cdecl reimpl_TGV_CheckSkipInput(void) {
+    if (!g_host.deterministic && !g_host.replay_path[0] && g_cfg.skip_fmv) {
+        G_U32(0x004A4264u) = 0x200u;
+        G_U32(0x0045B1E4u) = 1;
+        return 1;
+    }
     if (G_U32(0x0045B1E4u) != 0) return 1;
     uint32_t in_mask = G_U32(0x004734B8u);
     if ((in_mask & 0x601u) != 0) {
@@ -361,6 +367,12 @@ AB_WRAP_R0(0x00408B60u, TGV_GetLoadState, uint8_t)
 
 /* @va 0x00408B70 @name TGV_PlayNamedMovie @status VERIFIED_AB */
 static uint8_t __cdecl reimpl_TGV_PlayNamedMovie(const char *name, int8_t fade_out) {
+    if (!g_host.deterministic && !g_host.replay_path[0] && g_cfg.skip_fmv) {
+        G_U32(0x0045B1E4u) = 1;
+        G_U8(0x0045D4A4u) = 1;
+        G_U32(0x004A4264u) = 0x200u;
+        return 1;
+    }
     G_U32(0x0045B1E4u) = 0;
     G_U8(0x0045D4A4u) = 1;
     char *dst = (char *)(uintptr_t)0x00483C18u;

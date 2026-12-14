@@ -77,6 +77,7 @@ static void set_defaults(void) {
 
     g_cfg.difficulty = 128;
     g_cfg.difficulty_overridden = 0;
+    g_cfg.skip_fmv = 0;
 
     g_cfg.net_enabled = 0;
     g_cfg.net_port = 23456;
@@ -112,8 +113,12 @@ static uint8_t parse_vk(const char *s) {
         { "Up",        0x26 }, { "Down",      0x28 }, { "Left",     0x25 }, { "Right",    0x27 },
         { "Space",     0x20 }, { "Tab",       0x09 }, { "Backspace",0x08 }, { "Back",     0x08 },
         { "Enter",     0x0D }, { "Return",    0x0D }, { "Escape",   0x1B }, { "Esc",      0x1B },
-        { "Shift",     0x10 }, { "Ctrl",      0x11 }, { "Control",  0x11 }, { "Alt",      0x12 },
-        { "Menu",      0x12 }, { "Pause",     0x13 }, { "CapsLock", 0x14 },
+        { "Shift",     0x10 }, { "LShift",    0xA0 }, { "RShift",   0xA1 },
+        { "Ctrl",      0x11 }, { "Control",   0x11 },
+        { "LCtrl",     0xA2 }, { "LControl",  0xA2 }, { "RCtrl",    0xA3 }, { "RControl", 0xA3 },
+        { "Alt",       0x12 }, { "Menu",      0x12 },
+        { "LAlt",      0xA4 }, { "LMenu",     0xA4 }, { "RAlt",     0xA5 }, { "RMenu",    0xA5 },
+        { "Pause",     0x13 }, { "CapsLock",  0x14 },
         { "PageUp",    0x21 }, { "PgUp",      0x21 }, { "PageDown", 0x22 }, { "PgDn",     0x22 },
         { "End",       0x23 }, { "Home",      0x24 }, { "Insert",   0x2D }, { "Ins",      0x2D },
         { "Delete",    0x2E }, { "Del",       0x2E },
@@ -236,6 +241,8 @@ static void write_default_ini(const char *path) {
         "; Retail HULKSET.EXE difficulty slider: easy (0), normal (128, default), hard (255),\n"
         "; or any integer 0..255. In multiplayer, the host's difficulty governs the match.\n"
         "difficulty = normal\n"
+        "; 1 = skip intro and transition FMV movies to jump straight into menus (0 = play FMVs)\n"
+        "skip_fmv = 0\n"
         "\n"
         "[Network]\n"
         "; 0 = standard solo Librarium menus (default), 1 = enable vanilla DirectPlay/UDP multiplayer menus\n"
@@ -264,7 +271,9 @@ void host_config_load(const char *path) {
     }
 
     uint8_t overrides[HK_ACTION_COUNT];
+    uint8_t has_override[HK_ACTION_COUNT];
     memset(overrides, 0, sizeof(overrides));
+    memset(has_override, 0, sizeof(has_override));
     char section[64] = "";
     char line[512];
 
@@ -314,12 +323,19 @@ void host_config_load(const char *path) {
                 };
                 for (int i = 0; i < HK_ACTION_COUNT; ++i) {
                     if (_stricmp(key, k_keys[i]) == 0 && *val) {
-                        uint8_t vk = parse_vk(val);
-                        if (vk != 0) {
-                            overrides[i] = vk;
+                        if (_stricmp(val, "none") == 0 || _stricmp(val, "unbound") == 0) {
+                            overrides[i] = 0;
+                            has_override[i] = 1;
                             g_cfg.kb_overridden = 1;
                         } else {
-                            hl_log("cfg: unknown key '%s' for %s (ignored)", val, key);
+                            uint8_t vk = parse_vk(val);
+                            if (vk != 0) {
+                                overrides[i] = vk;
+                                has_override[i] = 1;
+                                g_cfg.kb_overridden = 1;
+                            } else {
+                                hl_log("cfg: unknown key '%s' for %s (ignored)", val, key);
+                            }
                         }
                         break;
                     }
@@ -356,6 +372,8 @@ void host_config_load(const char *path) {
         } else if (_stricmp(section, "Gameplay") == 0) {
             if (_stricmp(key, "difficulty") == 0 && *val) {
                 host_config_set_difficulty(val);
+            } else if (_stricmp(key, "skip_fmv") == 0) {
+                g_cfg.skip_fmv = atoi(val) != 0 ? 1 : 0;
             }
         } else if (_stricmp(section, "Network") == 0) {
             if (_stricmp(key, "enabled") == 0) {
@@ -374,7 +392,7 @@ void host_config_load(const char *path) {
     /* Resolve final keyboard table: preset first, then explicit per-key overrides. */
     memcpy(g_cfg.kb_vk, g_cfg.kb_preset_wasd ? k_wasd_vk : k_retail_vk, sizeof(g_cfg.kb_vk));
     for (int i = 0; i < HK_ACTION_COUNT; ++i) {
-        if (overrides[i] != 0) g_cfg.kb_vk[i] = overrides[i];
+        if (has_override[i]) g_cfg.kb_vk[i] = overrides[i];
     }
 
     hl_log("cfg: loaded %s (fs=%d scale=%d int_scale=%d vol=%d/%d/%d/%d kb=%s gp=%d diff=%d net=%d port=%d)",
@@ -508,6 +526,23 @@ void host_config_apply_network_to_setup(uint8_t setup_lm[0x68]) {
     }
 }
 
+uint8_t host_resolve_key_vk(uintptr_t wp, intptr_t lp) {
+    UINT vk = (UINT)(wp & 0xFFu);
+    if (vk == VK_CONTROL) {
+        return ((lp & ((intptr_t)1 << 24)) != 0) ? (uint8_t)VK_RCONTROL : (uint8_t)VK_LCONTROL;
+    }
+    if (vk == VK_MENU) {
+        return ((lp & ((intptr_t)1 << 24)) != 0) ? (uint8_t)VK_RMENU : (uint8_t)VK_LMENU;
+    }
+    if (vk == VK_SHIFT) {
+        UINT sc = (UINT)(((uintptr_t)lp >> 16) & 0xFFu);
+        UINT ex = MapVirtualKeyA(sc, MAPVK_VSC_TO_VK_EX);
+        if (ex == VK_LSHIFT || ex == VK_RSHIFT) return (uint8_t)ex;
+        return (uint8_t)VK_LSHIFT;
+    }
+    return (uint8_t)vk;
+}
+
 uint8_t host_parse_vk_name(const char *s) {
     return parse_vk(s);
 }
@@ -538,8 +573,14 @@ void host_vk_to_display_name(uint8_t vk, char *out, size_t out_sz) {
     case VK_RETURN:   snprintf(out, out_sz, "ENTER");     return;
     case VK_ESCAPE:   snprintf(out, out_sz, "ESC");       return;
     case VK_SHIFT:    snprintf(out, out_sz, "SHIFT");     return;
+    case VK_LSHIFT:   snprintf(out, out_sz, "L-SHIFT");   return;
+    case VK_RSHIFT:   snprintf(out, out_sz, "R-SHIFT");   return;
     case VK_CONTROL:  snprintf(out, out_sz, "CTRL");      return;
+    case VK_LCONTROL: snprintf(out, out_sz, "L-CTRL");    return;
+    case VK_RCONTROL: snprintf(out, out_sz, "R-CTRL");    return;
     case VK_MENU:     snprintf(out, out_sz, "ALT");       return;
+    case VK_LMENU:    snprintf(out, out_sz, "L-ALT");     return;
+    case VK_RMENU:    snprintf(out, out_sz, "R-ALT");     return;
     case VK_PAUSE:    snprintf(out, out_sz, "PAUSE");     return;
     case VK_CAPITAL:  snprintf(out, out_sz, "CAPS LOCK"); return;
     case VK_PRIOR:    snprintf(out, out_sz, "PAGE UP");   return;
@@ -594,8 +635,14 @@ void host_vk_to_ini_name(uint8_t vk, char *out, size_t out_sz) {
     case VK_RETURN:   snprintf(out, out_sz, "Enter");     return;
     case VK_ESCAPE:   snprintf(out, out_sz, "Escape");    return;
     case VK_SHIFT:    snprintf(out, out_sz, "Shift");     return;
+    case VK_LSHIFT:   snprintf(out, out_sz, "LShift");    return;
+    case VK_RSHIFT:   snprintf(out, out_sz, "RShift");    return;
     case VK_CONTROL:  snprintf(out, out_sz, "Ctrl");      return;
+    case VK_LCONTROL: snprintf(out, out_sz, "LCtrl");     return;
+    case VK_RCONTROL: snprintf(out, out_sz, "RCtrl");     return;
     case VK_MENU:     snprintf(out, out_sz, "Alt");       return;
+    case VK_LMENU:    snprintf(out, out_sz, "LAlt");      return;
+    case VK_RMENU:    snprintf(out, out_sz, "RAlt");      return;
     case VK_PAUSE:    snprintf(out, out_sz, "Pause");     return;
     case VK_CAPITAL:  snprintf(out, out_sz, "CapsLock");  return;
     case VK_PRIOR:    snprintf(out, out_sz, "PageUp");    return;
@@ -674,6 +721,13 @@ void host_config_sync_live_keyboard(void) {
     memcpy((void *)(uintptr_t)0x004A30A0u, g_cfg.kb_vk, HK_ACTION_COUNT);
 }
 
+void host_config_sync_live_difficulty(void) {
+    if (g_host.deterministic || g_host.replay_path[0]) return;
+    g_cfg.difficulty = clamp_int(g_cfg.difficulty, 0, 255);
+    g_cfg.difficulty_overridden = 1;
+    *(volatile uint32_t *)(uintptr_t)0x004A308Cu = (uint32_t)g_cfg.difficulty;
+}
+
 void host_config_reset_keyboard(int wasd_preset) {
     g_cfg.kb_preset_wasd = wasd_preset ? 1 : 0;
     memcpy(g_cfg.kb_vk, wasd_preset ? k_wasd_vk : k_retail_vk, HK_ACTION_COUNT);
@@ -694,6 +748,52 @@ void host_config_reset_gamepad(void) {
     host_config_save_controls();
 }
 
+/* Strip one or two named INI sections, trim trailing blank lines, append new content atomically. */
+static void rewrite_ini_sections(const char *sec1, const char *sec2, void (*writer)(FILE *)) {
+    if (!g_cfg.path[0] || g_host.deterministic || g_host.replay_path[0]) return;
+    char tmp_path[280];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", g_cfg.path);
+    FILE *in = fopen(g_cfg.path, "r");
+    FILE *out = fopen(tmp_path, "w");
+    if (!out) { if (in) fclose(in); return; }
+
+    int skip = 0;
+    int pending_blanks = 0;
+    int wrote_any = 0;
+    if (in) {
+        char line[512];
+        while (fgets(line, sizeof(line), in)) {
+            char copy[512];
+            snprintf(copy, sizeof(copy), "%s", line);
+            char *s = trim(copy);
+            if (*s == '[') {
+                skip = ((sec1 && _stricmp(s, sec1) == 0) ||
+                        (sec2 && _stricmp(s, sec2) == 0)) ? 1 : 0;
+                if (skip) continue;
+            }
+            if (skip) continue;
+            if (*s == '\0') {
+                if (wrote_any) ++pending_blanks;
+                continue;
+            }
+            while (pending_blanks > 0) {
+                fputc('\n', out);
+                --pending_blanks;
+            }
+            fputs(line, out);
+            wrote_any = 1;
+        }
+        fclose(in);
+    }
+    if (wrote_any) fputc('\n', out);
+    writer(out);
+    fclose(out);
+    if (!MoveFileExA(tmp_path, g_cfg.path, MOVEFILE_REPLACE_EXISTING)) {
+        remove(g_cfg.path);
+        rename(tmp_path, g_cfg.path);
+    }
+}
+
 static void write_controls_sections(FILE *fp) {
     static const char *k_kb_keys[HK_ACTION_COUNT] = {
         "move_forward", "move_backward", "turn_left", "turn_right",
@@ -701,11 +801,11 @@ static void write_controls_sections(FILE *fp) {
         "pause_back", "look_modifier", "aim_modifier"
     };
     static const char *k_gp_keys[GPA_COUNT] = {
-        "fire_primary", "fire_secondary", "use_door", "tactical_confirm",
-        "pause_back", "look_modifier", "aim_modifier",
-        "cursor_left_click", "cursor_right_click"
+        "btn_fire_primary", "btn_fire_secondary", "btn_use_door", "btn_tactical_confirm",
+        "btn_pause_back", "btn_look_modifier", "btn_aim_modifier",
+        "btn_cursor_left_click", "btn_cursor_right_click"
     };
-    fprintf(fp, "\n[Keyboard]\npreset = %s\n", g_cfg.kb_preset_wasd ? "wasd" : "retail");
+    fprintf(fp, "[Keyboard]\npreset = %s\n", g_cfg.kb_preset_wasd ? "wasd" : "retail");
     for (int i = 0; i < HK_ACTION_COUNT; ++i) {
         char kn[32];
         host_vk_to_ini_name(g_cfg.kb_vk[i], kn, sizeof(kn));
@@ -720,30 +820,47 @@ static void write_controls_sections(FILE *fp) {
 }
 
 void host_config_save_controls(void) {
-    if (!g_cfg.path[0] || g_host.deterministic || g_host.replay_path[0]) return;
-    char tmp_path[272];
-    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", g_cfg.path);
-    FILE *in = fopen(g_cfg.path, "r");
-    FILE *out = fopen(tmp_path, "w");
-    if (!out) { if (in) fclose(in); return; }
+    rewrite_ini_sections("[Keyboard]", "[Gamepad]", write_controls_sections);
+    hl_log("cfg: saved controls to %s (kb_preset=%s)", g_cfg.path, g_cfg.kb_preset_wasd ? "wasd" : "retail");
+}
 
-    int skip = 0;
-    if (in) {
-        char line[512];
-        while (fgets(line, sizeof(line), in)) {
-            char copy[512];
-            snprintf(copy, sizeof(copy), "%s", line);
-            char *s = trim(copy);
-            if (*s == '[') {
-                skip = (_stricmp(s, "[Keyboard]") == 0 || _stricmp(s, "[Gamepad]") == 0) ? 1 : 0;
-                if (skip) continue;
-            }
-            if (!skip) fputs(line, out);
-        }
-        fclose(in);
-    }
-    write_controls_sections(out);
-    fclose(out);
-    remove(g_cfg.path);
-    rename(tmp_path, g_cfg.path);
+static void write_audio_section(FILE *fp) {
+    fprintf(fp,
+        "[Audio]\n"
+        "; Host mixer volume multipliers (0..100, default 100)\n"
+        "master_volume = %d\n"
+        "music_volume = %d\n"
+        "voice_volume = %d\n"
+        "sfx_volume = %d\n",
+        clamp_int(g_cfg.master_volume, 0, 100),
+        clamp_int(g_cfg.music_volume, 0, 100),
+        clamp_int(g_cfg.voice_volume, 0, 100),
+        clamp_int(g_cfg.sfx_volume, 0, 100));
+}
+
+void host_config_save_audio(void) {
+    rewrite_ini_sections("[Audio]", NULL, write_audio_section);
+    hl_log("cfg: saved audio to %s (master=%d music=%d voice=%d sfx=%d)",
+           g_cfg.path, g_cfg.master_volume, g_cfg.music_volume, g_cfg.voice_volume, g_cfg.sfx_volume);
+}
+
+static void write_gameplay_section(FILE *fp) {
+    int d = clamp_int(g_cfg.difficulty, 0, 255);
+    fprintf(fp,
+        "[Gameplay]\n"
+        "; Retail HULKSET.EXE difficulty slider: easy (0), normal (128, default), hard (255),\n"
+        "; or any integer 0..255. In multiplayer, the host's difficulty governs the match.\n");
+    if (d == 0)        fprintf(fp, "difficulty = easy\n");
+    else if (d == 128) fprintf(fp, "difficulty = normal\n");
+    else if (d == 255) fprintf(fp, "difficulty = hard\n");
+    else               fprintf(fp, "difficulty = %d\n", d);
+    fprintf(fp,
+        "; 1 = skip intro and transition FMV movies to jump straight into menus (0 = play FMVs)\n"
+        "skip_fmv = %d\n",
+        g_cfg.skip_fmv ? 1 : 0);
+}
+
+void host_config_save_gameplay(void) {
+    rewrite_ini_sections("[Gameplay]", NULL, write_gameplay_section);
+    hl_log("cfg: saved gameplay difficulty=%d skip_fmv=%d to %s", g_cfg.difficulty, g_cfg.skip_fmv, g_cfg.path);
 }

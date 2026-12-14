@@ -366,9 +366,11 @@ void enh_config_save(void) {
     if (!out) return;
 
     FILE *in = fopen(g_enh.path, "r");
+    int wrote_any = 0;
     if (in) {
         char line[512];
         int in_enh = 0;
+        int pending_blanks = 0;
         while (fgets(line, sizeof(line), in)) {
             char copy[512];
             snprintf(copy, sizeof(copy), "%s", line);
@@ -379,10 +381,19 @@ void enh_config_save(void) {
                     *end = '\0';
                     in_enh = (_stricmp(trim_ws(s + 1), "Enhanced") == 0);
                 }
-                if (!in_enh) fputs(line, out);
+                if (in_enh) continue;
+            }
+            if (in_enh) continue;
+            if (*s == '\0') {
+                if (wrote_any) ++pending_blanks;
                 continue;
             }
-            if (!in_enh) fputs(line, out);
+            while (pending_blanks > 0) {
+                fputc('\n', out);
+                --pending_blanks;
+            }
+            fputs(line, out);
+            wrote_any = 1;
         }
         fclose(in);
     }

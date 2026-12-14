@@ -956,6 +956,16 @@ static void __cdecl reimpl_Mission_UpdatePauseMenu(void) {
 #else
     CALL_DD_BLT(G_PTR(0x0045F284u), G_PTR(0x0045F280u));
 #endif
+#ifdef SH_ENHANCED
+    if (sh_enh_enabled() && G_U8(0x0045D4D4u) == 0 && (G_U32(0x004734B8u) & 0x200u) != 0) {
+        /* Pressing Pause/Back again cleanly resumes the mission. */
+        CALL_INPUT_NOP();
+        G_U32(0x0045D4C4u) = G_U32(0x004A27ECu);
+        G_U32(0x0047AF78u) = 0;
+        G_U32(0x0045D4CCu) = 0;
+        return;
+    }
+#endif
     if ((G_U32(0x004734B8u) & 0x400u) == 0) {
         uint8_t sel = ((G_U32(0x004734B8u) & 0x88u) != 0) ? 0u : G_U8(0x0045D4D0u);
         if ((G_U32(0x004734B8u) & 0x110u) != 0) sel = 1u;

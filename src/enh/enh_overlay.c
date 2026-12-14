@@ -28,7 +28,7 @@
 #define G_U8(va)  (*(volatile uint8_t  *)(uintptr_t)(va))
 #define G_U32(va) (*(volatile uint32_t *)(uintptr_t)(va))
 
-#define OV_NUM_TABS 5
+#define OV_NUM_TABS 6
 #define OV_MAX_ROWS 9
 
 typedef enum OvCtrlKind {
@@ -42,7 +42,7 @@ typedef enum OvCtrlKind {
 
 static int    s_ready = 0;
 static int    s_open  = 0;
-static int    s_tab   = 0; /* 0=Video, 1=HUD/Cams, 2=Controls, 3=Extras, 4=Cheats */
+static int    s_tab   = 0; /* 0=Video, 1=Audio/Game, 2=HUD/Cams, 3=Controls, 4=Extras, 5=Cheats */
 static int    s_include_dev_3do = 0;
 
 static void tdo_import_progress_cb(int done, int total, const char *status, void *ctx) {
@@ -106,6 +106,8 @@ static int    s_editing_ip = 0;
 static char   s_ip_buf[64] = "";
 static int    s_listening = 0; /* 1=KB key, 2=Hotkey combo, 3=Gamepad button */
 static int    s_listen_idx = 0;
+static int    s_dragging_slider = 0;
+static int    s_drag_row = -1;
 static int    s_last_cw = 1280;
 static int    s_last_ch = 720;
 
@@ -130,7 +132,7 @@ static const char *k_rect_fs =
     "}\n";
 
 static const char *k_tab_names[OV_NUM_TABS] = {
-    "1:VIDEO", "2:HUD/CAMS", "3:CONTROLS", "4:EXTRAS", "5:CHEATS"
+    "1:VIDEO", "2:AUDIO/GAME", "3:HUD/CAMS", "4:CONTROLS", "5:EXTRAS", "6:CHEATS"
 };
 
 static const char *k_cheat_names[9] = {
@@ -189,14 +191,15 @@ static const char *k_gp_action_names[GPA_COUNT] = {
 static int get_tab_count(int tab) {
     switch (tab) {
     case 0: return 8;
-    case 1: return 7;
-    case 2:
+    case 1: return 8; /* 4 Audio sliders + Difficulty slider + Preset + Skip FMV + Reset */
+    case 2: return 7;
+    case 3:
         if (s_ctrl_sub == 1) return 2 + HK_ACTION_COUNT + 1; /* Back + Preset + 11 keys + Reset */
         if (s_ctrl_sub == 2) return 1 + ENH_HK_COUNT + 1;    /* Back + 9 hotkeys + Reset */
         if (s_ctrl_sub == 3) return 1 + GPA_COUNT + 1;       /* Back + 9 buttons + Reset */
         return 8; /* 5 settings + 3 Rebind sub-page buttons */
-    case 3: return 5 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
-    case 4: return 9;
+    case 4: return 5 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
+    case 5: return 9;
     default: return 1;
     }
 }
@@ -287,11 +290,17 @@ int enh_overlay_is_open(void) {
     return s_open;
 }
 
+int enh_overlay_is_listening_gamepad(void) {
+    return (s_open && s_listening == 3) ? 1 : 0;
+}
+
 void enh_overlay_toggle(void) {
     if (g_host.deterministic || g_host.replay_path[0]) return;
     s_open = !s_open;
     s_editing_ip = 0;
     s_listening = 0;
+    s_dragging_slider = 0;
+    s_drag_row = -1;
     s_ctrl_sub = 0;
     enh_input_set_overlay_open(s_open);
     if (!s_open) {
@@ -306,10 +315,73 @@ void enh_overlay_close(void) {
     s_open = 0;
     s_editing_ip = 0;
     s_listening = 0;
+    s_dragging_slider = 0;
+    s_drag_row = -1;
     s_ctrl_sub = 0;
     enh_input_set_overlay_open(0);
     enh_config_save();
     ddshim_repaint();
+}
+
+static int step_difficulty(int cur, int dir) {
+    /* Clean 16-unit steps that always land squarely on 0 (Easy), 128 (Normal), and 255 (Hard). */
+    if (dir > 0) {
+        if (cur < 128 && cur + 16 >= 128) return 128;
+        int next = (cur == 255) ? 255 : cur + 16;
+        if (next >= 252) next = 255;
+        return next;
+    } else {
+        if (cur > 128 && cur - 16 <= 128) return 128;
+        int next = (cur == 255) ? 240 : cur - 16;
+        if (next < 0) next = 0;
+        return next;
+    }
+}
+
+static int set_slider_frac(int tab, int idx, float frac, int save_now) {
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    if (tab == 0 && idx == 2) {
+        float v = 0.75f + frac * (1.35f - 0.75f);
+        g_enh.fov_scale = floorf(v * 100.0f + 0.5f) / 100.0f;
+        if (save_now) enh_config_save();
+        return 1;
+    }
+    if (tab == 1 && idx >= 0 && idx <= 3) {
+        int v = (int)(frac * 100.0f + 0.5f);
+        if (v < 0) v = 0;
+        if (v > 100) v = 100;
+        if (idx == 0) g_cfg.master_volume = v;
+        else if (idx == 1) g_cfg.music_volume = v;
+        else if (idx == 2) g_cfg.voice_volume = v;
+        else g_cfg.sfx_volume = v;
+        if (save_now) host_config_save_audio();
+        return 1;
+    }
+    if (tab == 1 && idx == 4) {
+        int d = (int)(frac * 255.0f + 0.5f);
+        if (d < 0) d = 0;
+        if (d > 255) d = 255;
+        /* Gentle magnetic snap near Normal (128) for effortless centering. */
+        if (d >= 124 && d <= 132) d = 128;
+        g_cfg.difficulty = d;
+        host_config_sync_live_difficulty();
+        if (save_now) host_config_save_gameplay();
+        return 1;
+    }
+    if (tab == 3 && s_ctrl_sub == 0 && idx == 1) {
+        float v = 0.20f + frac * (4.00f - 0.20f);
+        g_enh.mouse_sensitivity = floorf(v * 20.0f + 0.5f) / 20.0f;
+        if (save_now) enh_config_save();
+        return 1;
+    }
+    return 0;
+}
+
+static void save_slider_for_row(int tab, int idx) {
+    if (tab == 1 && idx >= 0 && idx <= 3) { host_config_save_audio(); return; }
+    if (tab == 1 && idx == 4)              { host_config_save_gameplay(); return; }
+    enh_config_save();
 }
 
 static void adjust_item(int tab, int idx, int dir) {
@@ -330,6 +402,63 @@ static void adjust_item(int tab, int idx, int dir) {
         }
     } else if (tab == 1) {
         switch (idx) {
+        case 0:
+            g_cfg.master_volume += (dir < 0 ? -5 : 5);
+            if (g_cfg.master_volume < 0) g_cfg.master_volume = 0;
+            if (g_cfg.master_volume > 100) g_cfg.master_volume = 100;
+            host_config_save_audio();
+            return;
+        case 1:
+            g_cfg.music_volume += (dir < 0 ? -5 : 5);
+            if (g_cfg.music_volume < 0) g_cfg.music_volume = 0;
+            if (g_cfg.music_volume > 100) g_cfg.music_volume = 100;
+            host_config_save_audio();
+            return;
+        case 2:
+            g_cfg.voice_volume += (dir < 0 ? -5 : 5);
+            if (g_cfg.voice_volume < 0) g_cfg.voice_volume = 0;
+            if (g_cfg.voice_volume > 100) g_cfg.voice_volume = 100;
+            host_config_save_audio();
+            return;
+        case 3:
+            g_cfg.sfx_volume += (dir < 0 ? -5 : 5);
+            if (g_cfg.sfx_volume < 0) g_cfg.sfx_volume = 0;
+            if (g_cfg.sfx_volume > 100) g_cfg.sfx_volume = 100;
+            host_config_save_audio();
+            return;
+        case 4:
+            g_cfg.difficulty = step_difficulty(g_cfg.difficulty, dir);
+            host_config_sync_live_difficulty();
+            host_config_save_gameplay();
+            return;
+        case 5: {
+            int p = (g_cfg.difficulty <= 42) ? 0 : (g_cfg.difficulty >= 212 ? 2 : 1);
+            p = (p + (dir < 0 ? 2 : 1)) % 3;
+            g_cfg.difficulty = (p == 0) ? 0 : (p == 1 ? 128 : 255);
+            host_config_sync_live_difficulty();
+            host_config_save_gameplay();
+            return;
+        }
+        case 6:
+            g_cfg.skip_fmv = !g_cfg.skip_fmv;
+            host_config_save_gameplay();
+            return;
+        case 7:
+            if (dir > 0) {
+                g_cfg.master_volume = 100;
+                g_cfg.music_volume  = 100;
+                g_cfg.voice_volume  = 100;
+                g_cfg.sfx_volume    = 100;
+                g_cfg.difficulty    = 128;
+                g_cfg.skip_fmv      = 0;
+                host_config_sync_live_difficulty();
+                host_config_save_audio();
+                host_config_save_gameplay();
+            }
+            return;
+        }
+    } else if (tab == 2) {
+        switch (idx) {
         case 0: g_enh.hud_4_3_safe = !g_enh.hud_4_3_safe; break;
         case 1: g_enh.fixed_radar = !g_enh.fixed_radar; break;
         case 2: g_enh.pip_enabled = !g_enh.pip_enabled; break;
@@ -338,7 +467,7 @@ static void adjust_item(int tab, int idx, int dir) {
         case 5: g_enh.pip_visor_fx = !g_enh.pip_visor_fx; break;
         case 6: g_enh.pip_keep_kia = !g_enh.pip_keep_kia; break;
         }
-    } else if (tab == 2) {
+    } else if (tab == 3) {
         if (s_ctrl_sub == 0) {
             switch (idx) {
             case 0: g_enh.mouse_turn = !g_enh.mouse_turn; break;
@@ -412,6 +541,7 @@ static void adjust_item(int tab, int idx, int dir) {
                     g_cfg.gp_bind[act] = (HostGpButton)b;
                     host_config_save_controls();
                 } else if (host_gamepad_is_active()) {
+                    host_gamepad_begin_capture();
                     s_listening = 3;
                     s_listen_idx = act;
                 } else {
@@ -427,7 +557,7 @@ static void adjust_item(int tab, int idx, int dir) {
             }
             return;
         }
-    } else if (tab == 3) {
+    } else if (tab == 4) {
         if (idx == 0) {
             if (dir > 0) browse_and_import_3do_disc();
             return;
@@ -479,7 +609,7 @@ static void adjust_item(int tab, int idx, int dir) {
             }
         }
         return;
-    } else if (tab == 4) {
+    } else if (tab == 5) {
         if (!cheats_allowed() || idx < 0 || idx >= 9) return;
         uint32_t bit = k_cheat_bits[idx];
         uint32_t nv = G_U32(0x004A2848u) ^ bit;
@@ -497,6 +627,7 @@ typedef struct OvRowInfo {
     char       desc[120];
     OvCtrlKind kind;
     float      slider_frac; /* 0..1 for OV_CTRL_SLIDER */
+    int        slider_ticks;/* 1 = draw Easy/Normal/Hard ticks & color ramp */
     int        is_positive; /* green tint */
     int        is_muted;    /* grey tint */
     int        is_alert;    /* red tint */
@@ -571,6 +702,83 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
     } else if (tab == 1) {
         switch (idx) {
         case 0:
+            snprintf(R->label, sizeof(R->label), "MASTER VOLUME");
+            if (g_cfg.master_volume == 0) { snprintf(R->val, sizeof(R->val), "MUTED"); R->is_muted = 1; }
+            else snprintf(R->val, sizeof(R->val), "%d%%", g_cfg.master_volume);
+            snprintf(R->desc, sizeof(R->desc), "OVERALL MIXER VOLUME (LIVE)  -  DRAG SLIDER OR USE LEFT/RIGHT.");
+            R->kind = OV_CTRL_SLIDER;
+            R->slider_frac = (float)g_cfg.master_volume / 100.0f;
+            break;
+        case 1:
+            snprintf(R->label, sizeof(R->label), "MUSIC VOLUME");
+            if (g_cfg.music_volume == 0) { snprintf(R->val, sizeof(R->val), "MUTED"); R->is_muted = 1; }
+            else snprintf(R->val, sizeof(R->val), "%d%%", g_cfg.music_volume);
+            snprintf(R->desc, sizeof(R->desc), "BACKGROUND MUSIC VOLUME (LIVE)  -  DRAG SLIDER OR USE LEFT/RIGHT.");
+            R->kind = OV_CTRL_SLIDER;
+            R->slider_frac = (float)g_cfg.music_volume / 100.0f;
+            break;
+        case 2:
+            snprintf(R->label, sizeof(R->label), "VOICE VOLUME");
+            if (g_cfg.voice_volume == 0) { snprintf(R->val, sizeof(R->val), "MUTED"); R->is_muted = 1; }
+            else snprintf(R->val, sizeof(R->val), "%d%%", g_cfg.voice_volume);
+            snprintf(R->desc, sizeof(R->desc), "BRIEFING & TERMINATOR RADIO SPEECH VOLUME (LIVE).");
+            R->kind = OV_CTRL_SLIDER;
+            R->slider_frac = (float)g_cfg.voice_volume / 100.0f;
+            break;
+        case 3:
+            snprintf(R->label, sizeof(R->label), "SFX VOLUME");
+            if (g_cfg.sfx_volume == 0) { snprintf(R->val, sizeof(R->val), "MUTED"); R->is_muted = 1; }
+            else snprintf(R->val, sizeof(R->val), "%d%%", g_cfg.sfx_volume);
+            snprintf(R->desc, sizeof(R->desc), "WEAPONS, DOORS, GENESTEALERS & UI SOUND EFFECTS VOLUME (LIVE).");
+            R->kind = OV_CTRL_SLIDER;
+            R->slider_frac = (float)g_cfg.sfx_volume / 100.0f;
+            break;
+        case 4: {
+            int d = g_cfg.difficulty;
+            if (d < 0) d = 0;
+            if (d > 255) d = 255;
+            const char *tier = (d == 0) ? "EASY" : (d < 96 ? "LOW" : (d <= 160 ? "NORMAL" : (d < 255 ? "HIGH" : "HARD")));
+            R->has_divider_above = 1;
+            snprintf(R->label, sizeof(R->label), "DIFFICULTY");
+            snprintf(R->val, sizeof(R->val), "%s (%d)", tier, d);
+            snprintf(R->desc, sizeof(R->desc), "0=EASY, 128=NORMAL, 255=HARD. APPLIES ON NEXT MISSION LAUNCH (MP: HOST).");
+            R->kind = OV_CTRL_SLIDER;
+            R->slider_frac = (float)d / 255.0f;
+            R->slider_ticks = 1;
+            if (d <= 64) R->is_positive = 1;
+            else if (d >= 192) R->is_alert = 1;
+            break;
+        }
+        case 5: {
+            int d = g_cfg.difficulty;
+            snprintf(R->label, sizeof(R->label), "DIFFICULTY PRESET");
+            snprintf(R->val, sizeof(R->val), "%s",
+                     d == 0 ? "EASY" : (d == 128 ? "NORMAL" : (d == 255 ? "HARD" : "CUSTOM")));
+            snprintf(R->desc, sizeof(R->desc), "QUICK-SNAP DIFFICULTY TO EASY (0), NORMAL (128), OR HARD (255).");
+            R->kind = OV_CTRL_CYCLE;
+            if (d == 0) R->is_positive = 1;
+            else if (d == 255) R->is_alert = 1;
+            break;
+        }
+        case 6:
+            snprintf(R->label, sizeof(R->label), "SKIP FMV MOVIES");
+            snprintf(R->val, sizeof(R->val), "%s", g_cfg.skip_fmv ? "ON" : "OFF");
+            snprintf(R->desc, sizeof(R->desc), "SKIPS STARTUP LOGOS & TRANSITION FMVS TO JUMP STRAIGHT TO MENUS.");
+            R->kind = OV_CTRL_TOGGLE;
+            R->is_positive = g_cfg.skip_fmv;
+            R->is_muted = !g_cfg.skip_fmv;
+            break;
+        case 7:
+            R->has_divider_above = 1;
+            snprintf(R->label, sizeof(R->label), "RESET AUDIO & GAME");
+            snprintf(R->val, sizeof(R->val), "RESET");
+            snprintf(R->desc, sizeof(R->desc), "RESTORES 100%% VOLUMES, NORMAL DIFFICULTY (128), AND FMV PLAYBACK.");
+            R->kind = OV_CTRL_ACTION;
+            break;
+        }
+    } else if (tab == 2) {
+        switch (idx) {
+        case 0:
             snprintf(R->label, sizeof(R->label), "HUD LAYOUT");
             snprintf(R->val, sizeof(R->val), "%s", g_enh.hud_4_3_safe ? "4:3 SAFE" : "WIDE");
             snprintf(R->desc, sizeof(R->desc), "ANCHORS RADAR AND WEAPON HUD TO SCREEN EDGES OR CENTERED 4:3.");
@@ -623,7 +831,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             R->kind = OV_CTRL_CYCLE;
             break;
         }
-    } else if (tab == 2) {
+    } else if (tab == 3) {
         if (s_ctrl_sub == 0) {
             switch (idx) {
             case 0:
@@ -710,6 +918,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
                     R->is_alert = 1;
                 } else {
                     host_vk_to_display_name(g_cfg.kb_vk[act], R->val, sizeof(R->val));
+                    if (g_cfg.kb_vk[act] == 0) R->is_muted = 1;
                     snprintf(R->desc, sizeof(R->desc), "ENTER/CLICK: REBIND KEY  -  RIGHT-CLICK: RESET TO PRESET.");
                 }
                 R->kind = OV_CTRL_TEXT;
@@ -787,7 +996,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
                 R->kind = OV_CTRL_ACTION;
             }
         }
-    } else if (tab == 3) {
+    } else if (tab == 4) {
         if (idx == 0) {
             snprintf(R->label, sizeof(R->label), "IMPORT 3DO DISC");
             snprintf(R->val, sizeof(R->val), "BROWSE");
@@ -894,7 +1103,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
                 snprintf(R->desc, sizeof(R->desc), "%s  -  PRESS ENTER OR CLICK TO LAUNCH.", m->title);
             }
         }
-    } else if (tab == 4 && idx >= 0 && idx < 9) {
+    } else if (tab == 5 && idx >= 0 && idx < 9) {
         snprintf(R->label, sizeof(R->label), "%s", k_cheat_names[idx]);
         if (!cheats_allowed()) {
             snprintf(R->val, sizeof(R->val), "LOCKED");
@@ -937,6 +1146,13 @@ static void compute_layout(int cw, int ch, OvLayout *L) {
     if (L->row_h < 28.0f) L->row_h = 28.0f;
 }
 
+static void get_slider_track_x(const OvLayout *L, float *out_x, float *out_w) {
+    float bar_w = (L->pw >= 680.0f) ? 160.0f : 120.0f;
+    float val_col = (L->fscale >= 2.0f) ? 142.0f : 108.0f;
+    *out_w = bar_w;
+    *out_x = L->px + L->pw - 26.0f - val_col - bar_w - 10.0f;
+}
+
 int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     (void)hwnd;
     if (!s_open) return 0;
@@ -951,9 +1167,14 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 1;
             }
             if (s_listening == 1) {
-                /* Retail gameplay keybind (accepts single keys including Shift/Ctrl/Alt/Numpad). */
-                uint8_t vk = (uint8_t)wp;
+                /* Retail gameplay keybind (resolves L/R Ctrl, Shift, Alt distinctly). */
+                uint8_t vk = host_resolve_key_vk((uintptr_t)wp, (intptr_t)lp);
                 if (vk != 0) {
+                    for (int k = 0; k < HK_ACTION_COUNT; ++k) {
+                        if (k != s_listen_idx && g_cfg.kb_vk[k] == vk) {
+                            g_cfg.kb_vk[k] = 0;
+                        }
+                    }
                     g_cfg.kb_vk[s_listen_idx] = vk;
                     host_config_sync_live_keyboard();
                     host_config_save_controls();
@@ -1011,8 +1232,12 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 1;
         }
         int cnt = get_tab_count(s_tab);
-        if (wp == VK_ESCAPE) {
-            if (s_tab == 2 && s_ctrl_sub != 0) {
+        uint8_t vk_ex = host_resolve_key_vk((uintptr_t)wp, (intptr_t)lp);
+        int is_back = (wp == VK_ESCAPE) ||
+                      (g_cfg.kb_vk[HK_PAUSE_BACK] != 0 &&
+                       (vk_ex == g_cfg.kb_vk[HK_PAUSE_BACK] || (uint8_t)wp == g_cfg.kb_vk[HK_PAUSE_BACK]));
+        if (is_back) {
+            if (s_tab == 3 && s_ctrl_sub != 0) {
                 s_sel = 4 + s_ctrl_sub;
                 s_ctrl_sub = 0;
                 s_scroll = 0;
@@ -1030,6 +1255,8 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             int dir = (GetKeyState(VK_SHIFT) & 0x8000) ? (OV_NUM_TABS - 1) : 1;
             s_tab = (s_tab + dir) % OV_NUM_TABS;
             s_ctrl_sub = 0;
+            s_dragging_slider = 0;
+            s_drag_row = -1;
             s_sel = 0;
             s_scroll = 0;
             ddshim_repaint();
@@ -1038,6 +1265,8 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp >= '1' && wp <= ('0' + OV_NUM_TABS)) {
             s_tab = (int)(wp - '1');
             s_ctrl_sub = 0;
+            s_dragging_slider = 0;
+            s_drag_row = -1;
             s_sel = 0;
             s_scroll = 0;
             ddshim_repaint();
@@ -1092,12 +1321,23 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         float my = (float)(short)HIWORD(lp);
         OvLayout L;
         compute_layout(s_last_cw, s_last_ch, &L);
+        if (msg == WM_MOUSEMOVE && s_dragging_slider && s_drag_row >= 0) {
+            float bar_x = 0.0f, bar_w = 120.0f;
+            get_slider_track_x(&L, &bar_x, &bar_w);
+            float frac = (mx - bar_x) / bar_w;
+            if (set_slider_frac(s_tab, s_drag_row, frac, 0)) {
+                ddshim_repaint();
+            }
+            return 1;
+        }
         if (my >= L.tab_y && my <= L.tab_y + L.tab_h &&
             mx >= L.px + 12.0f && mx <= L.px + L.pw - 12.0f) {
             int t = (int)((mx - (L.px + 12.0f)) / L.tab_w);
             if (t >= 0 && t < OV_NUM_TABS && msg == WM_LBUTTONDOWN) {
                 s_editing_ip = 0;
                 s_listening = 0;
+                s_dragging_slider = 0;
+                s_drag_row = -1;
                 s_ctrl_sub = 0;
                 s_tab = t;
                 s_sel = 0;
@@ -1113,7 +1353,23 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             int r = s_scroll + (int)((my - L.list_y) / L.row_h);
             if (r >= 0 && r < cnt) {
                 if (s_sel != r) { s_sel = r; ddshim_repaint(); }
-                if (msg == WM_LBUTTONDOWN) { adjust_item(s_tab, r, +1); ddshim_repaint(); }
+                if (msg == WM_LBUTTONDOWN) {
+                    OvRowInfo info;
+                    get_row_info(s_tab, r, &info);
+                    if (info.kind == OV_CTRL_SLIDER) {
+                        float bar_x = 0.0f, bar_w = 120.0f;
+                        get_slider_track_x(&L, &bar_x, &bar_w);
+                        if (mx >= bar_x - 10.0f && mx <= bar_x + bar_w + 10.0f) {
+                            s_dragging_slider = 1;
+                            s_drag_row = r;
+                            set_slider_frac(s_tab, r, (mx - bar_x) / bar_w, 0);
+                            ddshim_repaint();
+                            return 1;
+                        }
+                    }
+                    adjust_item(s_tab, r, +1);
+                    ddshim_repaint();
+                }
                 if (msg == WM_RBUTTONDOWN) { adjust_item(s_tab, r, -1); ddshim_repaint(); }
             }
         }
@@ -1129,6 +1385,14 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 1;
     }
     case WM_LBUTTONUP:
+        if (s_dragging_slider) {
+            int dr = s_drag_row;
+            s_dragging_slider = 0;
+            s_drag_row = -1;
+            if (dr >= 0) save_slider_for_row(s_tab, dr);
+            ddshim_repaint();
+        }
+        return 1;
     case WM_RBUTTONUP:
         return 1;
     default:
@@ -1170,6 +1434,13 @@ void enh_overlay_render(int cw, int ch) {
     if (s_listening == 3) {
         HostGpButton pressed = host_gamepad_poll_any_button();
         if (pressed != GP_NONE) {
+            int lo = (s_listen_idx < GPA_CURSOR_LEFT_CLICK) ? 0 : GPA_CURSOR_LEFT_CLICK;
+            int hi = (s_listen_idx < GPA_CURSOR_LEFT_CLICK) ? GPA_CURSOR_LEFT_CLICK : GPA_COUNT;
+            for (int k = lo; k < hi; ++k) {
+                if (k != s_listen_idx && g_cfg.gp_bind[k] == pressed) {
+                    g_cfg.gp_bind[k] = GP_NONE;
+                }
+            }
             g_cfg.gp_bind[s_listen_idx] = pressed;
             host_config_save_controls();
             s_listening = 0;
@@ -1227,7 +1498,7 @@ void enh_overlay_render(int cw, int ch) {
                     active ? 0.92f : 0.36f,
                     active ? 0.72f : 0.24f,
                     active ? 0.26f : 0.20f, 0.95f);
-        float ts = L.fscale * 0.74f;
+        float ts = L.fscale * 0.68f;
         float tw = enh_font_measure_w(k_tab_names[t], ts);
         enh_font_draw(cw, ch, tx + (L.tab_w - tw) * 0.5f, L.tab_y + (L.tab_h - 7.0f * ts) * 0.5f,
                       ts, active ? 1.0f : 0.70f, active ? 0.90f : 0.68f, active ? 0.48f : 0.66f, 1.0f, 1, k_tab_names[t]);
@@ -1295,17 +1566,38 @@ void enh_overlay_render(int cw, int ch) {
                         vr * 0.85f, vg * 0.85f, vb * 0.85f, 0.85f);
             vx = pill_x + 8.0f;
         } else if (info.kind == OV_CTRL_SLIDER) {
-            float bar_w = 110.0f;
-            float bar_h = 8.0f;
-            float bar_x = vx - bar_w - 14.0f;
+            float bar_x = 0.0f, bar_w = 120.0f;
+            get_slider_track_x(&L, &bar_x, &bar_w);
+            float bar_h = 10.0f;
             float bar_y = ry + (L.row_h - 3.0f - bar_h) * 0.5f;
             float frac = info.slider_frac;
             if (frac < 0.0f) frac = 0.0f;
             if (frac > 1.0f) frac = 1.0f;
-            draw_rect(cw, ch, bar_x, bar_y, bar_w, bar_h, 0.15f, 0.10f, 0.11f, 0.95f);
+            float fr = 0.88f, fg = 0.66f, fb = 0.24f;
+            if (info.slider_ticks) {
+                if (frac <= 0.25f)      { fr = 0.32f; fg = 0.88f; fb = 0.44f; }
+                else if (frac >= 0.75f) { fr = 0.92f; fg = 0.26f; fb = 0.22f; }
+            } else if (info.is_muted) {
+                fr = 0.45f; fg = 0.40f; fb = 0.40f;
+            }
+            draw_rect(cw, ch, bar_x, bar_y, bar_w, bar_h, 0.14f, 0.09f, 0.10f, 0.95f);
             draw_rect(cw, ch, bar_x + 1.0f, bar_y + 1.0f, (bar_w - 2.0f) * frac, bar_h - 2.0f,
-                      0.88f, 0.66f, 0.24f, 0.95f);
-            draw_border(cw, ch, bar_x, bar_y, bar_w, bar_h, 1.0f, 0.62f, 0.45f, 0.22f, 0.90f);
+                      fr, fg, fb, 0.95f);
+            draw_border(cw, ch, bar_x, bar_y, bar_w, bar_h, 1.0f,
+                        sel ? 0.92f : 0.62f, sel ? 0.74f : 0.45f, sel ? 0.30f : 0.22f, 0.92f);
+            if (info.slider_ticks) {
+                /* Center tick mark at Normal (128 / 255) */
+                float mx_tick = bar_x + (bar_w - 2.0f) * (128.0f / 255.0f) + 1.0f;
+                draw_rect(cw, ch, mx_tick, bar_y - 3.0f, 1.5f, bar_h + 6.0f, 0.85f, 0.72f, 0.36f, 0.75f);
+            }
+            /* Crisp gold slider thumb handle */
+            float thumb_w = 6.0f;
+            float thumb_h = bar_h + 6.0f;
+            float thumb_x = bar_x + (bar_w - 2.0f) * frac + 1.0f - thumb_w * 0.5f;
+            float thumb_y = bar_y - 3.0f;
+            draw_rect(cw, ch, thumb_x, thumb_y, thumb_w, thumb_h,
+                      sel ? 1.0f : 0.90f, sel ? 0.88f : 0.72f, sel ? 0.44f : 0.32f, 1.0f);
+            draw_border(cw, ch, thumb_x, thumb_y, thumb_w, thumb_h, 1.0f, 0.28f, 0.12f, 0.08f, 0.95f);
         }
 
         enh_font_draw(cw, ch, vx, ty, rs, vr, vg, vb, 1.0f, 1, disp);

@@ -26,7 +26,7 @@ A native 64-bit Windows 10 and 11 PC port of the 1996 *Space Hulk: Vengeance of 
 - **Native HD and True 16:9 Widescreen:** Render 3D corridors, weapons, and HUD at 1080p, 1440p, or 4K in full 16:9 widescreen. Choose crisp or filtered textures, classic or smooth lighting, and optional CRT scanlines.
 - **Smooth High-FPS Motion:** Enjoy 60, 120, or 165+ FPS camera, entity, and weapon movement while keeping the original 1996 game timing identical. Close Assault drops back to original pacing for authentic melee feel.
 - **Squad PIP Helmet-Cams (`F9`):** Watch live helmet-cam feeds from your squadmates in 3 layouts (`2x2 grid`, `top row`, or `sides`) with red attack warning borders. Press `F1`-`F5` or click a camera feed to jump straight to that Terminator in unlocked single-player missions.
-- **In-Game `F10` Options and Full Rebinding:** Press `F10` for a 5-tab Gothic options menu (`VIDEO`, `HUD/CAMS`, `CONTROLS`, `EXTRAS`, `CHEATS`). Rebind all 11 gameplay keys, 9 hotkeys, and 9 gamepad buttons live without restarting.
+- **In-Game `F10` Options and Full Rebinding:** Press `F10` for a 6-tab Gothic options menu (`VIDEO`, `AUDIO/GAME`, `HUD/CAMS`, `CONTROLS`, `EXTRAS`, `CHEATS`) with live draggable audio volume and difficulty sliders, a Skip FMV toggle, and live rebinding for all 11 gameplay keys (including distinct Left/Right Ctrl, Shift, and Alt), 9 hotkeys, and 9 gamepad buttons.
 - **Modern Mouse and Gamepad Controls:** Includes raw mouse turning and pitching, a WASD preset, and plug-and-play Xbox, PlayStation, and Switch Pro controllers with twin-stick look or a right-stick tactical cursor.
 - **LAN, Internet, and Same-PC Multiplayer:** Play 2-5 player Co-op and Deathmatch over LAN or direct-IP Internet without legacy DirectPlay. Use `tools\launch_local_mp.ps1` to run 2-4 tiled windows on one PC with separate controllers.
 - **Cross-Port Missions and Japanese Voice Pack:** Play the hidden retail PC `DEMO.MIS` or drop custom `.mis` files into `user\extras\missions\`. Open `F10 -> 4:EXTRAS` in-game to import cut 3DO USA missions or the 3DO Japan voice pack directly from your own 3DO disc images (`.iso`, `.bin`, `.img`, `.cue`) and toggle English or Japanese voices live.
@@ -59,7 +59,7 @@ Press `Alt + Enter` anytime to toggle fullscreen. Rebind any key or controller b
 
 | Enhanced Hotkey | Function |
 | :--- | :--- |
-| `F10` | Open 5-tab Options Overlay |
+| `F10` | Open 6-tab Options Overlay |
 | `F8` | Toggle Enhanced HD and Authentic 1996 mode |
 | `F9` / `Shift + F9` | Toggle Squad PIP Helmet-Cams / Cycle layout |
 | `F1`-`F5` | Jump directly to Squad Terminator 1-5 (single-player) |
@@ -72,6 +72,9 @@ Press `Alt + Enter` anytime to toggle fullscreen. Rebind any key or controller b
 | `--fullscreen` | Launch in borderless fullscreen |
 | `--config <file>` | Use a custom `.ini` config file |
 | `--difficulty <val>` | Set difficulty (`easy`, `normal`, `hard`, or `0..255`) |
+| `--skip-fmv` | Skip startup logos and transition FMV movies straight to menus |
+| `--no-audio` / `--mute` | Start muted (`master_volume = 0`) for the session |
+| `--volume <0..100>` | Override master audio volume (`--music-volume`, `--voice-volume`, `--sfx-volume` also supported) |
 | `--netplay` | Enable the Network Mission menu for LAN or Internet play |
 | `--connect <host[:port]>` | Enable netplay and connect directly to a Host IP |
 | `--port <N>` | Override UDP multiplayer port (default `23456`) |
@@ -79,7 +82,7 @@ Press `Alt + Enter` anytime to toggle fullscreen. Rebind any key or controller b
 | `--root <dir>` | Point to a specific directory containing `HULKDATA\` |
 | `--mission <NAME>` | Skip menus and jump straight into a mission (such as `CMP01`) |
 | `--extra-mission <name>` | Launch a custom or imported `.mis` mission directly |
-| `--authentic` / `--enhanced` | Force Authentic 1996 or Enhanced HD visual mode on startup |
+| `--authentic` / `--vanilla` / `--enhanced` | Force Authentic 1996 (Vanilla) or Enhanced HD visual mode on startup |
 | `--no-pip` / `--pip-layout <right_grid\|sides\|top>` | Disable Squad PIP Helmet-Cams or select their layout |
 | `--voice-lang <en\|jp>` | Choose English or imported Japanese 3DO voice audio |
 

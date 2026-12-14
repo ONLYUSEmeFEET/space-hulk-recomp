@@ -5,6 +5,7 @@
  * and Credits. All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#include "host/host_config.h"
 #include "host/oracle.h"
 #include "host/shims.h"
 #ifdef SH_ENHANCED
@@ -525,21 +526,22 @@ static uint32_t __cdecl reimpl_MainGame(void) {
     CALL_DDRAW_FLIP();
     reimpl_Frontend_EnterHall();
 
-    oracle_play_intro_tgv((const char *)(uintptr_t)0x0045CD3Cu, 1);
-    if ((G_U32(0x004A4264u) & 0x201u) == 0) {
-        fe_sleep(500);
-        CALL_TGV_PLAY_NAMED((const char *)(uintptr_t)0x0045CD34u, 1);
+    if (g_host.deterministic || g_host.replay_path[0] || !g_cfg.skip_fmv) {
+        oracle_play_intro_tgv((const char *)(uintptr_t)0x0045CD3Cu, 1);
         if ((G_U32(0x004A4264u) & 0x201u) == 0) {
             fe_sleep(500);
-            CALL_TGV_PLAY_NAMED((const char *)(uintptr_t)0x0045CD2Cu, 1);
+            CALL_TGV_PLAY_NAMED((const char *)(uintptr_t)0x0045CD34u, 1);
             if ((G_U32(0x004A4264u) & 0x201u) == 0) {
                 fe_sleep(500);
-                CALL_TGV_PLAY_NAMED((const char *)(uintptr_t)0x0045CD24u, 1);
+                CALL_TGV_PLAY_NAMED((const char *)(uintptr_t)0x0045CD2Cu, 1);
+                if ((G_U32(0x004A4264u) & 0x201u) == 0) {
+                    fe_sleep(500);
+                    CALL_TGV_PLAY_NAMED((const char *)(uintptr_t)0x0045CD24u, 1);
+                }
             }
         }
+        fe_sleep(500);
     }
-
-    fe_sleep(500);
     G_U32(0x004A4264u) = 0;
     G_U32(0x004A2F74u) = 0;
     int32_t state = 1;

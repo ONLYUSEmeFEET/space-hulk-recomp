@@ -13,6 +13,7 @@
 #ifdef SH_ENHANCED
 #include "enh/enh_config.h"
 #include "enh/enh_input.h"
+#include "enh/enh_overlay.h"
 #endif
 
 #include <SDL.h>
@@ -30,6 +31,7 @@ static float s_cur_fy = 120.0f;
 static int   s_cur_synced;
 static int   s_prev_lmb;
 static int   s_prev_rmb;
+static uint32_t s_capture_prev_mask;
 
 static void try_open_controller(void) {
     if (s_ctrl) return;
@@ -222,12 +224,23 @@ uint32_t host_gamepad_poll_bits(void) {
     }
 
     int twin_stick_fp = 0;
+    int ov_open = 0;
+    int ov_gp_listen = 0;
 #ifdef SH_ENHANCED
-    twin_stick_fp = (sh_enh_enabled() && g_enh.gamepad_twin_stick && enh_input_is_fp_active()) ? 1 : 0;
+    ov_open = enh_overlay_is_open();
+    ov_gp_listen = enh_overlay_is_listening_gamepad();
+    twin_stick_fp = (!ov_open && sh_enh_enabled() && g_enh.gamepad_twin_stick && enh_input_is_fp_active()) ? 1 : 0;
 #endif
-    if (!twin_stick_fp) {
+    if (!twin_stick_fp && !ov_gp_listen) {
         update_virtual_cursor(s_ctrl, dt);
+    } else if (ov_gp_listen) {
+        /* Suppress virtual mouse clicks while capturing a gamepad button in F10 Rebind. */
+        s_prev_lmb = 0;
+        s_prev_rmb = 0;
     }
+
+    /* Never leak digital gamepad inputs into the underlying game while F10 overlay is open. */
+    if (ov_open) return 0u;
 
     /* Ignore digital input when game window is not focused (unless --bg-gamepad is set). */
     if (!g_host.bg_gamepad && g_host.game_hwnd && GetForegroundWindow() != g_host.game_hwnd) return 0u;
@@ -279,6 +292,39 @@ uint32_t host_gamepad_poll_bits(void) {
     return bits;
 }
 
+static const HostGpButton k_gp_capture_order[16] = {
+    GP_A, GP_B, GP_X, GP_Y, GP_LB, GP_RB, GP_LT, GP_RT,
+    GP_BACK, GP_START, GP_L3, GP_R3,
+    GP_DPAD_UP, GP_DPAD_DOWN, GP_DPAD_LEFT, GP_DPAD_RIGHT
+};
+
+static uint32_t sample_capture_mask(void) {
+    if (!s_ctrl || !SDL_GameControllerGetAttached(s_ctrl)) return 0u;
+    uint32_t mask = 0u;
+    for (uint32_t i = 0; i < 16u; ++i) {
+        if (button_down(s_ctrl, k_gp_capture_order[i])) mask |= (1u << i);
+    }
+    return mask;
+}
+
+void host_gamepad_begin_capture(void) {
+    if (g_host.deterministic || g_host.replay_path[0]) {
+        s_capture_prev_mask = 0u;
+        return;
+    }
+    if (!s_sdl_inited) host_gamepad_init();
+    if (!s_sdl_inited) {
+        s_capture_prev_mask = 0u;
+        return;
+    }
+    SDL_GameControllerUpdate();
+    if (!s_ctrl) try_open_controller();
+    /* Snapshot currently held buttons so the click that opened capture never self-binds. */
+    s_capture_prev_mask = sample_capture_mask();
+    s_prev_lmb = 0;
+    s_prev_rmb = 0;
+}
+
 HostGpButton host_gamepad_poll_any_button(void) {
     if (g_host.deterministic || g_host.replay_path[0]) return GP_NONE;
     if (!s_sdl_inited) host_gamepad_init();
@@ -287,13 +333,12 @@ HostGpButton host_gamepad_poll_any_button(void) {
     if (!s_ctrl) try_open_controller();
     if (!s_ctrl || !SDL_GameControllerGetAttached(s_ctrl)) return GP_NONE;
 
-    static const HostGpButton k_order[] = {
-        GP_A, GP_B, GP_X, GP_Y, GP_LB, GP_RB, GP_LT, GP_RT,
-        GP_BACK, GP_START, GP_L3, GP_R3,
-        GP_DPAD_UP, GP_DPAD_DOWN, GP_DPAD_LEFT, GP_DPAD_RIGHT
-    };
-    for (size_t i = 0; i < sizeof(k_order) / sizeof(k_order[0]); ++i) {
-        if (button_down(s_ctrl, k_order[i])) return k_order[i];
+    uint32_t cur = sample_capture_mask();
+    uint32_t rising = cur & ~s_capture_prev_mask;
+    s_capture_prev_mask = cur;
+    if (rising == 0u) return GP_NONE;
+    for (uint32_t i = 0; i < 16u; ++i) {
+        if ((rising & (1u << i)) != 0u) return k_gp_capture_order[i];
     }
     return GP_NONE;
 }

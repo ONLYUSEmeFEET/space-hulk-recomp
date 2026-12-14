@@ -14,6 +14,7 @@ int  enh_overlay_init(void);
 void enh_overlay_shutdown(void);
 
 int  enh_overlay_is_open(void);
+int  enh_overlay_is_listening_gamepad(void);
 void enh_overlay_toggle(void);
 void enh_overlay_close(void);
 

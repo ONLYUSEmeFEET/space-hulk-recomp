@@ -3,6 +3,7 @@
  * and WinMain / WndProc / Startup Init (19) = 50 functions.
  */
 #include "host/ab_verify.h"
+#include "host/host_config.h"
 #include "host/low_alloc.h"
 #include "host/shims.h"
 
@@ -686,13 +687,10 @@ static void __cdecl reimpl_HalInput_OnMouseMove(int32_t x, int32_t y) {
 }
 AB_WRAP_V2(0x004196E0u, HalInput_OnMouseMove, int32_t, int32_t)
 
-/* @phase P3 @va 0x00419BF0 HalInput_ProcessKeyEvent */
-static void __cdecl reimpl_HalInput_ProcessKeyEvent(uint32_t vk, uint32_t *out_edge, uint32_t cfg_va, char is_up) {
-    static fn_get_cursor_pos_t s_gcp = NULL;
-    if (!s_gcp) s_gcp = (fn_get_cursor_pos_t)shim_resolve("USER32.dll", "GetCursorPos", 0, NULL);
-
-    const uint8_t *cfg = (const uint8_t *)(uintptr_t)cfg_va;
+/* Helper: map a VK against Setup[0x14..0x1E], returning the retail input bit (0 if unbound). */
+static uint32_t match_key_action_bit(const uint8_t *cfg, uint32_t vk, int *out_is_aim) {
     uint32_t bit = (cfg[0x18] == vk) ? 1u : 0u;
+    int is_aim = 0;
     if (cfg[0x14] == vk) bit = 0x20u;
     if (cfg[0x15] == vk) bit = 0x40u;
     if (cfg[0x16] == vk) bit = 0x10u;
@@ -704,6 +702,34 @@ static void __cdecl reimpl_HalInput_ProcessKeyEvent(uint32_t vk, uint32_t *out_e
     if (cfg[0x1D] == vk) bit = 0x100u;
     if (cfg[0x1E] == vk) {
         bit = 0x80u;
+        is_aim = 1;
+    }
+    if (out_is_aim) *out_is_aim = is_aim;
+    return bit;
+}
+
+static uint32_t generic_modifier_vk(uint32_t vk) {
+    if (vk == VK_LCONTROL || vk == VK_RCONTROL) return VK_CONTROL;
+    if (vk == VK_LSHIFT   || vk == VK_RSHIFT)   return VK_SHIFT;
+    if (vk == VK_LMENU    || vk == VK_RMENU)    return VK_MENU;
+    return 0u;
+}
+
+/* @phase P3 @va 0x00419BF0 HalInput_ProcessKeyEvent */
+static void __cdecl reimpl_HalInput_ProcessKeyEvent(uint32_t vk, uint32_t *out_edge, uint32_t cfg_va, char is_up) {
+    static fn_get_cursor_pos_t s_gcp = NULL;
+    if (!s_gcp) s_gcp = (fn_get_cursor_pos_t)shim_resolve("USER32.dll", "GetCursorPos", 0, NULL);
+
+    const uint8_t *cfg = (const uint8_t *)(uintptr_t)cfg_va;
+    int is_aim = 0;
+    uint32_t bit = match_key_action_bit(cfg, vk, &is_aim);
+    if (bit == 0u && !g_host.deterministic && !g_host.replay_path[0]) {
+        uint32_t gen = generic_modifier_vk(vk);
+        if (gen != 0u) {
+            bit = match_key_action_bit(cfg, gen, &is_aim);
+        }
+    }
+    if (is_aim) {
         POINT pt;
         s_gcp(&pt);
         G_I32(0x0049EC0Cu) = pt.x;
@@ -749,11 +775,32 @@ static LRESULT CALLBACK reimpl_Game_WndProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
         uint8_t *hist = (uint8_t *)(uintptr_t)0x0045C9E8u;
         for (int i = 0; i < 14; i++) hist[i] = hist[i + 1];
         hist[14] = (uint8_t)wp;
-        reimpl_HalInput_ProcessKeyEvent((uint32_t)wp, (uint32_t *)(uintptr_t)0x004734C8u, 0x004A308Cu, 0);
+        uint32_t vk = (!g_host.deterministic && !g_host.replay_path[0])
+                          ? (uint32_t)host_resolve_key_vk((uintptr_t)wp, (intptr_t)lp)
+                          : (uint32_t)wp;
+        reimpl_HalInput_ProcessKeyEvent(vk, (uint32_t *)(uintptr_t)0x004734C8u, 0x004A308Cu, 0);
         break;
     }
-    case WM_KEYUP:
-        reimpl_HalInput_ProcessKeyEvent((uint32_t)wp, (uint32_t *)(uintptr_t)0x004734C4u, 0x004A308Cu, 1);
+    case WM_KEYUP: {
+        uint32_t vk = (!g_host.deterministic && !g_host.replay_path[0])
+                          ? (uint32_t)host_resolve_key_vk((uintptr_t)wp, (intptr_t)lp)
+                          : (uint32_t)wp;
+        reimpl_HalInput_ProcessKeyEvent(vk, (uint32_t *)(uintptr_t)0x004734C4u, 0x004A308Cu, 1);
+        break;
+    }
+    case WM_SYSKEYDOWN:
+        if (!g_host.deterministic && !g_host.replay_path[0] && wp == VK_MENU) {
+            uint32_t vk = (uint32_t)host_resolve_key_vk((uintptr_t)wp, (intptr_t)lp);
+            reimpl_HalInput_ProcessKeyEvent(vk, (uint32_t *)(uintptr_t)0x004734C8u, 0x004A308Cu, 0);
+            return 0;
+        }
+        break;
+    case WM_SYSKEYUP:
+        if (!g_host.deterministic && !g_host.replay_path[0] && wp == VK_MENU) {
+            uint32_t vk = (uint32_t)host_resolve_key_vk((uintptr_t)wp, (intptr_t)lp);
+            reimpl_HalInput_ProcessKeyEvent(vk, (uint32_t *)(uintptr_t)0x004734C4u, 0x004A308Cu, 1);
+            return 0;
+        }
         break;
     case WM_MOUSEMOVE:
         reimpl_HalInput_OnMouseMove((int32_t)(lp & 0xFFFFu), (int32_t)((int32_t)lp >> 16));
