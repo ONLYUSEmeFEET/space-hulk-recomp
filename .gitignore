@@ -18,10 +18,17 @@ config.ini
 resources/
 docs/reference_frames/
 
-# Python / IDE clutter
+# Python / IDE / local AI tooling & deliberation logs
 __pycache__/
 *.pyc
 .vscode/
 .vs/
+.agents/
+AGENTS.md
+GEMINI.md
+CHARTER.md
+PROJECT_CONTEXT.md
+specs/
+docs/audit/
 CMakeFiles/
 CMakeCache.txt

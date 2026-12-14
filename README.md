@@ -1,200 +1,94 @@
-# Space Hulk: Vengeance of the Blood Angels – Native Windows 11 Recompilation
+# Space Hulk: Vengeance of the Blood Angels Native Recomp (Vanilla)
 
-An accurate, native 64-bit Windows port of the 1996 PC release of *Space Hulk: Vengeance of the Blood Angels* (`HULKW95.EXE`).
+A bit-exact 64-bit Windows 10 and 11 port of the 1996 PC release of *Space Hulk: Vengeance of the Blood Angels*. This `main` branch preserves the pure 1996 retail experience (`v1.1.0-vanilla`) with modern Windows support, gamepad controls, portable saves, and LAN or Internet UDP multiplayer.
 
-> [!IMPORTANT]
-> This repository and its releases contain **no copyrighted game data**. You must supply your own retail 1996 PC Win95 CD/ISO.
+*Looking for the OpenGL 3.3 HD widescreen remaster with 60/165+ FPS motion, Squad PIP Helmet-Cams, and the in-game `F10` overlay? Switch to the default [`enhanced`](https://github.com/ONLYUSEmeFEET/space-hulk-recomp/tree/enhanced) branch.*
 
-## Highlights (`v1.1.0-vanilla`)
+<p align="center">
+  <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
 
-- **100% Native C11 x64 Binary (`hulk_x64.exe`):** All 642 retail game functions plus 212 HAL/CRT/Audio/Netplay/Entry functions (854 total) reimplemented in native C11. Zero guest x86 `.text` is mapped or executed (`PAGE_NOACCESS`, native DEP + ASLR enabled); retail `HULKW95.EXE` is used strictly as a data-only asset for `.rdata`/`.data`.
-- **Bit-Exact Vanilla Parity:** Proven frame-for-frame identical to the unmodified 1996 executable on both simulation state (`sim_hash`) and 8-bit framebuffer + palette (`fb_hash`) across 7 deterministic `.shrec` replays (12,200 frames, including a 10,000-frame steady-state soak) and all **69 / 69** missions.
-- **Vanilla 1996 Network Multiplayer (LAN & Internet UDP):** Full 2–5 player Co-op and Deathmatch via a native WinSock2 UDP DirectPlay 1.0 shim (zero extra DLLs). Opt-in via `[Network] enabled = 1` in `user\hulk.ini` or `--netplay` / `--connect <ip>` on the command line, with automatic LAN/localhost discovery, direct-IP WAN connect, heartbeat disconnect detection, and wire-level interoperability across `hulk_x64.exe`, `hulk_standalone.exe`, and unmodified `HULKW95.EXE` (`hulkhost.exe --no-reimpl`).
-- **Vanilla-Preserving Host QoL (`user\hulk.ini`, auto-generated on first run):**
-  - Retail difficulty selector (`[Gameplay] difficulty = easy | normal | hard | 0..255`, matching `HULKSET.EXE`, also overridable via `--difficulty`).
-  - Live `Alt+Enter` borderless fullscreen / resizable window toggle with persistent settings.
-  - Optional exact `integer_scale` for crisp 320×240 multiples with 4:3 letterboxing.
-  - Remappable keyboard controls (1996 retail defaults out of the box, one-line `preset = wasd` option, or individual key bindings for all 11 actions).
-  - Modern **SDL2 GameController** support (Xbox / PlayStation / Switch Pro, hot-plug, configurable deadzone, remappable buttons, plus optional Right Stick virtual mouse cursor for menus and the tactical map).
-  - Host-side mixer volume controls (`master_volume`, `music_volume`, `voice_volume`, `sfx_volume`).
-  - Portable saves and settings under `user\` (zero Windows Registry writes).
-- **Fixed Streaming Audio Cutoffs:** Resolves the retail `AudioStream_Poll` chunk-boundary spin-drain bug and adds sub-block DirectSound cursor interpolation so opening menu music, full campaign mission briefings, and in-game audio streams play to completion without cutting off.
+<p align="center">
+  <img src="docs/screenshots/hero_vanilla.png" alt="Space Hulk Vengeance of the Blood Angels Authentic 1996 Corridor">
+</p>
 
-## Playing a Release Build
+## Screenshots
 
-1. Download and extract the latest `space-hulk-votba-recomp-*-win64.zip` release archive.
-2. Copy the `HULKDATA\` folder from your retail 1996 PC Win95 CD/ISO (or extract it with `tools\extract_assets.py`) next to `hulk_x64.exe` (or inside a `data\` subfolder):
-   ```text
-   hulk_x64.exe
-   SDL2.dll
-   HULKDATA\
-     BIN\HULKW95.EXE
-     ...
-   ```
-3. Run `hulk_x64.exe` (or `hulk_x64.exe --windowed 3`).
-4. On first launch, default portable settings are automatically created in `user\registry.ini` and `user\hulk.ini`.
+| Chapel Mission Briefing | Freeze-Time Tactical Overlay |
+| :---: | :---: |
+| ![Chapel Briefing](docs/screenshots/chapel_briefing.png) | ![Tactical Overlay](docs/screenshots/tactical_overlay.png) |
 
-> [!NOTE]
-> The port validates `HULKDATA\BIN\HULKW95.EXE` against the retail 1996 PC SHA-256 (`0452557a32831006feb616b2335df6bd2619b25e7ef42b8ad98ab7eb2cdd18f8`).
+| Genestealer Close Assault | Corridor Combat (Genestealers and Hybrids) |
+| :---: | :---: |
+| ![Close Assault](docs/screenshots/close_assault.png) | ![Combat Stealers](docs/screenshots/combat_stealers.png) |
 
-## Controls & Configuration (`user\hulk.ini`)
+## What's New Over the Original Game
 
-Press **`Alt+Enter`** at any time to toggle between borderless fullscreen and windowed mode. All other host options live in `user\hulk.ini` (auto-generated on first run; delete it to restore defaults).
+- **Native 64-Bit Windows Port:** Runs the full 1996 campaign and all 69 missions natively on Windows 10 and 11 with bit-exact 1996 gameplay and visuals.
+- **LAN and Internet UDP Multiplayer:** Play 2-5 player Co-op and Deathmatch over LAN or direct-IP Internet without legacy DirectPlay. Supports automatic LAN discovery and direct IP connections.
+- **Modern Display and Scaling:** Press `Alt + Enter` anytime to switch between borderless fullscreen and a resizable window. Optional integer scaling keeps crisp 4:3 pixels.
+- **Remappable Keyboard and Gamepad Controls:** Includes authentic 1996 defaults, a one-line `wasd` preset, full 11-action keybind customization, and plug-and-play Xbox, PlayStation, and Switch Pro controllers with a right-stick tactical cursor.
+- **Fixed Audio Cutoffs and Portable Saves:** Fixes the 1996 bug that cut off opening music and mission briefings early. Includes separate volume controls and portable saves in `user\` with zero Windows Registry writes.
 
-### Default Keyboard Controls (1996 Retail)
+## How to Play
 
-Set `preset = wasd` under `[Keyboard]` in `user\hulk.ini` for WASD movement (`W`/`S`/`A`/`D`, `Space` Primary, `Q` Secondary, `E` Use/Door), or override any action individually:
+*Note: No copyrighted game files are included here. You must supply your own legally owned 1996 PC Windows 95 CD or ISO of Space Hulk: Vengeance of the Blood Angels.*
 
-| Action (`hulk.ini` key) | Retail Default | WASD Preset | Function |
-|---|---|---|---|
-| `move_forward` | `Up` | `W` | Move forward / Look up (with Look Modifier) |
-| `move_backward` | `Down` | `S` | Move backward / Look down (with Look Modifier) |
-| `turn_left` | `Left` | `A` | Turn left / Fine turn left (with Look Modifier) |
-| `turn_right` | `Right` | `D` | Turn right / Fine turn right (with Look Modifier) |
-| `fire_primary` | `Space` | `Space` | Primary weapon (left hand) / Melee / Place order |
-| `fire_secondary` | `Tab` | `Q` | Secondary weapon (right hand) / Melee / Cycle order |
-| `use_door` | `Backspace` | `E` | Open/close door / Pick up object / Cycle Terminator |
-| `tactical_confirm` | `Enter` | `Enter` | Tactical Map (Freeze-Time) / Confirm |
-| `pause_back` | `Escape` | `Escape` | Pause menu / Exit Tactical Map / Back |
-| `look_modifier` | `Shift` | `Shift` | Hold to pitch camera, fine-turn, or zoom map |
-| `aim_modifier` | `Ctrl` | `Ctrl` | Hold position / Manual cursor aim |
+1. Download and extract the latest `v1.1.0-vanilla` Windows release archive (or install through **RecompLauncher**).
+2. Copy the `HULKDATA\` folder from your 1996 PC disc next to `hulk_x64.exe` (or inside a `data\` subfolder).
+3. Launch `hulk_x64.exe` (or `hulk_x64.exe --windowed 3`).
+4. On first launch, portable settings are created automatically in `user\registry.ini` and `user\hulk.ini`.
 
-### Default Gamepad Controls (SDL2 GameController)
+## Controls & Hotkeys
 
-Xbox, PlayStation, and Switch Pro controllers are detected automatically (including hot-plug). All button mappings, `deadzone`, `right_stick_cursor`, and `cursor_speed` can be customized under `[Gamepad]` in `user\hulk.ini`:
+Press `Alt + Enter` anytime to toggle fullscreen. Set `preset = wasd` under `[Keyboard]` in `user\hulk.ini` for WASD movement, or customize individual keys and controller bindings in `user\hulk.ini`.
 
-| Input | Default Action |
-|---|---|
-| Left Stick / D-Pad | Move / Turn / Menu Navigation |
-| Right Stick | Virtual Mouse Cursor (menus, tactical map, manual aim) |
-| `RT` (`R2`) | Primary Fire / Left Weapon |
-| `LT` (`L2`) | Secondary Fire / Right Weapon |
-| `X` (`Square`) | Use / Open-Close Door / Pick Up |
-| `Y` (`Triangle`) | Tactical Map / Freeze-Time |
-| `Start` (`Options`) | Pause / Back |
-| `LB` (`L1`) | Look Pitch / Fine Turn / Tactical Zoom Modifier |
-| `RB` (`R1`) | Hold Position / Manual Aim Modifier |
-| `A` (`Cross`) | Virtual Left Mouse Click (confirm / widgets / orders) |
-| `B` (`Circle`) | Virtual Right Mouse Click (secondary widget / cycle) |
-
-### Difficulty & Network Multiplayer (`user\hulk.ini`)
-
-Both `[Gameplay]` difficulty and `[Network]` multiplayer are configured in `user\hulk.ini` (and can be overridden on the command line). Single-player deterministic/replay modes automatically bypass these overrides to preserve bit-exact parity.
-
-```ini
-[Gameplay]
-# Retail HULKSET.EXE difficulty: easy (0), normal (128), hard (255), or 0..255
-difficulty = normal
-
-[Network]
-# Set enabled = 1 (or pass --netplay / --connect) to show the Network Mission menu
-enabled = 0
-port = 23456
-# Leave empty for automatic LAN/localhost discovery, or set Host IP/hostname for Internet play
-connect_host =
-# Optional default multiplayer callsign (up to 19 characters)
-player_name =
-```
-
-- **LAN Play:** Enable multiplayer (`--netplay` or `enabled = 1`). One player chooses **Start network mission** (Co-op or Deathmatch); other players on the same LAN choose **Join network mission** and select the auto-discovered session.
-- **Internet (WAN) Play:** The Host forwards UDP port `23456` (or their custom `--port`) on their router and launches with `--netplay`. Clients launch with `--connect <host-ip>` (or set `connect_host = <host-ip>` in `user\hulk.ini`) and choose **Join network mission**.
-- **Same-PC 2-Window Test:**
-  ```powershell
-  # Window 1 (Host):
-  .\build\x64\hulk_x64.exe --windowed 2 --netplay --name Host1
-  # Window 2 (Client):
-  .\build\x64\hulk_x64.exe --windowed 2 --connect 127.0.0.1 --name Client2
-  ```
-
-## Building from Source
-
-### Requirements
-
-- Windows 10/11 (x64)
-- MSYS2 (`C:\msys64`) with:
-  - `mingw-w64-ucrt-x86_64-gcc`, `mingw-w64-ucrt-x86_64-SDL2`, `mingw-w64-ucrt-x86_64-make` (for native `hulk_x64.exe`)
-  - `mingw-w64-i686-gcc`, `mingw-w64-i686-SDL2` (for 32-bit `hulkhost.exe` A/B oracle and `hulk_standalone.exe`)
-- Python 3.10+ (asset extraction and manifest verification)
-- Your retail 1996 PC disc image
-
-### Quick Start (Dev)
-
-```powershell
-# 1. Extract HULKDATA from your retail ISO and verify it against the manifest
-python tools\extract_assets.py --pc-iso "<path-to-retail-pc-iso>" --out data --verify
-python tools\retail_manifest.py verify data\HULKDATA manifests\retail_pc_hulkdata.sha256
-
-# 2. Build all three targets (hulkhost, hulk_standalone, hulk_x64)
-powershell -ExecutionPolicy Bypass -File tools\build.ps1
-
-# 3. Run the native x64 build
-.\build\x64\hulk_x64.exe --windowed 3
-
-# 4. Package a clean Windows x64 release ZIP into dist\
-powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version v1.1.0-vanilla
-```
-
-### Verification Gates
-
-```powershell
-# Full build + retail manifest + P1 determinism + P2/P3 A/B & x64 replay + all 69 missions:
-powershell -ExecutionPolicy Bypass -File tools\build.ps1 -VerifyOracle -VerifyAB -VerifyMissions
-
-# Automated 2-instance multiplayer gate (Co-op, Deathmatch, Difficulty, x64 vs. Retail, Disconnect):
-powershell -ExecutionPolicy Bypass -File tools\test_p3_multiplayer.ps1 -TestMode All
-```
+| Action | 1996 Default | WASD Preset | Gamepad |
+| :--- | :--- | :--- | :--- |
+| Move Forward / Back | `Up` / `Down` | `W` / `S` | `Left Stick` / `D-Pad` |
+| Turn Left / Right | `Left` / `Right` | `A` / `D` | `Left Stick` / `D-Pad` |
+| Primary Weapon / Order | `Space` | `Space` | `RT` (`R2`) |
+| Secondary Weapon / Cycle | `Tab` | `Q` | `LT` (`L2`) |
+| Use / Open Door / Cycle Marine | `Backspace` | `E` | `X` (`Square`) |
+| Tactical Map / Confirm | `Enter` | `Enter` | `Y` (`Triangle`) |
+| Pause / Back | `Esc` | `Esc` | `Start` |
+| Look / Zoom Modifier | `Shift` | `Shift` | `LB` (`L1`) |
+| Hold Position / Aim Modifier | `Ctrl` | `Ctrl` | `RB` (`R1`) |
 
 ## Command-Line Options
 
-| Option | Meaning |
-|---|---|
-| `--windowed [N]` | Resizable window, initial client size N×(320×240) (overrides `hulk.ini`) |
-| `--fullscreen` | Borderless fullscreen window (overrides `hulk.ini`) |
-| `--config <file>` | Custom host config `.ini` path (default `user\hulk.ini`) |
-| `--difficulty <val>` | Override retail difficulty (`easy`, `normal`, `hard`, or `0..255`) |
-| `--netplay` | Enable the retail Network Mission menu and UDP DirectPlay 1.0 shim |
-| `--connect <host[:port]>` | Enable netplay and query/join a specific Host IP or hostname (implies `--netplay`) |
-| `--port <N>` | Override UDP port for hosting or direct-IP discovery (default `23456`) |
-| `--name <callsign>` | Override default multiplayer callsign (up to 19 characters) |
-| `--root <dir>` | Directory containing `HULKDATA\` (auto-detected next to or above the host) |
-| `--mission <NAME>` | Skip intro movies and menus; jump straight to a mission (e.g. `TUT1`, `TUT3`, `CMP01`) |
-| `--script <file>` | Frame-indexed input/capture script (see `src/host/script.h`, examples in `tests/scripts/`) |
-| `--shot-every N` | Save the front buffer every N presented frames to `user\shots\` |
-| `--exit-after N` | Terminate after N presented frames |
-| `--setup` | Run `HULKSET.EXE` (`hulkhost.exe`) or seed default `user\registry.ini` (`hulk_x64.exe`) |
-| `--deterministic` | Virtual clock, fixed RNG seed, serialized timers, and bypassed host config overrides |
-| `--fast` | Skip wall-clock waits in deterministic mode (for fast headless recording/replay) |
-| `--seed <N>` | Override deterministic RNG seed (default `0x00125295`) |
-| `--record <file.shrec>` | Record per-frame inputs plus `sim_hash` and `fb_hash` (implies `--deterministic`) |
-| `--replay <file.shrec>` | Replay a `.shrec` and verify every frame's `sim_hash` and `fb_hash` bit-for-bit |
-| `--max-frames <N>` | Stop recording after `N` mission frames |
-| `--ab-verify` | Enable per-call A/B snapshot/compare against unmodified `HULKW95.EXE` (`hulkhost.exe`) |
-| `--no-reimpl` | Disable all C replacements and run the unmodified 1996 executable (`hulkhost.exe`) |
-| `--log <file>` | Log path (default `user\hulkhost.log`) |
+| Flag | Description |
+| :--- | :--- |
+| `--windowed [N]` | Launch in a resizable window scaled to `N`x base size |
+| `--fullscreen` | Launch in borderless fullscreen |
+| `--config <file>` | Use a custom `.ini` config file (default `user\hulk.ini`) |
+| `--difficulty <val>` | Set retail difficulty (`easy`, `normal`, `hard`, or `0..255`) |
+| `--netplay` | Enable the Network Mission menu for LAN or Internet play |
+| `--connect <host[:port]>` | Enable netplay and connect directly to a Host IP |
+| `--port <N>` | Override UDP multiplayer port (default `23456`) |
+| `--name <callsign>` | Set multiplayer callsign (up to 19 characters) |
+| `--root <dir>` | Point to a specific directory containing `HULKDATA\` |
+| `--mission <NAME>` | Skip menus and jump straight into a mission (such as `CMP01`) |
 
-## Architecture & Roadmap
+## Building from Source
 
-The project follows an **oracle-first** architecture (see [CHARTER.md](CHARTER.md) and [docs/audit/2026-12-11_audit.md](docs/audit/2026-12-11_audit.md)):
+Requires Windows 10/11 (x64), MSYS2 (`mingw-w64-ucrt-x86_64-gcc`, `mingw-w64-ucrt-x86_64-SDL2`, `mingw-w64-ucrt-x86_64-make`), and Python 3.10+.
 
-1. **Phase 1 – Oracle Host (`hulkhost.exe`):** Maps unmodified `HULKW95.EXE` at `0x00400000` on DirectDraw/DirectSound/WinMM/Registry shims with deterministic `.shrec` record/replay.
-2. **Phase 2 – Verified C11 Lifts (`src/reimpl/`):** 642/642 `LIFT_1TO1` functions replaced and A/B verified against the unmodified oracle.
-3. **Phase 3 – Standalone Native x64 (`v1.0.0-vanilla`, current `main`):** `hulk_standalone.exe` (i686) and `hulk_x64.exe` (native x64) run 100% native C11 with zero guest `.text` execution, plus vanilla-preserving host QoL (`user\hulk.ini`, remappable keys, SDL2 gamepad, `Alt+Enter`, integer scaling, mixer volume controls).
-4. **Phase 4+ (upcoming on `phase4` branch):** Opt-in modernization (widescreen/high-res rendering, 60 fps interpolated presentation, extended controls/UI), while preserving the Authentic preset bit-for-bit.
-
-*(The pre-audit hand-written prototype is preserved in git history under tag `legacy-reimpl-2026-12-11`.)*
-
-## Repository Layout
-
-```text
-src/host/                  Native host, PE loader, shims, config, gamepad, oracle/replay
-src/reimpl/                854 native C11 reimplemented functions (35 modules)
-tools/                     build.ps1, package_release.ps1, verification & asset tools
-manifests/                 SHA-256 manifest of retail HULKDATA (hashes only)
-tests/replays/             Deterministic .shrec oracle verification replays
-tests/scripts/             Input/capture scripts for unattended runs
-docs/                      REIMPL_STATUS.md, audit report, and RE notes
+```powershell
+python tools\extract_assets.py --pc-iso "<path-to-retail-pc-iso>" --out data --verify
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
+.\build\x64\hulk_x64.exe --windowed 3
 ```
 
-## License
+## Good to Know
 
-Source code in this repository is licensed under the [MIT License](LICENSE). Bundled third-party library notices and the game-assets disclaimer are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Hosting an Internet multiplayer game requires forwarding UDP port `23456` (or your custom `--port`) on your router.
+- Delete `user\hulk.ini` anytime to reset host settings back to 1996 defaults.
+
+## Technical Details
+
+For the oracle-first recompilation architecture, C11 function lifting counts, UDP netcode interoperability, developer replay flags, and verification gates, read [`docs/internals.md`](docs/internals.md).
+
+---
+
+Created by [ONLYUSEmeFEET](https://github.com/ONLYUSEmeFEET). Licensed under [LICENSE](LICENSE); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party library notices and asset disclaimers.
