@@ -29,17 +29,17 @@ A native 64-bit Windows 10 and 11 PC port of the 1996 *Space Hulk: Vengeance of 
 - **In-Game `F10` Options and Full Rebinding:** Press `F10` for a 5-tab Gothic options menu (`VIDEO`, `HUD/CAMS`, `CONTROLS`, `EXTRAS`, `CHEATS`). Rebind all 11 gameplay keys, 9 hotkeys, and 9 gamepad buttons live without restarting.
 - **Modern Mouse and Gamepad Controls:** Includes raw mouse turning and pitching, a WASD preset, and plug-and-play Xbox, PlayStation, and Switch Pro controllers with twin-stick look or a right-stick tactical cursor.
 - **LAN, Internet, and Same-PC Multiplayer:** Play 2-5 player Co-op and Deathmatch over LAN or direct-IP Internet without legacy DirectPlay. Use `tools\launch_local_mp.ps1` to run 2-4 tiled windows on one PC with separate controllers.
-- **Cross-Port Missions and Japanese Voice Pack:** Play the hidden retail PC `DEMO.MIS` or drop custom `.mis` files into `user\extras\missions\`. Import cut 3DO USA missions or the 3DO Japan voice pack from your own 3DO discs and toggle English or Japanese voices live in `F10`.
+- **Cross-Port Missions and Japanese Voice Pack:** Play the hidden retail PC `DEMO.MIS` or drop custom `.mis` files into `user\extras\missions\`. Open `F10 -> 4:EXTRAS` in-game to import cut 3DO USA missions or the 3DO Japan voice pack directly from your own 3DO disc images (`.iso`, `.bin`, `.img`, `.cue`) and toggle English or Japanese voices live.
 - **Fixed Audio Cutoffs and Portable Saves:** Fixes the 1996 bug that cut off mission briefings and opening music early. All settings and saves live in `user\` with zero Windows Registry writes.
 
 ## How to Play
 
-*Note: No copyrighted game files are included here. You must supply your own legally owned 1996 PC Windows 95 CD or ISO of Space Hulk: Vengeance of the Blood Angels.*
+*Note: No copyrighted game files are included here. You must supply your own legally owned 1996 PC Windows 95 disc image (`.iso`, `.bin`, `.img`, `.cue`) or extracted `HULKDATA\` folder from Space Hulk: Vengeance of the Blood Angels.*
 
-1. Download the latest Windows release archive (or install through **RecompLauncher**) and extract it.
-2. Copy the `HULKDATA\` folder from your 1996 PC disc next to the executable (or inside a `data\` subfolder).
-3. Launch `hulk_enhanced_x64.exe` for the HD remaster, or `hulk_x64.exe` for pure 1996 Vanilla mode.
-4. On first launch, portable settings are created automatically in `user\hulk_enhanced.ini` or `user\hulk.ini`.
+1. Download and extract the latest Windows release archive (or install through **RecompLauncher**).
+2. Launch `hulk_enhanced_x64.exe`.
+3. On first launch, a Windows file picker opens automatically. Select your 1996 PC disc image (`.iso`, `.bin`, `.img`, `.cue`) to extract the game files automatically, or select `HULKW95.EXE` inside an already-extracted `HULKDATA\BIN\` folder.
+4. Your selection and portable settings save automatically under `user\` (`user\game_root.txt` and `user\hulk_enhanced.ini`), so future launches boot straight into the game. Press `F8` anytime to switch between Enhanced HD and bit-exact 1996 Authentic mode.
 
 ## Controls & Hotkeys
 
@@ -95,7 +95,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 - Hosting an Internet multiplayer game requires forwarding UDP port `23456` (or your custom `--port`) on your router.
 - Custom and cut missions hosted in Enhanced multiplayer stream automatically to connected clients with verification.
 - Single-player cheats in `F10` are automatically locked off in Multiplayer and Authentic modes.
-- To import optional 3DO cut missions or Japanese voices from your own 3DO discs, run `tools\import_crossport.py` (see `docs/internals.md`).
+- To import optional 3DO cut missions or Japanese voices from your own 3DO discs, use the built-in browser under `F10 -> 4:EXTRAS` (no Python required). Command-line `tools\import_crossport.py` instructions are in `docs/internals.md`.
 
 ## Technical Details
 
