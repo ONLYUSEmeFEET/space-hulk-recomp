@@ -1,8 +1,9 @@
 # Packages a clean, asset-free Windows x64 Release ZIP for Space Hulk: VOTBA Recomp (Enhanced).
-# Usage: powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 [-Version v3.1.0-enhanced] [-SkipBuild]
+# Usage: powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 [-Version v3.1.0-enhanced] [-SkipBuild] [-ScanVT]
 param(
     [string]$Version = "v3.1.0-enhanced",
     [switch]$SkipBuild,
+    [switch]$ScanVT,
     [string]$ExePath = "",
     [string]$SdlPath = ""
 )
@@ -103,6 +104,15 @@ try {
     $sizeKb = [math]::Round((Get-Item $zipPath).Length / 1024, 1)
     Write-Host "[pkg] Created $zipPath ($sizeKb KB)"
     Write-Host "[pkg] SHA-256: $hash"
+    Write-Host "[pkg] VirusTotal URL: https://www.virustotal.com/gui/file/$hash"
+
+    if ($ScanVT) {
+        $vtScript = Join-Path $RepoRoot "tools\vt_scan.py"
+        if (-not (Test-Path $vtScript)) { throw "Missing $vtScript" }
+        Write-Host "[pkg] Running VirusTotal v3 scan..."
+        python $vtScript $zipPath
+        if ($LASTEXITCODE -ne 0) { throw "VirusTotal scan failed or flagged the archive (exit $LASTEXITCODE)" }
+    }
 } finally {
     Pop-Location
 }
