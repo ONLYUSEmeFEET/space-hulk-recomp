@@ -3,7 +3,7 @@ name: Build MSVC x64 (Enhanced)
 on:
   workflow_dispatch:
   push:
-    branches: [enhanced]
+    branches: [main]
     paths:
       - 'src/**'
       - '.github/workflows/build-msvc-x64.yml'
