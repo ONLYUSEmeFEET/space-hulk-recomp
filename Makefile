@@ -77,6 +77,12 @@ HOST_SRCS := \
 	src/reimpl/hal_netplay_entry.c \
 	src/reimpl/netplay_dplay.c
 
+MISSION_SRCS := \
+	src/mission/mis_format.c \
+	src/mission/mis_autowall.c \
+	src/mission/mis_validate.c \
+	src/mission/mis_gen.c
+
 ENH_SRCS := \
 	src/enh/enh_config.c \
 	src/enh/enh_extras.c \
@@ -89,12 +95,23 @@ ENH_SRCS := \
 	src/enh/enh_texcache.c \
 	src/enh/gl_loader.c \
 	src/enh/gl_present.c \
-	src/enh/gl_world.c
+	src/enh/gl_world.c \
+	$(MISSION_SRCS)
+
+EDITOR_SRCS := \
+	src/editor/ed_main.c \
+	src/editor/ed_canvas.c \
+	src/editor/ed_ui.c \
+	src/editor/ed_history.c \
+	src/enh/gl_loader.c \
+	src/enh/enh_font.c \
+	$(MISSION_SRCS)
 
 HOST_OBJS    := $(patsubst src/%.c,$(BUILD)/%.o,$(HOST_SRCS))
 STND_OBJS    := $(patsubst src/%.c,$(BUILD)/standalone/%.o,$(HOST_SRCS))
 X64_OBJS     := $(patsubst src/%.c,$(BUILD)/x64/%.o,$(HOST_SRCS))
 ENH_X64_OBJS := $(patsubst src/%.c,$(BUILD)/enh_x64/%.o,$(HOST_SRCS) $(ENH_SRCS))
+ED_X64_OBJS  := $(patsubst src/%.c,$(BUILD)/editor_x64/%.o,$(EDITOR_SRCS))
 STND_LDFLAGS := -static-libgcc -Wl,--image-base,0x20000000 -Wl,--disable-dynamicbase -Wl,--large-address-aware \
                 -Wl,--stack=0x20000 -Wl,--heap=0x20000
 
@@ -111,10 +128,13 @@ X64_LIBS    := -LC:/msys64/ucrt64/lib -lSDL2 -lgdi32 -lcomdlg32 -lwinmm -lole32 
 X64_SDL2    := C:/msys64/ucrt64/bin/SDL2.dll
 X64_RES     := $(BUILD)/x64/host/hulk_x64.res
 ENH_RES     := $(BUILD)/enh_x64/host/hulk_enhanced_x64.res
+ED_RES      := $(BUILD)/editor_x64/editor/hulk_editor_x64.res
 ENH_CFLAGS  := $(X64_CFLAGS) -DSH_ENHANCED
 ENH_LIBS    := $(X64_LIBS) -lopengl32
+ED_CFLAGS   := $(X64_CFLAGS) -DSH_EDITOR
+ED_LIBS     := -LC:/msys64/ucrt64/lib -lSDL2 -lopengl32 -lcomdlg32 -lgdi32 -lm
 
-.PHONY: all standalone x64 enhanced clean
+.PHONY: all standalone x64 enhanced editor clean
 
 all: $(BUILD)/hulkhost.exe
 
@@ -123,6 +143,8 @@ standalone: $(BUILD)/hulk_standalone.exe
 x64: $(BUILD)/x64/hulk_x64.exe
 
 enhanced: $(BUILD)/x64/hulk_enhanced_x64.exe
+
+editor: $(BUILD)/x64/hulk_editor_x64.exe
 
 $(BUILD)/hulkhost.exe: $(HOST_OBJS)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LIBS)
@@ -140,12 +162,20 @@ $(BUILD)/x64/hulk_enhanced_x64.exe: $(ENH_X64_OBJS) $(ENH_RES)
 	$(X64_CC) -o $@ $^ $(X64_LDFLAGS) $(ENH_LIBS)
 	@copy /Y "$(subst /,\,$(X64_SDL2))" "$(BUILD)\x64\SDL2.dll" >nul
 
+$(BUILD)/x64/hulk_editor_x64.exe: $(ED_X64_OBJS) $(ED_RES)
+	$(X64_CC) -o $@ $^ $(X64_LDFLAGS) $(ED_LIBS)
+	@copy /Y "$(subst /,\,$(X64_SDL2))" "$(BUILD)\x64\SDL2.dll" >nul
+
 $(X64_RES): src/host/hulk_x64.rc src/host/hulk_x64.manifest
 	@if not exist "$(BUILD)\x64\host" mkdir "$(BUILD)\x64\host"
 	$(X64_WINDRES) -I src/host -i $< -O coff -o $@
 
 $(ENH_RES): src/host/hulk_enhanced_x64.rc src/host/hulk_x64.manifest src/host/hulk_x64.ico
 	@if not exist "$(BUILD)\enh_x64\host" mkdir "$(BUILD)\enh_x64\host"
+	$(X64_WINDRES) -I src/host -i $< -O coff -o $@
+
+$(ED_RES): src/editor/hulk_editor_x64.rc src/host/hulk_x64.manifest src/host/hulk_x64.ico
+	@if not exist "$(BUILD)\editor_x64\editor" mkdir "$(BUILD)\editor_x64\editor"
 	$(X64_WINDRES) -I src/host -i $< -O coff -o $@
 
 $(BUILD)/host/%.o: src/host/%.c
@@ -184,6 +214,22 @@ $(BUILD)/enh_x64/enh/%.o: src/enh/%.c
 	@if not exist "$(BUILD)\enh_x64\enh" mkdir "$(BUILD)\enh_x64\enh"
 	$(X64_CC) $(ENH_CFLAGS) -c -o $@ $<
 
+$(BUILD)/enh_x64/mission/%.o: src/mission/%.c
+	@if not exist "$(BUILD)\enh_x64\mission" mkdir "$(BUILD)\enh_x64\mission"
+	$(X64_CC) $(ENH_CFLAGS) -c -o $@ $<
+
+$(BUILD)/editor_x64/editor/%.o: src/editor/%.c
+	@if not exist "$(BUILD)\editor_x64\editor" mkdir "$(BUILD)\editor_x64\editor"
+	$(X64_CC) $(ED_CFLAGS) -c -o $@ $<
+
+$(BUILD)/editor_x64/enh/%.o: src/enh/%.c
+	@if not exist "$(BUILD)\editor_x64\enh" mkdir "$(BUILD)\editor_x64\enh"
+	$(X64_CC) $(ED_CFLAGS) -c -o $@ $<
+
+$(BUILD)/editor_x64/mission/%.o: src/mission/%.c
+	@if not exist "$(BUILD)\editor_x64\mission" mkdir "$(BUILD)\editor_x64\mission"
+	$(X64_CC) $(ED_CFLAGS) -c -o $@ $<
+
 clean:
 	@if exist "$(BUILD)" rmdir /s /q "$(BUILD)"
 
@@ -191,3 +237,4 @@ clean:
 -include $(STND_OBJS:.o=.d)
 -include $(X64_OBJS:.o=.d)
 -include $(ENH_X64_OBJS:.o=.d)
+-include $(ED_X64_OBJS:.o=.d)

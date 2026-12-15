@@ -9,21 +9,28 @@
 #define SH_ENH_EXTRAS_H
 
 #include <stdint.h>
+#include "mission/mis_gen.h"
 
-#define ENH_EXTRAS_MAX_MISSIONS 64
+#define ENH_EXTRAS_MAX_MISSIONS 256
 #define ENH_MIS_FILE_SIZE       0x1242Cu /* 74,796 bytes */
 
 typedef struct EnhExtraMission {
-    char    title[48];
-    char    filename[32];
-    char    path[260];
-    uint8_t sha256[32];
-    int     is_builtin_demo;
+    char     title[48];
+    char     filename[32];
+    char     path[260];
+    uint8_t  sha256[32];
+    uint64_t mtime;
+    int      is_builtin_demo;
+    int      is_random_gen;
 } EnhExtraMission;
 
 typedef struct EnhExtrasState {
     EnhExtraMission missions[ENH_EXTRAS_MAX_MISSIONS];
     int             mission_count;
+
+    char            game_root[260];
+    char            user_dir[260];
+    int             mp_cache_dir_set;
 
     /* Active mission override path (empty = normal retail mission loading). */
     char            override_mis_path[260];
@@ -42,6 +49,14 @@ extern EnhExtrasState g_enh_extras;
 
 /* Scan `HULKDATA\Missions\DEMO.MIS` and `<user_dir>\extras\missions\*.mis`. */
 void enh_extras_scan(const char *game_root, const char *user_dir);
+
+/* Fast rescan using stored game_root/user_dir (zero SHA-256 hitch). */
+void enh_extras_rescan(void);
+
+/* Generate a guaranteed-completable random mission, save to user\extras\missions\,
+ * and either launch immediately (SP) or arm for MP Host Lobby (MP).
+ * Returns 1 if immediate SP launch was requested, 0 if armed/handled, -1 on error. */
+int  enh_extras_generate_random(const MisGenParams *params, char *status_out, size_t status_sz);
 
 /* Resolve and arm a CLI `--extra-mission <arg>` override. Returns 0 on success. */
 int  enh_extras_set_cli_override(const char *arg, const char *game_root, const char *user_dir);

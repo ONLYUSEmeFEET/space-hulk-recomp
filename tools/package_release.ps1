@@ -5,6 +5,7 @@ param(
     [switch]$SkipBuild,
     [switch]$ScanVT,
     [string]$ExePath = "",
+    [string]$EditorExePath = "",
     [string]$SdlPath = ""
 )
 
@@ -18,20 +19,24 @@ try {
     }
 
     $exeSrc = if ($ExePath) { (Resolve-Path $ExePath).Path } else { Join-Path $RepoRoot "build\x64\hulk_enhanced_x64.exe" }
+    $edSrc  = if ($EditorExePath) { (Resolve-Path $EditorExePath).Path } else { Join-Path $RepoRoot "build\x64\hulk_editor_x64.exe" }
     $sdlSrc = if ($SdlPath) { (Resolve-Path $SdlPath).Path } else { Join-Path $RepoRoot "build\x64\SDL2.dll" }
     if (-not (Test-Path $exeSrc)) { throw "Missing $exeSrc" }
+    if (-not (Test-Path $edSrc))  { throw "Missing $edSrc" }
     if (-not (Test-Path $sdlSrc)) { throw "Missing $sdlSrc" }
 
-    # 1. Verify DLL imports (no unexpected MSYS2/MinGW runtime DLLs)
-    Write-Host "[pkg] Checking PE imports of hulk_enhanced_x64.exe..."
-    $dllLines = & C:\msys64\ucrt64\bin\objdump.exe -p $exeSrc | Select-String "DLL Name:"
-    foreach ($line in $dllLines) {
-        $dll = ($line.Line -replace '.*DLL Name:\s*', '').Trim()
-        if ($dll -match 'libgcc|libstdc|libwinpthread|msys-') {
-            throw "Unexpected MinGW/MSYS2 runtime dependency in hulk_enhanced_x64.exe: $dll"
+    # 1. Verify DLL imports (no unexpected MSYS2/MinGW runtime DLLs) on both binaries
+    foreach ($bin in @($exeSrc, $edSrc)) {
+        Write-Host "[pkg] Checking PE imports of $(Split-Path -Leaf $bin)..."
+        $dllLines = & C:\msys64\ucrt64\bin\objdump.exe -p $bin | Select-String "DLL Name:"
+        foreach ($line in $dllLines) {
+            $dll = ($line.Line -replace '.*DLL Name:\s*', '').Trim()
+            if ($dll -match 'libgcc|libstdc|libwinpthread|msys-') {
+                throw "Unexpected MinGW/MSYS2 runtime dependency in $(Split-Path -Leaf $bin): $dll"
+            }
         }
+        Write-Host "[pkg] DLL imports OK ($($dllLines.Count) entries, only SDL2.dll bundled)"
     }
-    Write-Host "[pkg] DLL imports OK ($($dllLines.Count) entries, only SDL2.dll bundled)"
 
     # 2. Stage spotless release directory (zero game assets, zero user configs/logs)
     $distDir = Join-Path $RepoRoot "dist"
@@ -44,6 +49,7 @@ try {
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
     Copy-Item $exeSrc (Join-Path $stageDir "hulk_enhanced_x64.exe")
+    Copy-Item $edSrc  (Join-Path $stageDir "hulk_editor_x64.exe")
     Copy-Item $sdlSrc (Join-Path $stageDir "SDL2.dll")
     Copy-Item (Join-Path $RepoRoot "README.md") (Join-Path $stageDir "README.md")
     Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $stageDir "LICENSE")
@@ -54,10 +60,14 @@ try {
     Copy-Item (Join-Path $RepoRoot "tools\import_crossport.py") (Join-Path $stageTools "import_crossport.py")
     Copy-Item (Join-Path $RepoRoot "tools\launch_local_mp.ps1") (Join-Path $stageTools "launch_local_mp.ps1")
 
-    # Strip debug symbols from staged MinGW release binary only (never run GNU strip on an MSVC PE)
+    # Strip debug symbols from staged MinGW release binaries only (never run GNU strip on an MSVC PE)
     if (-not $ExePath) {
         & C:\msys64\ucrt64\bin\strip.exe --strip-unneeded (Join-Path $stageDir "hulk_enhanced_x64.exe")
-        if ($LASTEXITCODE -ne 0) { throw "strip failed" }
+        if ($LASTEXITCODE -ne 0) { throw "strip failed on hulk_enhanced_x64.exe" }
+    }
+    if (-not $EditorExePath) {
+        & C:\msys64\ucrt64\bin\strip.exe --strip-unneeded (Join-Path $stageDir "hulk_editor_x64.exe")
+        if ($LASTEXITCODE -ne 0) { throw "strip failed on hulk_editor_x64.exe" }
     }
 
     # 3. Clean-PATH smoke test from staged folder (verifies zero missing DLLs under Explorer PATH)
@@ -74,6 +84,8 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Staged bare-PATH Authentic smoke test failed (exit $LASTEXITCODE)" }
             & (Join-Path $stageDir "hulk_enhanced_x64.exe") --enhanced --windowed 2 --root $dataRoot --mission TUT1 --exit-after 30 --config (Join-Path $scratchDir "hulk_enhanced.ini") --log (Join-Path $scratchDir "smoke_enh.log")
             if ($LASTEXITCODE -ne 0) { throw "Staged bare-PATH Enhanced smoke test failed (exit $LASTEXITCODE)" }
+            & (Join-Path $stageDir "hulk_editor_x64.exe") --selftest-random 10 (Join-Path $scratchDir "rand_out")
+            if ($LASTEXITCODE -ne 0) { throw "Staged bare-PATH Editor smoke test failed (exit $LASTEXITCODE)" }
         } finally {
             $env:PATH = $oldPath
         }
@@ -85,7 +97,7 @@ try {
     }
 
     # 4. Asset-cleanliness audit on staged directory
-    $allowedFiles = @("hulk_enhanced_x64.exe", "SDL2.dll", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "recomplauncher.json", "import_crossport.py", "launch_local_mp.ps1")
+    $allowedFiles = @("hulk_enhanced_x64.exe", "hulk_editor_x64.exe", "SDL2.dll", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "recomplauncher.json", "import_crossport.py", "launch_local_mp.ps1")
     $allowedDirs  = @("tools")
     $stagedFiles = Get-ChildItem -Recurse $stageDir
     foreach ($f in $stagedFiles) {

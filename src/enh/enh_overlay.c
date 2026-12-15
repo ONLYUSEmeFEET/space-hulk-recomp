@@ -100,6 +100,42 @@ static void browse_and_import_3do_disc(void) {
     MessageBoxA(NULL, summary, "3DO Disc Import Complete", MB_OK | MB_ICONINFORMATION);
 }
 static int    s_ctrl_sub = 0; /* 0=Main Controls, 1=Rebind Keyboard, 2=Rebind Hotkeys, 3=Rebind Gamepad */
+static int    s_extras_sub = 0; /* 0=Main Extras, 1=Random Mission Generator */
+static MisGenParams s_rand_params = { 0u, MIS_GEN_ANY, MIS_GEN_MEDIUM, 0u, MIS_GEN_STANDARD };
+static char   s_rand_status[48] = "";
+
+static int has_sibling_editor(char *out_exe, size_t out_sz) {
+    char dir[MAX_PATH], exe[MAX_PATH];
+    snprintf(dir, sizeof(dir), "%s", g_host.host_exe);
+    char *sl = strrchr(dir, '\\');
+    if (sl) *sl = '\0';
+    snprintf(exe, sizeof(exe), "%s\\hulk_editor_x64.exe", dir);
+    DWORD attr = GetFileAttributesA(exe);
+    if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        if (out_exe && out_sz) snprintf(out_exe, out_sz, "%s", exe);
+        return 1;
+    }
+    return 0;
+}
+
+static void launch_sibling_editor(void) {
+    char exe[MAX_PATH], dir[MAX_PATH], cmd[MAX_PATH + 8];
+    if (!has_sibling_editor(exe, sizeof(exe))) return;
+    snprintf(dir, sizeof(dir), "%s", exe);
+    char *sl = strrchr(dir, '\\');
+    if (sl) *sl = '\0';
+    snprintf(cmd, sizeof(cmd), "\"%s\"", exe);
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof(si));
+    memset(&pi, 0, sizeof(pi));
+    si.cb = sizeof(si);
+    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        hl_log("enh_overlay: launched Mission Editor (%s)", exe);
+    }
+}
 static int    s_sel   = 0;
 static int    s_scroll = 0;
 static int    s_editing_ip = 0;
@@ -198,7 +234,9 @@ static int get_tab_count(int tab) {
         if (s_ctrl_sub == 2) return 1 + ENH_HK_COUNT + 1;    /* Back + 9 hotkeys + Reset */
         if (s_ctrl_sub == 3) return 1 + GPA_COUNT + 1;       /* Back + 9 buttons + Reset */
         return 8; /* 5 settings + 3 Rebind sub-page buttons */
-    case 4: return 5 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
+    case 4:
+        if (s_extras_sub == 1) return 6; /* Back + Mode + Size + Theme + Intensity + Generate */
+        return 7 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
     case 5: return 9;
     default: return 1;
     }
@@ -558,6 +596,38 @@ static void adjust_item(int tab, int idx, int dir) {
             return;
         }
     } else if (tab == 4) {
+        if (s_extras_sub == 1) {
+            if (idx == 0) { s_extras_sub = 0; s_sel = 5; s_scroll = 0; return; }
+            if (idx == 1) {
+                int n = (int)s_rand_params.archetype + (dir < 0 ? (MIS_GEN_ARCH_COUNT - 1) : 1);
+                s_rand_params.archetype = (MisGenArchetype)(n % MIS_GEN_ARCH_COUNT);
+                return;
+            }
+            if (idx == 2) {
+                int n = (int)s_rand_params.size + (dir < 0 ? 2 : 1);
+                s_rand_params.size = (MisGenSize)(n % 3);
+                return;
+            }
+            if (idx == 3) {
+                s_rand_params.theme_id = (s_rand_params.theme_id + (dir < 0 ? 16u : 1u)) % 17u;
+                return;
+            }
+            if (idx == 4) {
+                int n = (int)s_rand_params.intensity + (dir < 0 ? 2 : 1);
+                s_rand_params.intensity = (MisGenIntensity)(n % 3);
+                return;
+            }
+            if (idx == 5 && dir > 0) {
+                s_rand_params.seed = 0u;
+                int rc = enh_extras_generate_random(&s_rand_params, s_rand_status, sizeof(s_rand_status));
+                if (rc == 1) {
+                    s_extras_sub = 0;
+                    enh_overlay_close();
+                }
+                return;
+            }
+            return;
+        }
         if (idx == 0) {
             if (dir > 0) browse_and_import_3do_disc();
             return;
@@ -600,9 +670,17 @@ static void adjust_item(int tab, int idx, int dir) {
             }
             return;
         }
+        if (idx == 5) {
+            if (dir > 0) { s_extras_sub = 1; s_sel = 5; s_scroll = 0; s_rand_status[0] = '\0'; }
+            return;
+        }
+        if (idx == 6) {
+            if (dir > 0) launch_sibling_editor();
+            return;
+        }
         if (dir <= 0) return;
         if (!sh_enh_enabled() || g_enh_extras.mission_count <= 0) return;
-        int m_idx = idx - 5;
+        int m_idx = idx - 7;
         if (m_idx >= 0 && m_idx < g_enh_extras.mission_count) {
             if (enh_extras_request_launch(m_idx) == 0) {
                 enh_overlay_close();
@@ -997,6 +1075,67 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             }
         }
     } else if (tab == 4) {
+        if (s_extras_sub == 1) {
+            ShdpNetSnapshot ns;
+            dplay_get_net_snapshot(&ns);
+            if (idx == 0) {
+                snprintf(R->label, sizeof(R->label), "<< BACK TO EXTRAS");
+                snprintf(R->val, sizeof(R->val), "ESC");
+                snprintf(R->desc, sizeof(R->desc), "RETURN TO THE EXTRAS & MISSIONS LIST.");
+                R->kind = OV_CTRL_INFO;
+                R->is_muted = 1;
+            } else if (idx == 1) {
+                R->has_divider_above = 1;
+                snprintf(R->label, sizeof(R->label), "MISSION MODE");
+                snprintf(R->val, sizeof(R->val), "%s", mis_gen_archetype_name(s_rand_params.archetype));
+                snprintf(R->desc, sizeof(R->desc), "SELECT OBJECTIVE ARCHETYPE (OR ANY MODE FOR SURPRISE).");
+                R->kind = OV_CTRL_CYCLE;
+            } else if (idx == 2) {
+                snprintf(R->label, sizeof(R->label), "MAP SIZE");
+                snprintf(R->val, sizeof(R->val), "%s", mis_gen_size_name(s_rand_params.size));
+                snprintf(R->desc, sizeof(R->desc), "SMALL (32X24), MEDIUM (44X34), OR LARGE (56X44) CORRIDOR NETWORK.");
+                R->kind = OV_CTRL_CYCLE;
+            } else if (idx == 3) {
+                snprintf(R->label, sizeof(R->label), "TILESET THEME");
+                snprintf(R->val, sizeof(R->val), "%s",
+                         s_rand_params.theme_id == 0u ? "RANDOM" : mis_theme_info(s_rand_params.theme_id)->name);
+                snprintf(R->desc, sizeof(R->desc), "PICK ANY OF THE 16 SPACE HULK SHIP THEMES OR RANDOM.");
+                R->kind = OV_CTRL_CYCLE;
+            } else if (idx == 4) {
+                snprintf(R->label, sizeof(R->label), "WAVE INTENSITY");
+                snprintf(R->val, sizeof(R->val), "%s", mis_gen_intensity_name(s_rand_params.intensity));
+                snprintf(R->desc, sizeof(R->desc), "CONTROLS GENESTEALER ENTRY PORTALS AND REINFORCEMENT TEMPO.");
+                R->kind = OV_CTRL_CYCLE;
+            } else {
+                R->has_divider_above = 1;
+                snprintf(R->label, sizeof(R->label), "GENERATE & PLAY");
+                if (!sh_enh_enabled()) {
+                    snprintf(R->val, sizeof(R->val), "LOCKED (F8)");
+                    R->is_muted = 1;
+                    R->kind = OV_CTRL_INFO;
+                    snprintf(R->desc, sizeof(R->desc), "PRESS F8 TO SWITCH TO ENHANCED MODE TO PLAY RANDOM MISSIONS.");
+                } else if (ns.active && !ns.is_host) {
+                    snprintf(R->val, sizeof(R->val), "HOST ONLY");
+                    R->is_muted = 1;
+                    R->kind = OV_CTRL_INFO;
+                    snprintf(R->desc, sizeof(R->desc), "ONLY THE MULTIPLAYER HOST CAN ROLL A NEW RANDOM MISSION.");
+                } else if (s_rand_status[0]) {
+                    snprintf(R->val, sizeof(R->val), "%s", s_rand_status);
+                    R->is_positive = 1;
+                    R->kind = OV_CTRL_ACTION;
+                    snprintf(R->desc, sizeof(R->desc), "SAVED TO USER/EXTRAS/MISSIONS/  -  PRESS ENTER TO ROLL AGAIN.");
+                } else {
+                    snprintf(R->val, sizeof(R->val), g_cfg.net_enabled ? "ARM MP MAP" : "LAUNCH");
+                    R->is_positive = 1;
+                    R->kind = OV_CTRL_ACTION;
+                    snprintf(R->desc, sizeof(R->desc),
+                             g_cfg.net_enabled
+                                 ? "GENERATES & ARMS A GUARANTEED-COMPLETABLE MAP FOR YOUR MP HOST LOBBY."
+                                 : "GENERATES, VERIFIES, SAVES, AND LAUNCHES A GUARANTEED-COMPLETABLE MAP.");
+                }
+            }
+            return;
+        }
         if (idx == 0) {
             snprintf(R->label, sizeof(R->label), "IMPORT 3DO DISC");
             snprintf(R->val, sizeof(R->val), "BROWSE");
@@ -1071,19 +1210,35 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
                 snprintf(R->desc, sizeof(R->desc), "ENTER/CLICK TO TYPE A DIRECT HOST IP; LEFT FOR 127.0.0.1.");
             }
             R->kind = OV_CTRL_TEXT;
+        } else if (idx == 5) {
+            R->has_divider_above = 1;
+            snprintf(R->label, sizeof(R->label), "RANDOM MISSION GENERATOR");
+            snprintf(R->val, sizeof(R->val), "OPEN >");
+            R->is_positive = 1;
+            R->kind = OV_CTRL_ACTION;
+            snprintf(R->desc, sizeof(R->desc), "ROLL GUARANTEED-COMPLETABLE SPACE HULK MAPS (SOLO OR MP HOST).");
+        } else if (idx == 6) {
+            int has_ed = has_sibling_editor(NULL, 0);
+            snprintf(R->label, sizeof(R->label), "LAUNCH MISSION EDITOR");
+            snprintf(R->val, sizeof(R->val), has_ed ? "OPEN" : "MISSING");
+            R->is_positive = has_ed;
+            R->is_muted = !has_ed;
+            R->kind = has_ed ? OV_CTRL_ACTION : OV_CTRL_INFO;
+            snprintf(R->desc, sizeof(R->desc),
+                     has_ed ? "OPENS HULK_EDITOR_X64.EXE TO BUILD OR REMIX CUSTOM .MIS MAPS."
+                            : "PLACE HULK_EDITOR_X64.EXE NEXT TO HULK_ENHANCED_X64.EXE.");
         } else if (g_enh_extras.mission_count <= 0) {
             R->has_divider_above = 1;
             snprintf(R->label, sizeof(R->label), "NO EXTRA MISSIONS FOUND");
             snprintf(R->val, sizeof(R->val), "NONE");
-            snprintf(R->desc, sizeof(R->desc), "USE IMPORT 3DO DISC ABOVE OR DROP .MIS FILES INTO USER/EXTRAS/MISSIONS/.");
+            snprintf(R->desc, sizeof(R->desc), "USE RANDOM GENERATOR ABOVE OR DROP .MIS FILES INTO USER/EXTRAS/MISSIONS/.");
             R->kind = OV_CTRL_INFO;
             R->is_muted = 1;
         } else {
-            int m_idx = idx - 5;
+            int m_idx = idx - 7;
             if (m_idx == 0) R->has_divider_above = 1;
             if (m_idx >= 0 && m_idx < g_enh_extras.mission_count) {
                 const EnhExtraMission *m = &g_enh_extras.missions[m_idx];
-                /* Strip verbose prefixes ("PC HIDDEN: ", "3DO CUT: ") for crisp display */
                 const char *short_name = strstr(m->title, ": ");
                 snprintf(R->label, sizeof(R->label), "%s", short_name ? (short_name + 2) : m->title);
                 if (!sh_enh_enabled()) {
@@ -1244,10 +1399,19 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 ddshim_repaint();
                 return 1;
             }
+            if (s_tab == 4 && s_extras_sub != 0) {
+                s_sel = 5;
+                s_extras_sub = 0;
+                s_scroll = 0;
+                ddshim_repaint();
+                return 1;
+            }
+            s_extras_sub = 0;
             enh_overlay_close();
             return 1;
         }
         if (enh_hotkey_matches(g_enh.hotkeys[ENH_HK_OVERLAY], wp)) {
+            s_extras_sub = 0;
             enh_overlay_close();
             return 1;
         }
@@ -1255,6 +1419,8 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             int dir = (GetKeyState(VK_SHIFT) & 0x8000) ? (OV_NUM_TABS - 1) : 1;
             s_tab = (s_tab + dir) % OV_NUM_TABS;
             s_ctrl_sub = 0;
+            s_extras_sub = 0;
+            if (s_tab == 4) enh_extras_rescan();
             s_dragging_slider = 0;
             s_drag_row = -1;
             s_sel = 0;
@@ -1265,10 +1431,24 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp >= '1' && wp <= ('0' + OV_NUM_TABS)) {
             s_tab = (int)(wp - '1');
             s_ctrl_sub = 0;
+            s_extras_sub = 0;
+            if (s_tab == 4) enh_extras_rescan();
             s_dragging_slider = 0;
             s_drag_row = -1;
             s_sel = 0;
             s_scroll = 0;
+            ddshim_repaint();
+            return 1;
+        }
+        if (wp == VK_PRIOR) {
+            s_sel -= OV_MAX_ROWS;
+            clamp_scroll(cnt);
+            ddshim_repaint();
+            return 1;
+        }
+        if (wp == VK_NEXT) {
+            s_sel += OV_MAX_ROWS;
+            clamp_scroll(cnt);
             ddshim_repaint();
             return 1;
         }
@@ -1339,7 +1519,9 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 s_dragging_slider = 0;
                 s_drag_row = -1;
                 s_ctrl_sub = 0;
+                s_extras_sub = 0;
                 s_tab = t;
+                if (s_tab == 4) enh_extras_rescan();
                 s_sel = 0;
                 s_scroll = 0;
                 ddshim_repaint();
@@ -1378,8 +1560,9 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEWHEEL: {
         int cnt = get_tab_count(s_tab);
         int delta = (short)HIWORD(wp);
-        if (delta > 0 && s_sel > 0) --s_sel;
-        else if (delta < 0 && s_sel + 1 < cnt) ++s_sel;
+        int step = (cnt > 18) ? 3 : 1;
+        if (delta > 0) s_sel -= step;
+        else if (delta < 0) s_sel += step;
         clamp_scroll(cnt);
         ddshim_repaint();
         return 1;
@@ -1550,13 +1733,14 @@ void enh_overlay_render(int cw, int ch) {
         }
 
         float vw = enh_font_measure_w(disp, rs);
-        float vx = L.px + L.pw - 28.0f - vw;
+        float sb_pad = (cnt > OV_MAX_ROWS) ? 14.0f : 0.0f;
+        float vx = L.px + L.pw - 28.0f - sb_pad - vw;
 
         if (info.kind == OV_CTRL_ACTION || info.kind == OV_CTRL_TOGGLE) {
             float pill_w = vw + 16.0f;
             float pill_h = L.row_h - 10.0f;
             if (pill_h < 18.0f) pill_h = 18.0f;
-            float pill_x = L.px + L.pw - 22.0f - pill_w;
+            float pill_x = L.px + L.pw - 22.0f - sb_pad - pill_w;
             float pill_y = ry + (L.row_h - 3.0f - pill_h) * 0.5f;
             draw_rect(cw, ch, pill_x, pill_y, pill_w, pill_h,
                       info.is_positive ? 0.08f : 0.14f,
@@ -1601,6 +1785,26 @@ void enh_overlay_render(int cw, int ch) {
         }
 
         enh_font_draw(cw, ch, vx, ty, rs, vr, vg, vb, 1.0f, 1, disp);
+    }
+
+    /* Gold scrollbar track + range counter whenever tab exceeds OV_MAX_ROWS */
+    if (cnt > OV_MAX_ROWS) {
+        float track_x = L.px + L.pw - 18.0f;
+        float track_y = L.list_y + 2.0f;
+        float track_h = (float)OV_MAX_ROWS * L.row_h - 6.0f;
+        draw_rect(cw, ch, track_x, track_y, 5.0f, track_h, 0.16f, 0.11f, 0.12f, 0.85f);
+        float thumb_h = track_h * ((float)OV_MAX_ROWS / (float)cnt);
+        if (thumb_h < 18.0f) thumb_h = 18.0f;
+        float max_scr = (float)(cnt - OV_MAX_ROWS);
+        float thumb_y = track_y + (track_h - thumb_h) * ((float)s_scroll / max_scr);
+        draw_rect(cw, ch, track_x, thumb_y, 5.0f, thumb_h, 0.88f, 0.70f, 0.26f, 0.95f);
+
+        char sc_buf[24];
+        snprintf(sc_buf, sizeof(sc_buf), "%d-%d/%d", s_scroll + 1, s_scroll + vis, cnt);
+        float sc_s = L.fscale * 0.56f;
+        float sc_w = enh_font_measure_w(sc_buf, sc_s);
+        enh_font_draw(cw, ch, L.px + L.pw - 22.0f - sc_w, L.list_y - 11.0f, sc_s,
+                      0.82f, 0.70f, 0.36f, 0.90f, 1, sc_buf);
     }
 
     /* Live contextual description + compact hotkey bar */

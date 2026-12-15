@@ -14,7 +14,7 @@ $env:PATH = "$mingw32;$ucrt64;$env:PATH"
 $make = "$ucrt64\mingw32-make.exe"
 
 if ($Clean) { & $make clean }
-& $make -j8 all standalone x64 enhanced "CC=$mingw32\gcc.exe" "X64_CC=$ucrt64\gcc.exe"
+& $make -j8 all standalone x64 enhanced editor "CC=$mingw32\gcc.exe" "X64_CC=$ucrt64\gcc.exe"
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
 if (-not $SkipManifest) {

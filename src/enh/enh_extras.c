@@ -5,6 +5,7 @@
 #include "enh/enh_config.h"
 #include "host/ab_verify.h"
 #include "host/dplay_shim.h"
+#include "host/host_config.h"
 #include "host/hostlog.h"
 
 #include <windows.h>
@@ -12,6 +13,7 @@
 #include <ctype.h>
 #include <direct.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 EnhExtrasState g_enh_extras;
@@ -59,7 +61,24 @@ static int compute_sha256_and_check_size(const char *path, uint8_t out_hash[32])
     return 0;
 }
 
-static void format_mission_title(const char *filename, char *out, size_t out_sz) {
+static int check_mis_size_fast(const char *path, uint64_t *out_mtime) {
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &fad)) return -1;
+    if (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return -1;
+    if (fad.nFileSizeHigh != 0u || fad.nFileSizeLow != ENH_MIS_FILE_SIZE) return -1;
+    if (out_mtime) {
+        *out_mtime = ((uint64_t)fad.ftLastWriteTime.dwHighDateTime << 32) |
+                     (uint64_t)fad.ftLastWriteTime.dwLowDateTime;
+    }
+    return 0;
+}
+
+static void format_mission_title(const char *filename, char *out, size_t out_sz, int *out_is_rand) {
+    if (out_is_rand) *out_is_rand = 0;
+    if (mis_gen_format_title_from_filename(filename, out, out_sz)) {
+        if (out_is_rand) *out_is_rand = 1;
+        return;
+    }
     char stem[64];
     snprintf(stem, sizeof(stem), "%s", filename);
     char *dot = strrchr(stem, '.');
@@ -83,56 +102,156 @@ static void format_mission_title(const char *filename, char *out, size_t out_sz)
 
 static void try_add_mission(const char *full_path, const char *filename, int is_demo) {
     if (g_enh_extras.mission_count >= ENH_EXTRAS_MAX_MISSIONS) return;
-    uint8_t hash[32];
-    if (compute_sha256_and_check_size(full_path, hash) != 0) return;
+    uint64_t mtime = 0;
+    if (check_mis_size_fast(full_path, &mtime) != 0) return;
 
     EnhExtraMission *m = &g_enh_extras.missions[g_enh_extras.mission_count++];
     memset(m, 0, sizeof(*m));
     snprintf(m->path, sizeof(m->path), "%s", full_path);
     snprintf(m->filename, sizeof(m->filename), "%s", filename);
-    format_mission_title(filename, m->title, sizeof(m->title));
-    memcpy(m->sha256, hash, 32);
+    format_mission_title(filename, m->title, sizeof(m->title), &m->is_random_gen);
+    m->mtime = mtime;
     m->is_builtin_demo = is_demo;
+}
+
+static int cmp_extra_missions(const void *a, const void *b) {
+    const EnhExtraMission *ma = (const EnhExtraMission *)a;
+    const EnhExtraMission *mb = (const EnhExtraMission *)b;
+    /* Keep builtin DEMO first, then curated/custom maps, then random maps newest-first */
+    int ga = ma->is_builtin_demo ? 0 : (ma->is_random_gen ? 2 : 1);
+    int gb = mb->is_builtin_demo ? 0 : (mb->is_random_gen ? 2 : 1);
+    if (ga != gb) return ga - gb;
+    if (ga == 2) {
+        if (ma->mtime > mb->mtime) return -1;
+        if (ma->mtime < mb->mtime) return 1;
+    }
+    return _stricmp(ma->filename, mb->filename);
 }
 
 void enh_extras_scan(const char *game_root, const char *user_dir) {
     g_enh_extras.mission_count = 0;
-
     if (game_root && game_root[0]) {
+        snprintf(g_enh_extras.game_root, sizeof(g_enh_extras.game_root), "%s", game_root);
+    }
+    if (user_dir && user_dir[0]) {
+        snprintf(g_enh_extras.user_dir, sizeof(g_enh_extras.user_dir), "%s", user_dir);
+    }
+
+    if (g_enh_extras.game_root[0]) {
         char demo_path[MAX_PATH];
-        snprintf(demo_path, sizeof(demo_path), "%s\\HULKDATA\\Missions\\DEMO.MIS", game_root);
+        snprintf(demo_path, sizeof(demo_path), "%s\\HULKDATA\\Missions\\DEMO.MIS", g_enh_extras.game_root);
         try_add_mission(demo_path, "DEMO.MIS", 1);
     }
 
-    if (user_dir && user_dir[0]) {
+    if (g_enh_extras.user_dir[0]) {
         char pattern[MAX_PATH];
-        snprintf(pattern, sizeof(pattern), "%s\\extras\\missions\\*.mis", user_dir);
+        snprintf(pattern, sizeof(pattern), "%s\\extras\\missions\\*.mis", g_enh_extras.user_dir);
         WIN32_FIND_DATAA fd;
         HANDLE hf = FindFirstFileA(pattern, &fd);
         if (hf != INVALID_HANDLE_VALUE) {
             do {
                 if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
                 char full[MAX_PATH];
-                snprintf(full, sizeof(full), "%s\\extras\\missions\\%s", user_dir, fd.cFileName);
+                snprintf(full, sizeof(full), "%s\\extras\\missions\\%s", g_enh_extras.user_dir, fd.cFileName);
                 try_add_mission(full, fd.cFileName, 0);
             } while (FindNextFileA(hf, &fd));
             FindClose(hf);
         }
 
         snprintf(g_enh_extras.voice_jp_dir, sizeof(g_enh_extras.voice_jp_dir),
-                 "%s\\extras\\voice_jp", user_dir);
+                 "%s\\extras\\voice_jp", g_enh_extras.user_dir);
         char probe[MAX_PATH];
         snprintf(probe, sizeof(probe), "%s\\VOICEA.FF", g_enh_extras.voice_jp_dir);
         DWORD attr = GetFileAttributesA(probe);
         g_enh_extras.has_voice_jp = (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) ? 1 : 0;
 
-        char cache_dir[MAX_PATH];
-        snprintf(cache_dir, sizeof(cache_dir), "%s\\extras\\missions\\mp_cache", user_dir);
-        dplay_set_mp_cache_dir(cache_dir);
+        if (!g_enh_extras.mp_cache_dir_set) {
+            char cache_dir[MAX_PATH];
+            snprintf(cache_dir, sizeof(cache_dir), "%s\\extras\\missions\\mp_cache", g_enh_extras.user_dir);
+            dplay_set_mp_cache_dir(cache_dir);
+            g_enh_extras.mp_cache_dir_set = 1;
+        }
+    }
+
+    if (g_enh_extras.mission_count > 1) {
+        qsort(g_enh_extras.missions, (size_t)g_enh_extras.mission_count,
+              sizeof(EnhExtraMission), cmp_extra_missions);
     }
 
     hl_log("enh_extras: discovered %d extra mission(s), jp_voice=%d",
            g_enh_extras.mission_count, g_enh_extras.has_voice_jp);
+}
+
+void enh_extras_rescan(void) {
+    enh_extras_scan(g_enh_extras.game_root, g_enh_extras.user_dir);
+}
+
+static void extras_ensure_dir(const char *dir) {
+    char tmp[MAX_PATH];
+    snprintf(tmp, sizeof(tmp), "%s", dir);
+    for (char *p = tmp + 1; *p; ++p) {
+        if (*p == '\\' || *p == '/') {
+            if (p > tmp && p[-1] == ':') continue;
+            char c = *p; *p = '\0';
+            CreateDirectoryA(tmp, NULL);
+            *p = c;
+        }
+    }
+    CreateDirectoryA(tmp, NULL);
+}
+
+int enh_extras_generate_random(const MisGenParams *params, char *status_out, size_t status_sz) {
+    if (!sh_enh_enabled()) {
+        if (status_out && status_sz) snprintf(status_out, status_sz, "LOCKED (F8: ENHANCED)");
+        return -1;
+    }
+    ShdpNetSnapshot ns;
+    dplay_get_net_snapshot(&ns);
+    if (ns.active) {
+        if (status_out && status_sz) {
+            snprintf(status_out, status_sz, ns.is_host ? "EXIT TO HALL TO ROLL MP" : "HOST ONLY");
+        }
+        return -1;
+    }
+
+    ShMisDoc *doc = (ShMisDoc *)calloc(1, sizeof(ShMisDoc));
+    if (!doc) return -1;
+
+    MisGenResult res;
+    if (mis_gen_generate(params, doc, &res) != 0) {
+        free(doc);
+        if (status_out && status_sz) snprintf(status_out, status_sz, "GENERATION FAILED");
+        return -1;
+    }
+
+    char mdir[MAX_PATH], full[MAX_PATH], err[128] = "";
+    snprintf(mdir, sizeof(mdir), "%s\\extras\\missions",
+             g_enh_extras.user_dir[0] ? g_enh_extras.user_dir : "user");
+    extras_ensure_dir(mdir);
+    snprintf(full, sizeof(full), "%s\\%s", mdir, res.filename);
+
+    if (mis_save_file(full, doc, err, sizeof(err)) != 0) {
+        free(doc);
+        if (status_out && status_sz) snprintf(status_out, status_sz, "SAVE FAILED");
+        return -1;
+    }
+    free(doc);
+
+    enh_extras_rescan();
+    snprintf(g_enh_extras.override_mis_path, sizeof(g_enh_extras.override_mis_path), "%s", full);
+    snprintf(g_enh_extras.active_title, sizeof(g_enh_extras.active_title), "%s", res.title);
+
+    if (g_cfg.net_enabled) {
+        /* MP Host Prep: arm without forcing SP so starting MP Host Lobby streams via SHDP v2 */
+        if (status_out && status_sz) snprintf(status_out, status_sz, "ARMED FOR MP HOST");
+        hl_log("enh_extras: random mission armed for MP host -> %s (%s)", full, res.title);
+        return 0;
+    }
+
+    g_enh_extras.launch_requested = 1;
+    if (status_out && status_sz) snprintf(status_out, status_sz, "%s", res.title);
+    hl_log("enh_extras: random mission launch -> %s (%s)", full, res.title);
+    return 1;
 }
 
 int enh_extras_set_cli_override(const char *arg, const char *game_root, const char *user_dir) {
@@ -157,7 +276,7 @@ int enh_extras_set_cli_override(const char *arg, const char *game_root, const ch
                      "%s", candidates[i]);
             const char *base = strrchr(candidates[i], '\\');
             base = base ? base + 1 : candidates[i];
-            format_mission_title(base, g_enh_extras.active_title, sizeof(g_enh_extras.active_title));
+            format_mission_title(base, g_enh_extras.active_title, sizeof(g_enh_extras.active_title), NULL);
             hl_log("enh_extras: CLI override armed -> %s (%s)",
                    g_enh_extras.override_mis_path, g_enh_extras.active_title);
             return 0;

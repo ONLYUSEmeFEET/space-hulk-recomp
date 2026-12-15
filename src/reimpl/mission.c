@@ -601,6 +601,11 @@ static int32_t __cdecl reimpl_LoadMission(char *name) {
         if (ov > 0) {
             /* Unlock squad switching on hidden/cut/custom maps so all Terminators are playable. */
             G_U32(0x00472928u) |= 0x4000u;
+            /* When playtesting an MP Co-op/Deathmatch custom map solo, clear the MP lobby-slot
+             * filter bit (0x20000) so StartMission does not deactivate every Terminator. */
+            if (G_U8(0x0045D4D4u) == 0u) {
+                G_U32(0x00472928u) &= ~0x00020000u;
+            }
             reimpl_ScaleMissionDifficulty(G_I32(0x004A27E8u));
             return 0;
         }

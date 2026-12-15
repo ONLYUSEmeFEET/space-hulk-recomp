@@ -2,7 +2,13 @@
  * gl_loader.c - Minimal zero-dependency OpenGL 3.3 Core + WGL function loader.
  */
 #include "enh/gl_loader.h"
+#ifdef SH_EDITOR
+#include <stdio.h>
+#define GL_LOG(fmt, ...) fprintf(stderr, fmt "\n", ##__VA_ARGS__)
+#else
 #include "host/hostlog.h"
+#define GL_LOG(fmt, ...) hl_log(fmt, ##__VA_ARGS__)
+#endif
 
 #include <string.h>
 
@@ -22,15 +28,6 @@ void sh_gl_load_wgl_exts(void) {
     g_gl.wglCreateContextAttribsARB = (PFNWGLCREATECONTEXTATTRIBSARBPROC)gl_get_proc("wglCreateContextAttribsARB");
     g_gl.wglSwapIntervalEXT         = (PFNWGLSWAPINTERVALEXTPROC)gl_get_proc("wglSwapIntervalEXT");
 }
-
-#define LOAD_GL(field, sym) \
-    do { \
-        g_gl.field = (typeof(g_gl.field))gl_get_proc(#sym); \
-        if (!g_gl.field) { \
-            hl_log("gl_loader: missing required OpenGL symbol %s", #sym); \
-            return -1; \
-        } \
-    } while (0)
 
 int sh_gl_load_core33(void) {
     g_gl.ActiveTexture           = (PFNGLACTIVETEXTUREPROC)gl_get_proc("glActiveTexture");
@@ -83,7 +80,7 @@ int sh_gl_load_core33(void) {
         !g_gl.GenFramebuffers || !g_gl.BindFramebuffer || !g_gl.FramebufferTexture2D ||
         !g_gl.CheckFramebufferStatus || !g_gl.GenRenderbuffers || !g_gl.BindRenderbuffer ||
         !g_gl.RenderbufferStorage || !g_gl.FramebufferRenderbuffer) {
-        hl_log("gl_loader: one or more required OpenGL 3.3 Core functions are unavailable");
+        GL_LOG("gl_loader: one or more required OpenGL 3.3 Core functions are unavailable");
         return -1;
     }
     return 0;
@@ -101,7 +98,7 @@ static GLuint compile_stage(GLenum type, const char *src, const char *tag) {
         GLsizei len = 0;
         g_gl.GetShaderInfoLog(sh, (GLsizei)sizeof(log) - 1, &len, log);
         log[len] = '\0';
-        hl_log("gl_shader [%s] %s compile error: %s",
+        GL_LOG("gl_shader [%s] %s compile error: %s",
                tag ? tag : "?", type == GL_VERTEX_SHADER ? "VS" : "FS", log);
         g_gl.DeleteShader(sh);
         return 0;
@@ -131,7 +128,7 @@ GLuint sh_gl_build_program(const char *vs_src, const char *fs_src, const char *t
         GLsizei len = 0;
         g_gl.GetProgramInfoLog(prog, (GLsizei)sizeof(log) - 1, &len, log);
         log[len] = '\0';
-        hl_log("gl_shader [%s] link error: %s", tag ? tag : "?", log);
+        GL_LOG("gl_shader [%s] link error: %s", tag ? tag : "?", log);
         g_gl.DeleteProgram(prog);
         return 0;
     }
