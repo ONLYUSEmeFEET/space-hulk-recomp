@@ -677,12 +677,16 @@ static uint32_t __cdecl reimpl_MainGame(void) {
             state = 0;
             continue;
         }
-        if (sh_enh_enabled() && enh_extras_has_override() && !g_host.mission[0]) {
-            enh_extras_clear_override();
-        }
 #endif
         reimpl_Frontend_EnterHall();
         state = CALL_DEBRIEF_RUN(0x004A2E50u);
+#ifdef SH_ENHANCED
+        /* Only clear the extra-mission override when returning to the Hall Menu (state == 1),
+         * so clicking Replay in Debrief replays the same demo/3DO mission instead of M1.mis. */
+        if (state == 1 && sh_enh_enabled() && enh_extras_has_override() && !g_host.mission[0]) {
+            enh_extras_clear_override();
+        }
+#endif
     }
 }
 AB_WRAP_R0(0x0040ECE0u, MainGame, uint32_t)

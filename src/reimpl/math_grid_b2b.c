@@ -4,6 +4,7 @@
  * All addresses and behaviors verified against HULKW95.EXE via Ghidra MCP.
  */
 #include "host/ab_verify.h"
+#include "host/shims.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -44,11 +45,18 @@ static uint8_t  __cdecl reimpl_Nav_CanConnectWaypoints(uint32_t *hulk_ptr, int32
 static uint8_t  __cdecl reimpl_Grid_CheckLineOfSight(uint32_t *hulk_ptr, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t block_mask, int32_t door_mode);
 static void     __cdecl reimpl_Nav_ExpandNode(int32_t node, int8_t allow_vents);
 
+static uint32_t nav_buf_capacity(void) {
+    /* 1996 retail allocates 0x7EE0 bytes (32 KB), which some 3DO cut maps (e.g. cmp09a.mis)
+     * overflow into adjacent heap allocations (radar.ccb). Give live play 256 KB while
+     * keeping deterministic/replay runs 100% bit-exact. */
+    return (!g_host.deterministic && !g_host.replay_path[0]) ? 0x40000u : 0x7EE0u;
+}
+
 /* =========================================================================
  * @va 0x0041BE90 @name Nav_AllocBuffers @status VERIFIED_AB
  * ========================================================================= */
 static uint8_t __cdecl reimpl_Nav_AllocBuffers(void) {
-    void *p = CALL_MEM_ALLOC(0x7EE0u, 0xC0000000u);
+    void *p = CALL_MEM_ALLOC(nav_buf_capacity(), 0xC0000000u);
     G_SET_PTR(0x0049DBA0u, p);
     if (!p) return 0;
     p = CALL_MEM_ALLOC(0x280u, 0xC0000000u);
@@ -153,7 +161,7 @@ static uint8_t __cdecl reimpl_Grid_BuildMapAndNavGraph(void) {
                     run_skip++;
                 } else {
                     rle_rem--;
-                    *rle_out++ = (run_active << 16) + run_skip;
+                    if (rle_rem >= 0) *rle_out++ = (run_active << 16) + run_skip;
                     run_active = 0;
                     run_skip = 1;
                 }
@@ -188,7 +196,7 @@ static uint8_t __cdecl reimpl_Grid_BuildMapAndNavGraph(void) {
 
     if (run_active != 0) {
         rle_rem--;
-        *rle_out++ = (run_active << 16) + run_skip;
+        if (rle_rem >= 0) *rle_out++ = (run_active << 16) + run_skip;
     }
 
     int32_t span_x = max_x - min_x;
@@ -219,7 +227,7 @@ static uint8_t __cdecl reimpl_Grid_BuildMapAndNavGraph(void) {
         (int32_t *)G_PTR(0x0049DBA0u), wp + 0x17, (int8_t)((G_U8(0x00472929u) & 4u) != 0));
     G_SET_PTR(0x0049E3B0u, edges_end);
 
-    int32_t rem_edges = ((int32_t)(uintptr_t)nav_base + (0x7EE0 - (int32_t)(uintptr_t)edges_end)) / 0x1C;
+    int32_t rem_edges = ((int32_t)(uintptr_t)nav_base + ((int32_t)nav_buf_capacity() - (int32_t)(uintptr_t)edges_end)) / 0x1C;
     if (rem_edges < 0) {
         CALL_DEBUG_BREAK();
         return 0;
@@ -264,6 +272,7 @@ static int32_t *__cdecl reimpl_Nav_BuildWaypointEdges(int32_t *waypoints, int32_
     int32_t *cur = waypoints;
     uint32_t *cur_cell = (uint32_t *)(uintptr_t)cur[0];
     int32_t *vent_stack[20];
+    uint8_t *edges_limit = (uint8_t *)G_PTR(0x0049DBA0u) + nav_buf_capacity() - 0x40u;
 
     while (cur_cell != NULL) {
         ((uint8_t *)cur)[0x14] = 0;
@@ -279,6 +288,9 @@ static int32_t *__cdecl reimpl_Nav_BuildWaypointEdges(int32_t *waypoints, int32_
                     reimpl_Nav_CanConnectWaypoints(cur_cell, (int32_t)cx, (int32_t)cy,
                                                    (int32_t)((uint8_t *)other)[0x16],
                                                    (int32_t)((uint8_t *)other)[0x17], 1u) != 0) {
+                    if ((uint8_t *)(edges_out + 7) > edges_limit) {
+                        return (int32_t *)(edges_limit + 0x40u);
+                    }
                     int32_t dx = (int32_t)((uint8_t *)other)[0x16] - (int32_t)cx;
                     int32_t dy = (int32_t)((uint8_t *)other)[0x17] - (int32_t)cy;
                     edges_out[0] = (int32_t)(uintptr_t)other;
@@ -304,6 +316,9 @@ static int32_t *__cdecl reimpl_Nav_BuildWaypointEdges(int32_t *waypoints, int32_
                         reimpl_Nav_CanConnectWaypoints(cur_cell, (int32_t)cx, (int32_t)cy,
                                                        (int32_t)((uint8_t *)other)[0x16],
                                                        (int32_t)((uint8_t *)other)[0x17], 1u) != 0) {
+                        if ((uint8_t *)(edges_out + 7) > edges_limit) {
+                            return (int32_t *)(edges_limit + 0x40u);
+                        }
                         int32_t dx = (int32_t)((uint8_t *)other)[0x16] - (int32_t)cx;
                         int32_t dy = (int32_t)((uint8_t *)other)[0x17] - (int32_t)cy;
                         edges_out[0] = (int32_t)(uintptr_t)other;
@@ -320,13 +335,16 @@ static int32_t *__cdecl reimpl_Nav_BuildWaypointEdges(int32_t *waypoints, int32_
                         reimpl_Nav_CanConnectWaypoints(cur_cell, (int32_t)cx, (int32_t)cy,
                                                        (int32_t)((uint8_t *)other)[0x16],
                                                        (int32_t)((uint8_t *)other)[0x17], 0x100000u) != 0) {
-                        *vsp++ = other;
+                        if (vsp < vent_stack + 20) *vsp++ = other;
                     }
                 }
                 other += 0xB;
             }
             while (vsp != vent_stack) {
                 int32_t *vother = *--vsp;
+                if ((uint8_t *)(edges_out + 7) > edges_limit) {
+                    return (int32_t *)(edges_limit + 0x40u);
+                }
                 int32_t dx = (int32_t)((uint8_t *)vother)[0x16] - (int32_t)cx;
                 int32_t dy = (int32_t)((uint8_t *)vother)[0x17] - (int32_t)cy;
                 edges_out[0] = (int32_t)(uintptr_t)vother;
