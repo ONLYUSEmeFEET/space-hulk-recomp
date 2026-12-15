@@ -321,11 +321,20 @@ static uint32_t __cdecl reimpl_StartMission(void) {
     }
 
     CALL_RESET_INPUT();
-    G_U8(0x004A281Cu) = 1;
+    uint32_t now = CALL_GET_TIME_MS();
     G_U32(0x0045D6C4u) = 0;
     G_U32(0x0045D6C8u) = 0;
-    uint32_t now = CALL_GET_TIME_MS();
-    G_U32(0x0045D6C0u) = now;
+    /* Retail 0x00414C77 stores 256 Hz Hal_GetTimeMs() in 0x0045D6C0u, while
+     * HalInput_TimerCallback (0x00404810) diffs 0x0045D6C0u against 1000 Hz CRT_clock().
+     * After ~7 min of play, a timer tick before Tick 1 jumps 0x0045D6C4u by minutes,
+     * causing timed missions (e.g. M6) to auto-win/lose on replay. Sync to CRT_clock()
+     * before arming 0x004A281Cu in live play; keep deterministic/replay bit-exact. */
+    if (!g_host.deterministic && !g_host.replay_path[0]) {
+        G_U32(0x0045D6C0u) = (uint32_t)((int32_t (__cdecl *)(void))SH_FN(0x00447610u))();
+    } else {
+        G_U32(0x0045D6C0u) = now;
+    }
+    G_U8(0x004A281Cu) = 1;
     G_U32(0x004A27F8u) = now;
     G_U32(0x004A282Cu) = now;
     G_U32(0x004A2820u) = now - 0xD8u;

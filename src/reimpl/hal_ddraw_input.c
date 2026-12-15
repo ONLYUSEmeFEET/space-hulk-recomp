@@ -558,6 +558,10 @@ static void WINAPI reimpl_HalInput_TimerCallback(
         int32_t now = reimpl_CRT_clock();
         if (G_I32(0x0045D4C4u) == 0 && G_U8(0x004A281Cu) != 0) {
             int32_t delta = now - G_I32(0x0045D6C0u);
+            if (!g_host.deterministic && !g_host.replay_path[0]) {
+                if (delta < 0) delta = 0;
+                else if (delta > 1000) delta = 1000;
+            }
             G_I32(0x0045D6C4u) += delta;
         }
         G_I32(0x0045D6C0u) = now;
