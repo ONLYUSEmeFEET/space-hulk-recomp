@@ -2,6 +2,8 @@
 
 A bit-exact 64-bit Windows 10 and 11 port of the 1996 PC release of *Space Hulk: Vengeance of the Blood Angels*. This `vanilla` branch preserves the pure 1996 retail experience (`v1.1.0-vanilla`) with modern Windows support, gamepad controls, portable saves, and LAN or Internet UDP multiplayer.
 
+*AI Disclosure: Developed with AI assistance from Gemini 4 (Gemini 4 Neon) in Google Antigravity.*
+
 *Looking for the OpenGL 3.3 HD widescreen remaster with 60/165+ FPS motion, Squad PIP Helmet-Cams, and the in-game `F10` overlay? Switch to the default [`main`](https://github.com/ONLYUSEmeFEET/space-hulk-recomp/tree/main) branch.*
 
 <p align="center">
@@ -91,4 +93,4 @@ For the oracle-first recompilation architecture, C11 function lifting counts, UD
 
 ---
 
-Created by [ONLYUSEmeFEET](https://github.com/ONLYUSEmeFEET). Licensed under [LICENSE](LICENSE); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party library notices and asset disclaimers.
+Created by [ONLYUSEmeFEET](https://github.com/ONLYUSEmeFEET) with AI assistance from Gemini 4 (Gemini 4 Neon) in Google Antigravity. Licensed under [LICENSE](LICENSE); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party library notices and asset disclaimers.
