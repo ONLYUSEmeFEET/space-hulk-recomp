@@ -2,6 +2,8 @@
 
 A native 64-bit Windows 10 and 11 PC port of the 1996 *Space Hulk: Vengeance of the Blood Angels*. Play in authentic 1996 mode or switch live to an HD widescreen OpenGL remaster with high-FPS motion, squad helmet cameras, modern controls, and UDP multiplayer.
 
+*AI Disclosure: Developed with AI assistance from Gemini 4 (Gemini 4 Neon) in Google Antigravity.*
+
 <p align="center">
   <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 </p>
@@ -110,4 +112,4 @@ For the oracle-first recompilation architecture, C11 function lifting counts, UD
 
 ---
 
-Created by [ONLYUSEmeFEET](https://github.com/ONLYUSEmeFEET). Licensed under [LICENSE](LICENSE); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party library notices and asset disclaimers.
+Created by [ONLYUSEmeFEET](https://github.com/ONLYUSEmeFEET) with AI assistance from Gemini 4 (Gemini 4 Neon) in Google Antigravity. Licensed under [LICENSE](LICENSE); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party library notices and asset disclaimers.
