@@ -81,10 +81,11 @@ const char *mis_dir_name(uint32_t dir) {
 
 int mis_door_kind_index(uint32_t flags) {
     uint32_t dt = flags & 0x0F00u;
-    if (dt == 0x0400u) return 1; /* Airlock / Auto-Close */
+    if (dt == 0x0200u) return 1; /* Marine Airlock (Terminators pass, Stealers blocked) */
     if (dt == 0x0300u) return 2; /* Heavy Blast */
     if (dt == 0x0500u) return 3; /* Armored / Sealed */
     if (dt == 0x0700u) return 4; /* Welded / Reinforced */
+    if (dt == 0x0400u) return 5; /* Genestealer Portal Vent (Stealers only) */
     return 0;                    /* Standard Bulkhead (0x0100) */
 }
 
@@ -95,6 +96,7 @@ const char *mis_door_kind_name(uint32_t flags) {
     case 2:  return "BLAST";
     case 3:  return "ARMORED";
     case 4:  return "REINFORCED";
+    case 5:  return "STEALER VENT";
     default: return "STANDARD";
     }
 }
@@ -102,10 +104,11 @@ const char *mis_door_kind_name(uint32_t flags) {
 uint32_t mis_door_flags_for_kind(int kind_idx, uint32_t dir, int start_open) {
     uint32_t base = 0xC000A100u; /* Standard bulkhead */
     switch (kind_idx) {
-    case 1: base = 0xC0004400u; break; /* Airlock / auto-close */
+    case 1: base = 0xC0000200u; break; /* Marine airlock (Stealers blocked) */
     case 2: base = 0xC0008300u; break; /* Heavy blast */
     case 3: base = 0xC0000500u; break; /* Armored */
     case 4: base = 0xC0004700u; break; /* Reinforced */
+    case 5: base = 0xC0004400u; break; /* Genestealer-only portal vent */
     default: base = 0xC000A100u; break;
     }
     base |= (dir & 0xC0u);
@@ -778,6 +781,8 @@ void mis_init_template(ShMisDoc *doc, MisTemplateKind kind) {
         tmpl_add_door(doc, 1, 13, 6, MIS_DIR_N, 0);
         tmpl_add_door(doc, 2, 13, 17, MIS_DIR_S, 0);
         tmpl_add_door(doc, 3, 24, 11, MIS_DIR_E, 1);
+        tmpl_add_door(doc, 4, 20, 4, MIS_DIR_S, 5);
+        tmpl_add_door(doc, 5, 20, 18, MIS_DIR_N, 5);
 
         tmpl_add_portal(doc, 0, 20, 3, MIS_DIR_S);
         tmpl_add_portal(doc, 1, 20, 19, MIS_DIR_N);

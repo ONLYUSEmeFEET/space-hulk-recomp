@@ -18,6 +18,17 @@ static void add_issue(MisValReport *rep, MisSeverity sev, int32_t fx, int32_t fy
     snprintf(it->msg, sizeof(it->msg), "%s", msg);
 }
 
+static int is_official_weapon_pair(uint32_t w1, uint32_t w2) {
+    static const uint32_t k_pairs[][2] = {
+        { 1, 0 }, { 8, 0 }, { 2, 0 }, { 1, 6 }, { 1, 7 }, { 1, 9 },
+        { 3, 3 }, { 4, 5 }, { 8, 9 }, { 2, 6 }, { 2, 7 }, { 8, 7 }
+    };
+    for (size_t i = 0; i < sizeof(k_pairs) / sizeof(k_pairs[0]); ++i) {
+        if (k_pairs[i][0] == w1 && k_pairs[i][1] == w2) return 1;
+    }
+    return 0;
+}
+
 static int find_door_covering(const ShMisDoc *doc, int32_t x, int32_t y) {
     for (int i = 0; i < MIS_MAX_DOORS; ++i) {
         if ((doc->doors[i].flags & 0x80000000u) == 0u) continue;
@@ -27,6 +38,23 @@ static int find_door_covering(const ShMisDoc *doc, int32_t x, int32_t y) {
         if (nx == x && ny == y) return i;
     }
     return -1;
+}
+
+/* Return 1 if a Terminator-impassable door (0x400 stealer vent) sits directly between (x1,y1) and (x2,y2). */
+static int door_blocks_terminator_edge(const ShMisDoc *doc, int32_t x1, int32_t y1, int32_t x2, int32_t y2) {
+    for (int i = 0; i < MIS_MAX_DOORS; ++i) {
+        uint32_t fl = doc->doors[i].flags;
+        if ((fl & 0x80000000u) == 0u) continue;
+        if ((fl & 0x0F00u) != 0x0400u) continue;
+        int32_t dx = doc->doors[i].x, dy = doc->doors[i].y;
+        int32_t nx, ny;
+        mis_step_dir(dx, dy, fl & 0xC0u, &nx, &ny);
+        if ((dx == x1 && dy == y1 && nx == x2 && ny == y2) ||
+            (dx == x2 && dy == y2 && nx == x1 && ny == y1)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static int rect_has_reachable_tile(const ShMisDoc *doc, const MisValReport *rep,
@@ -160,6 +188,31 @@ int mis_validate(const ShMisDoc *doc, MisValReport *rep) {
             snprintf(buf, sizeof(buf), "DOOR #%d NOT BETWEEN TWO WALKABLE TILES", i + 1);
             add_issue(rep, MIS_SEV_ERROR, dx, dy, buf);
         }
+        for (int j = i + 1; j < MIS_MAX_DOORS; ++j) {
+            if ((doc->doors[j].flags & 0x80000000u) == 0u) continue;
+            int32_t jx = doc->doors[j].x, jy = doc->doors[j].y, jnx, jny;
+            mis_step_dir(jx, jy, doc->doors[j].flags & 0xC0u, &jnx, &jny);
+            if ((dx == jx && dy == jy) || (dx == jnx && dy == jny) ||
+                (nx == jx && ny == jy) || (nx == jnx && ny == jny)) {
+                char buf[96];
+                snprintf(buf, sizeof(buf), "DOOR #%d OVERLAPS DOOR #%d", i + 1, j + 1);
+                add_issue(rep, MIS_SEV_WARNING, dx, dy, buf);
+            }
+        }
+        if ((doc->doors[i].flags & 0x0F00u) == 0x0400u) {
+            int on_portal = 0;
+            for (int p = 0; p < MIS_MAX_PORTALS; ++p) {
+                if ((doc->portals[p].flags & 0x80000000u) == 0u) continue;
+                int32_t px, py;
+                mis_step_dir(doc->portals[p].x, doc->portals[p].y, doc->portals[p].flags & 0xC0u, &px, &py);
+                if ((px == dx && py == dy) || (px == nx && py == ny)) { on_portal = 1; break; }
+            }
+            if (!on_portal) {
+                char buf[96];
+                snprintf(buf, sizeof(buf), "DOOR #%d IS A 0x400 STEALER VENT NOT ON A PORTAL (BLOCKS MARINES)", i + 1);
+                add_issue(rep, MIS_SEV_WARNING, dx, dy, buf);
+            }
+        }
     }
     if (rep->stats.door_count > MIS_SAFE_MAX_DOORS) {
         char buf[96];
@@ -184,6 +237,11 @@ int mis_validate(const ShMisDoc *doc, MisValReport *rep) {
             char buf[96];
             snprintf(buf, sizeof(buf), "TERMINATOR #%d ON SOLID WALL", i + 1);
             add_issue(rep, MIS_SEV_ERROR, doc->terms[i].x, doc->terms[i].y, buf);
+        }
+        if (!is_official_weapon_pair(doc->terms[i].wpn1, doc->terms[i].wpn2)) {
+            char buf[96];
+            snprintf(buf, sizeof(buf), "TERMINATOR #%d HAS NON-STANDARD WEAPON PAIR", i + 1);
+            add_issue(rep, MIS_SEV_WARNING, doc->terms[i].x, doc->terms[i].y, buf);
         }
         for (int j = i + 1; j < MIS_MAX_TERMINATORS; ++j) {
             if ((doc->terms[j].flags & 0x80000000u) == 0u) continue;
@@ -228,6 +286,7 @@ int mis_validate(const ShMisDoc *doc, MisValReport *rep) {
                     int32_t nx = cx + dx4[d];
                     int32_t ny = cy + dy4[d];
                     if (!mis_tile_walkable(doc, nx, ny)) continue;
+                    if (door_blocks_terminator_edge(doc, cx, cy, nx, ny)) continue;
                     int32_t nidx = ny * w + nx;
                     if (rep->bfs_dist[nidx] >= 0) continue;
                     rep->bfs_dist[nidx] = (int16_t)(cd + 1);
@@ -249,16 +308,60 @@ int mis_validate(const ShMisDoc *doc, MisValReport *rep) {
             char buf[96];
             snprintf(buf, sizeof(buf), "PORTAL #%d FACES SOLID WALL (MUST FACE FLOOR)", i + 1);
             add_issue(rep, MIS_SEV_ERROR, px, py, buf);
-        } else if (start_x >= 0) {
-            int16_t pd = rep->bfs_dist[ny * w + nx];
-            if (pd >= 0) {
-                if (rep->stats.nearest_portal_bfs < 0 || pd < rep->stats.nearest_portal_bfs) {
-                    rep->stats.nearest_portal_bfs = pd;
+        } else {
+            /* Official Space Hulk portal rules: dead-end stub, paired 0x400 vent, never inside objective rect */
+            int pdeg = mis_tile_walkable(doc, nx, ny - 1) + mis_tile_walkable(doc, nx, ny + 1) +
+                       mis_tile_walkable(doc, nx + 1, ny) + mis_tile_walkable(doc, nx - 1, ny);
+            if (pdeg != 1) {
+                char buf[96];
+                snprintf(buf, sizeof(buf), "PORTAL #%d NOT IN A 1-WIDE DEAD-END STUB", i + 1);
+                add_issue(rep, MIS_SEV_WARNING, px, py, buf);
+            }
+            int has_vent = 0;
+            for (int d = 0; d < MIS_MAX_DOORS; ++d) {
+                uint32_t dfl = doc->doors[d].flags;
+                if ((dfl & 0x80000000u) == 0u || (dfl & 0x0F00u) != 0x0400u) continue;
+                int32_t dnx, dny;
+                mis_step_dir(doc->doors[d].x, doc->doors[d].y, dfl & 0xC0u, &dnx, &dny);
+                if ((doc->doors[d].x == nx && doc->doors[d].y == ny) || (dnx == nx && dny == ny)) {
+                    has_vent = 1; break;
                 }
-                if (pd < 8) {
+            }
+            if (!has_vent) {
+                char buf[96];
+                snprintf(buf, sizeof(buf), "PORTAL #%d MISSING 0x400 STEALER VENT DOOR", i + 1);
+                add_issue(rep, MIS_SEV_WARNING, px, py, buf);
+            }
+            for (int o = 0; o < MIS_MAX_OBJECTIVES; ++o) {
+                const MisObjective *obj = &doc->objectives[o];
+                if ((obj->flags & 0x80000000u) == 0u || obj->w <= 0 || obj->h <= 0) continue;
+                if (nx >= obj->x && nx < obj->x + obj->w && ny >= obj->y && ny < obj->y + obj->h) {
                     char buf[96];
-                    snprintf(buf, sizeof(buf), "PORTAL #%d VERY CLOSE TO SPAWN (%d TILES)", i + 1, (int)pd);
+                    snprintf(buf, sizeof(buf), "PORTAL #%d EXITS INSIDE OBJECTIVE/EXTRACTION ZONE", i + 1);
                     add_issue(rep, MIS_SEV_WARNING, px, py, buf);
+                    break;
+                }
+            }
+            if (start_x >= 0) {
+                int16_t pd = rep->bfs_dist[ny * w + nx];
+                if (pd < 0) {
+                    /* Portal vestibule is behind a 0x400 Stealer Vent door; check the corridor side */
+                    int32_t nx2, ny2;
+                    mis_step_dir(nx, ny, doc->portals[i].flags & 0xC0u, &nx2, &ny2);
+                    if (mis_tile_walkable(doc, nx2, ny2)) {
+                        int16_t pd2 = rep->bfs_dist[ny2 * w + nx2];
+                        if (pd2 >= 0) pd = (int16_t)(pd2 + 1);
+                    }
+                }
+                if (pd >= 0) {
+                    if (rep->stats.nearest_portal_bfs < 0 || pd < rep->stats.nearest_portal_bfs) {
+                        rep->stats.nearest_portal_bfs = pd;
+                    }
+                    if (pd < 8) {
+                        char buf[96];
+                        snprintf(buf, sizeof(buf), "PORTAL #%d VERY CLOSE TO SPAWN (%d TILES)", i + 1, (int)pd);
+                        add_issue(rep, MIS_SEV_WARNING, px, py, buf);
+                    }
                 }
             }
         }
@@ -298,6 +401,17 @@ int mis_validate(const ShMisDoc *doc, MisValReport *rep) {
             char buf[96];
             snprintf(buf, sizeof(buf), "ITEM #%d ON SOLID WALL", i + 1);
             add_issue(rep, MIS_SEV_ERROR, doc->items[i].x, doc->items[i].y, buf);
+        } else {
+            if (find_door_covering(doc, doc->items[i].x, doc->items[i].y) >= 0) {
+                char buf[96];
+                snprintf(buf, sizeof(buf), "ITEM #%d OVERLAPS A DOOR TILE", i + 1);
+                add_issue(rep, MIS_SEV_WARNING, doc->items[i].x, doc->items[i].y, buf);
+            }
+            if (doc->items[i].subtype == 2u && (doc->items[i].flags & 0x40000000u) == 0u) {
+                char buf[96];
+                snprintf(buf, sizeof(buf), "SWITCH #%d HIDDEN ON SCANNER (SET BIT 30)", i + 1);
+                add_issue(rep, MIS_SEV_WARNING, doc->items[i].x, doc->items[i].y, buf);
+            }
         }
     }
     if (rand_spawn_objs > rand_spawn_coords) {

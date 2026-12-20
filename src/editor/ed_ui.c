@@ -213,7 +213,7 @@ static void draw_left_dock(EdApp *app) {
         char db[64];
         snprintf(db, sizeof(db), "KIND: %s", mis_door_kind_name(mis_door_flags_for_kind(app->place_door_kind, 0, 0)));
         int dir = ui_button_dir(app, 8, y, full_w, 28, db, 0, 0, blocked);
-        if (dir != 0) app->place_door_kind = (app->place_door_kind + (dir > 0 ? 1 : 4)) % 5;
+        if (dir != 0) app->place_door_kind = (app->place_door_kind + (dir > 0 ? 1 : 5)) % 6;
         y += 34.0f;
         y += ed_gfx_text_wrap(vw, vh, 10, y, full_w - 4, 3, 0.74f, 0.74f, 0.70f, 1.0f,
                               "ONLY PLACES IN 1-TILE CORRIDORS. R-CLICK DOOR TO DELETE.");
@@ -333,6 +333,10 @@ static void draw_right_inspector(EdApp *app) {
                 int cur = 0;
                 for (int k = 0; k < 5; ++k) if (k_pwpn[k] == tm->wpn1) cur = k;
                 tm->wpn1 = k_pwpn[(cur + (dir > 0 ? 1 : 4)) % 5];
+                /* Keep paired melee loadouts legal per official Space Hulk rules */
+                if (tm->wpn1 == 3u) tm->wpn2 = 3u;
+                else if (tm->wpn1 == 4u) tm->wpn2 = 5u;
+                else if (tm->wpn2 == 3u || tm->wpn2 == 5u) tm->wpn2 = 0u;
                 mis_term_apply_default_ammo(tm);
                 doc->modified = 1; app->dirty = 1; ed_revalidate(app);
             }
@@ -346,6 +350,9 @@ static void draw_right_inspector(EdApp *app) {
                 int cur = 0;
                 for (int k = 0; k < 6; ++k) if (k_swpn[k] == tm->wpn2) cur = k;
                 tm->wpn2 = k_swpn[(cur + (dir > 0 ? 1 : 5)) % 6];
+                if (tm->wpn2 == 3u) tm->wpn1 = 3u;
+                else if (tm->wpn2 == 5u) tm->wpn1 = 4u;
+                else if (tm->wpn1 == 3u || tm->wpn1 == 4u) tm->wpn1 = 1u;
                 mis_term_apply_default_ammo(tm);
                 doc->modified = 1; app->dirty = 1; ed_revalidate(app);
             }
@@ -467,7 +474,7 @@ static void draw_right_inspector(EdApp *app) {
             int dir = ui_button_dir(app, x, y, w, 26, buf, 0, 0, blocked);
             if (dir != 0) {
                 ed_history_push(&app->hist, doc);
-                int ki = (mis_door_kind_index(d->flags) + (dir > 0 ? 1 : 4)) % 5;
+                int ki = (mis_door_kind_index(d->flags) + (dir > 0 ? 1 : 5)) % 6;
                 d->flags = mis_door_flags_for_kind(ki, d->flags & 0xC0u, (d->flags & 0x03u) != 0u);
                 doc->modified = 1; app->dirty = 1; ed_revalidate(app);
             }
@@ -522,10 +529,10 @@ static void draw_right_inspector(EdApp *app) {
             snprintf(buf, sizeof(buf), "TYPE: %s", mis_item_subtype_name(it->subtype));
             int dir = ui_button_dir(app, x, y, w, 26, buf, 0, 0, blocked);
             if (dir != 0) {
-                static const uint8_t k_s[7] = { 6, 7, 4, 5, 2, 3, 1 };
+                static const uint8_t k_s[8] = { 6, 8, 7, 4, 5, 2, 3, 1 };
                 ed_history_push(&app->hist, doc);
-                int cur = 0; for (int k = 0; k < 7; ++k) if (k_s[k] == it->subtype) cur = k;
-                it->subtype = k_s[(cur + (dir > 0 ? 1 : 6)) % 7];
+                int cur = 0; for (int k = 0; k < 8; ++k) if (k_s[k] == it->subtype) cur = k;
+                it->subtype = k_s[(cur + (dir > 0 ? 1 : 7)) % 8];
                 doc->modified = 1; app->dirty = 1; ed_revalidate(app);
             }
             y += 32;

@@ -18,7 +18,7 @@ A native 64-bit Windows 10 and 11 PC port of the 1996 *Space Hulk: Vengeance of 
 | :---: | :---: |
 | ![Squad PIP Helmet-Cams](docs/screenshots/pip_helmet_cams.png) | ![Freeze-Time Tactical Map](docs/screenshots/tactical_map.png) |
 
-| Blood Angels `F10` Options Overlay | Native Mission Editor (Testing) |
+| Blood Angels `F10` Options Overlay | Native Mission Editor |
 | :---: | :---: |
 | ![F10 Options Overlay](docs/screenshots/f10_options.png) | ![Mission Editor](docs/screenshots/mission_editor.png) |
 
@@ -32,7 +32,7 @@ A native 64-bit Windows 10 and 11 PC port of the 1996 *Space Hulk: Vengeance of 
 - **Modern Mouse and Gamepad Controls:** Includes raw mouse turning and pitching, a WASD preset, and plug-and-play Xbox, PlayStation, and Switch Pro controllers with twin-stick look or a right-stick tactical cursor.
 - **LAN, Internet, and Same-PC Multiplayer:** Play 2-10 player Co-op and Deathmatch over LAN or direct-IP Internet without legacy DirectPlay. Use `tools\launch_local_mp.ps1` to run 2-4 tiled windows on one PC with separate controllers.
 - **Cross-Port Missions and Japanese Voice Pack:** Play the hidden retail PC `DEMO.MIS` or drop custom `.mis` files into `user\extras\missions\`. Open `F10 -> 5:EXTRAS` in-game to import cut 3DO USA missions or the 3DO Japan voice pack directly from your own 3DO disc images (`.iso`, `.bin`, `.img`, `.cue`) and toggle English or Japanese voices live.
-- **Mission Editor and Random Mission Generator (Testing):** Launch `hulk_editor_x64.exe` (or open it from `F10 -> 5:EXTRAS`) to create custom `.mis` maps, edit squads and objectives, and playtest with `F5`. You can also roll completable random missions across 8 archetypes and 3 map sizes in the editor or directly inside `F10 -> 5:EXTRAS`. Both features are in testing while edge cases are ironed out.
+- **Mission Editor and Random Mission Generator:** Launch `hulk_editor_x64.exe` (or open it from `F10 -> 5:EXTRAS`) to build custom `.mis` maps, edit squads and objectives, and playtest with `F5`. Roll completable random missions across 8 archetypes and 3 map sizes with 1-wide board-game corridors, dead-end Genestealer vents, and mode-matched squad loadouts.
 - **Fixed Audio Cutoffs and Portable Saves:** Fixes the 1996 bug that cut off mission briefings and opening music early. All settings and saves live in `user\` with zero Windows Registry writes.
 
 ## How to Play

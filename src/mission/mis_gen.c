@@ -31,7 +31,8 @@ static int32_t rng_range(GenRng *r, int32_t lo, int32_t hi) {
 typedef struct GenRoom {
     int32_t x, y, w, h;
     int32_t cx, cy;
-    int     role; /* 0=junction, 1=deploy, 2=objective, 3=extract */
+    int32_t ax, ay; /* Even-lattice corridor anchor inside the room */
+    int     role;   /* 0=junction, 1=deploy, 2=objective, 3=extract */
 } GenRoom;
 
 static const char *k_arch_codes[MIS_GEN_ARCH_COUNT] = {
@@ -151,6 +152,41 @@ static int has_door_near(const ShMisDoc *doc, int32_t x, int32_t y) {
     return 0;
 }
 
+static int tile_in_any_room(const GenRoom *rooms, int rcnt, int32_t x, int32_t y, int32_t pad) {
+    for (int i = 0; i < rcnt; ++i) {
+        if (x >= rooms[i].x - pad && x < rooms[i].x + rooms[i].w + pad &&
+            y >= rooms[i].y - pad && y < rooms[i].y + rooms[i].h + pad) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_clean_stub_wall(const ShMisDoc *doc, int32_t tx, int32_t ty,
+                              int32_t allow_x, int32_t allow_y) {
+    if (tx < 2 || ty < 2 || tx >= doc->map_w - 2 || ty >= doc->map_h - 2) return 0;
+    if (mis_tile_walkable(doc, tx, ty)) return 0;
+    static const int32_t dx4[4] = { 0, 1, 0, -1 };
+    static const int32_t dy4[4] = { -1, 0, 1, 0 };
+    for (int d = 0; d < 4; ++d) {
+        int32_t ax = tx + dx4[d], ay = ty + dy4[d];
+        if (ax == allow_x && ay == allow_y) continue;
+        if (mis_tile_walkable(doc, ax, ay)) return 0;
+    }
+    return 1;
+}
+
+static int is_solid_isolated_portal_wall(const ShMisDoc *doc, int32_t px, int32_t py) {
+    if (px < 1 || py < 1 || px >= doc->map_w - 1 || py >= doc->map_h - 1) return 0;
+    if (mis_tile_walkable(doc, px, py)) return 0;
+    static const int32_t dx4[4] = { 0, 1, 0, -1 };
+    static const int32_t dy4[4] = { -1, 0, 1, 0 };
+    for (int d = 0; d < 4; ++d) {
+        if (mis_tile_walkable(doc, px + dx4[d], py + dy4[d])) return 0;
+    }
+    return 1;
+}
+
 static int try_generate_once(uint32_t seed, MisGenArchetype arch, MisGenSize sz,
                              uint32_t theme, MisGenIntensity inten, ShMisDoc *doc) {
     GenRng rng;
@@ -179,31 +215,41 @@ static int try_generate_once(uint32_t seed, MisGenArchetype arch, MisGenSize sz,
     doc->wave_params[4] = (inten == MIS_GEN_SKIRMISH) ? 2u   : (inten == MIS_GEN_SWARM ? 4u  : 3u);
     doc->wave_params[5] = 1u;
 
-    /* 1. Place non-overlapping rooms inside a 4-tile outer margin (leaves room for portal stubs) */
+    /* 1. Place non-overlapping rooms on an even-coordinate board-game lattice
+     *    (even x,y + odd w,h in {3,5}). Room outer walls sit on odd coords while
+     *    corridors run strictly on even coords, mathematically preventing 2-wide
+     *    corridor blobs and guaranteeing crisp 1-tile doorways on every room. */
     GenRoom rooms[12];
     int rcnt = 0;
 
     if (arch == MIS_GEN_SURVIVAL) {
-        /* Central command room + 4 perimeter chambers */
+        /* Central command room + perimeter chambers */
         rooms[0].w = 5; rooms[0].h = 5;
-        rooms[0].x = mw / 2 - 2; rooms[0].y = mh / 2 - 2;
+        rooms[0].x = ((mw / 2 - 2) & ~1);
+        rooms[0].y = ((mh / 2 - 2) & ~1);
         rooms[0].cx = rooms[0].x + 2; rooms[0].cy = rooms[0].y + 2;
+        rooms[0].ax = rooms[0].cx;    rooms[0].ay = rooms[0].cy;
         rooms[0].role = 1;
         rcnt = 1;
     }
 
-    for (int tries = 0; tries < 220 && rcnt < target_rooms; ++tries) {
+    for (int tries = 0; tries < 320 && rcnt < target_rooms; ++tries) {
         static const int32_t k_rw[4] = { 3, 5, 3, 5 };
         static const int32_t k_rh[4] = { 3, 3, 5, 5 };
         int shape = (int)(rng_u32(&rng) & 3u);
         GenRoom cand;
         cand.w = k_rw[shape];
         cand.h = k_rh[shape];
-        if (rcnt == 0) { cand.w = 5; cand.h = 5; } /* Deployment bay comfortably holds 5 Marines */
-        cand.x = rng_range(&rng, 4, mw - 4 - cand.w);
-        cand.y = rng_range(&rng, 4, mh - 4 - cand.h);
+        if (rcnt == 0) { cand.w = 5; cand.h = 5; } /* Deployment bay comfortably holds 5-10 Marines */
+        int32_t max_gx = (mw - 4 - cand.w - 4) / 2;
+        int32_t max_gy = (mh - 4 - cand.h - 4) / 2;
+        if (max_gx < 0 || max_gy < 0) continue;
+        cand.x = 4 + 2 * rng_range(&rng, 0, max_gx);
+        cand.y = 4 + 2 * rng_range(&rng, 0, max_gy);
         cand.cx = cand.x + cand.w / 2;
         cand.cy = cand.y + cand.h / 2;
+        cand.ax = (cand.w == 5) ? (cand.x + 2) : (cand.x + ((rng_u32(&rng) & 1u) ? 2 : 0));
+        cand.ay = (cand.h == 5) ? (cand.y + 2) : (cand.y + ((rng_u32(&rng) & 1u) ? 2 : 0));
         cand.role = 0;
 
         int bad = 0;
@@ -230,7 +276,7 @@ static int try_generate_once(uint32_t seed, MisGenArchetype arch, MisGenSize sz,
         carve_room(doc, &rooms[i], dh);
     }
 
-    /* 2. Connect rooms via Prim's MST + 1..2 tactical flanking loops (1-tile corridors) */
+    /* 2. Connect rooms via Prim's MST + 1..2 tactical flanking loops on the even lattice */
     int in_tree[12];
     memset(in_tree, 0, sizeof(in_tree));
     in_tree[0] = 1;
@@ -241,77 +287,149 @@ static int try_generate_once(uint32_t seed, MisGenArchetype arch, MisGenSize sz,
             if (!in_tree[u]) continue;
             for (int v = 0; v < rcnt; ++v) {
                 if (in_tree[v]) continue;
-                int32_t cost = abs(rooms[u].cx - rooms[v].cx) + abs(rooms[u].cy - rooms[v].cy);
+                int32_t cost = abs(rooms[u].ax - rooms[v].ax) + abs(rooms[u].ay - rooms[v].ay);
                 if (cost < best_cost) { best_cost = cost; best_u = u; best_v = v; }
             }
         }
         if (best_u < 0 || best_v < 0) break;
         in_tree[best_v] = 1;
-        carve_l_corridor(doc, rooms[best_u].cx, rooms[best_u].cy,
-                         rooms[best_v].cx, rooms[best_v].cy, (int)(rng_u32(&rng) & 1u));
+        carve_l_corridor(doc, rooms[best_u].ax, rooms[best_u].ay,
+                         rooms[best_v].ax, rooms[best_v].ay, (int)(rng_u32(&rng) & 1u));
     }
 
-    /* Add 1-2 flanking loops for tactical variety (2 loops for Co-op Raid) */
+    /* Add 1-2 flanking loops for tactical variety (2 loops for Co-op Raid / Large) */
     int loops = (arch == MIS_GEN_COOP_RAID || sz == MIS_GEN_LARGE) ? 2 : 1;
     for (int l = 0; l < loops && rcnt >= 4; ++l) {
         int u = rng_range(&rng, 0, rcnt - 1);
         int v = rng_range(&rng, 0, rcnt - 1);
         if (u != v) {
-            carve_l_corridor(doc, rooms[u].cx, rooms[u].cy,
-                             rooms[v].cx, rooms[v].cy, (int)(rng_u32(&rng) & 1u));
+            carve_l_corridor(doc, rooms[u].ax, rooms[u].ay,
+                             rooms[v].ax, rooms[v].ay, (int)(rng_u32(&rng) & 1u));
         }
     }
 
-    /* 3. Place Bulkhead Doors cleanly on 1-tile corridor thresholds (<= 24 doors) */
+    /* 3. Place Bulkhead Doors cleanly on 1-tile corridor thresholds (extraction room first) */
     int dcnt = 0;
-    int max_doors = (sz == MIS_GEN_SMALL) ? 14 : (sz == MIS_GEN_LARGE ? 26 : 20);
-    for (int i = 0; i < rcnt && dcnt < max_doors; ++i) {
-        /* Scan perimeter 1 tile outside room for corridor exits */
-        for (int32_t x = rooms[i].x; x < rooms[i].x + rooms[i].w && dcnt < max_doors; ++x) {
-            int32_t ys[2] = { rooms[i].y - 1, rooms[i].y + rooms[i].h };
-            for (int s = 0; s < 2 && dcnt < max_doors; ++s) {
-                uint32_t dir = 0;
-                if (mis_detect_door_dir(doc, x, ys[s], &dir) && !has_door_near(doc, x, ys[s])) {
-                    int32_t nx, ny;
-                    mis_step_dir(x, ys[s], dir, &nx, &ny);
-                    if (mis_tile_walkable(doc, nx, ny)) {
-                        int kind = (i == ext_idx) ? 1 : 0; /* Airlock on extraction, Standard elsewhere */
-                        doc->doors[dcnt].flags = mis_door_flags_for_kind(kind, dir, 0);
-                        doc->doors[dcnt].x = x;
-                        doc->doors[dcnt].y = ys[s];
-                        dcnt++;
+    int max_doors = (sz == MIS_GEN_SMALL) ? 16 : (sz == MIS_GEN_LARGE ? 28 : 22);
+    if (max_doors > MIS_SAFE_MAX_DOORS - target_portals) {
+        max_doors = MIS_SAFE_MAX_DOORS - target_portals;
+    }
+    int ext_door_count = 0;
+    for (int pass = 0; pass < 2 && dcnt < max_doors; ++pass) {
+        for (int i = 0; i < rcnt && dcnt < max_doors; ++i) {
+            if ((pass == 0) != (i == ext_idx)) continue;
+            /* Scan perimeter 1 tile outside room for corridor exits; face door flush into room */
+            for (int32_t x = rooms[i].x; x < rooms[i].x + rooms[i].w && dcnt < max_doors; ++x) {
+                int32_t ys[2] = { rooms[i].y - 1, rooms[i].y + rooms[i].h };
+                uint32_t into_dir[2] = { MIS_DIR_S, MIS_DIR_N };
+                for (int s = 0; s < 2 && dcnt < max_doors; ++s) {
+                    uint32_t dummy_dir = 0;
+                    if (mis_detect_door_dir(doc, x, ys[s], &dummy_dir) && !has_door_near(doc, x, ys[s])) {
+                        uint32_t dir = into_dir[s];
+                        int32_t nx, ny;
+                        mis_step_dir(x, ys[s], dir, &nx, &ny);
+                        if (mis_tile_walkable(doc, nx, ny)) {
+                            int kind = (i == ext_idx) ? 1 : ((arch != MIS_GEN_SEAL && i != 0 && (rng_u32(&rng) % 4u) == 0u) ? 2 : 0);
+                            doc->doors[dcnt].flags = mis_door_flags_for_kind(kind, dir, 0);
+                            doc->doors[dcnt].x = x;
+                            doc->doors[dcnt].y = ys[s];
+                            dcnt++;
+                            if (i == ext_idx) ext_door_count++;
+                        }
                     }
                 }
             }
-        }
-        for (int32_t y = rooms[i].y; y < rooms[i].y + rooms[i].h && dcnt < max_doors; ++y) {
-            int32_t xs[2] = { rooms[i].x - 1, rooms[i].x + rooms[i].w };
-            for (int s = 0; s < 2 && dcnt < max_doors; ++s) {
-                uint32_t dir = 0;
-                if (mis_detect_door_dir(doc, xs[s], y, &dir) && !has_door_near(doc, xs[s], y)) {
-                    int32_t nx, ny;
-                    mis_step_dir(xs[s], y, dir, &nx, &ny);
-                    if (mis_tile_walkable(doc, nx, ny)) {
-                        int kind = (i == ext_idx) ? 1 : 0;
-                        doc->doors[dcnt].flags = mis_door_flags_for_kind(kind, dir, 0);
-                        doc->doors[dcnt].x = xs[s];
-                        doc->doors[dcnt].y = y;
-                        dcnt++;
+            for (int32_t y = rooms[i].y; y < rooms[i].y + rooms[i].h && dcnt < max_doors; ++y) {
+                int32_t xs[2] = { rooms[i].x - 1, rooms[i].x + rooms[i].w };
+                uint32_t into_dir[2] = { MIS_DIR_E, MIS_DIR_W };
+                for (int s = 0; s < 2 && dcnt < max_doors; ++s) {
+                    uint32_t dummy_dir = 0;
+                    if (mis_detect_door_dir(doc, xs[s], y, &dummy_dir) && !has_door_near(doc, xs[s], y)) {
+                        uint32_t dir = into_dir[s];
+                        int32_t nx, ny;
+                        mis_step_dir(xs[s], y, dir, &nx, &ny);
+                        if (mis_tile_walkable(doc, nx, ny)) {
+                            int kind = (i == ext_idx) ? 1 : ((arch != MIS_GEN_SEAL && i != 0 && (rng_u32(&rng) % 4u) == 0u) ? 2 : 0);
+                            doc->doors[dcnt].flags = mis_door_flags_for_kind(kind, dir, 0);
+                            doc->doors[dcnt].x = xs[s];
+                            doc->doors[dcnt].y = y;
+                            dcnt++;
+                            if (i == ext_idx) ext_door_count++;
+                        }
                     }
                 }
             }
         }
     }
+    if (arch != MIS_GEN_BOSS && arch != MIS_GEN_SURVIVAL && ext_door_count == 0) return -1;
+    int room_dcnt = dcnt;
 
-    /* 4. Place 5-Terminator Squad inside Deployment Bay (guaranteed valid loadouts) */
-    static const int32_t sq_ox[5] = { 0, -1, 1, 0, 0 };
-    static const int32_t sq_oy[5] = { 0,  0, 0,-1, 1 };
-    uint32_t w1[5] = { 1, 8, 2, 1, 1 }; /* Bolter, Heavy Flamer, Assault Cannon, Bolter, Bolter */
-    uint32_t w2[5] = { 0, 0, 0, 0, 6 }; /* 4 free-hand Power Fists + 1 Power Sword */
+    /* 4. Place Archetype-Aware Terminator Squad(s) (5 Marines on Small/Med, 10 on Large or Co-op Med/Large) */
+    int want_terms = (sz == MIS_GEN_LARGE || (arch == MIS_GEN_COOP_RAID && sz != MIS_GEN_SMALL)) ? 10 : 5;
+    uint32_t w1[10] = { 1, 8, 2, 1, 1,  1, 8, 2, 1, 1 };
+    uint32_t w2[10] = { 0, 0, 0, 0, 6,  9, 0, 0, 7, 0 };
+    if (arch == MIS_GEN_CLEANSE) {
+        w1[0] = 1; w2[0] = 6; /* Sergeant */
+        w1[1] = 8; w2[1] = 0; /* Heavy Flamer #1 */
+        w1[2] = 2; w2[2] = 0; /* Assault Cannon */
+        w1[3] = (sz == MIS_GEN_SMALL) ? 1u : 8u; w2[3] = 0; /* 2nd Heavy Flamer on Med/Large */
+        w1[4] = 1; w2[4] = 0;
+        w1[5] = 1; w2[5] = 7; /* Squad 2 Breacher */
+        w1[6] = 8; w2[6] = 0;
+        w1[7] = 2; w2[7] = 0;
+        w1[8] = 1; w2[8] = 0;
+        w1[9] = 1; w2[9] = 0;
+    } else if (arch == MIS_GEN_BOSS) {
+        int use_claws = (int)(rng_u32(&rng) & 1u);
+        w1[0] = 1; w2[0] = 9; /* Librarian (Force Axe) */
+        w1[1] = use_claws ? 3u : 4u; w2[1] = use_claws ? 3u : 5u; /* Assault Terminator */
+        w1[2] = 2; w2[2] = 0; /* Assault Cannon */
+        w1[3] = 8; w2[3] = 0; /* Heavy Flamer */
+        w1[4] = 1; w2[4] = 6; /* Sergeant */
+        w1[5] = 1; w2[5] = 6;
+        w1[6] = use_claws ? 4u : 3u; w2[6] = use_claws ? 5u : 3u;
+        w1[7] = 2; w2[7] = 0;
+        w1[8] = 1; w2[8] = 7;
+        w1[9] = 1; w2[9] = 0;
+    } else if (arch == MIS_GEN_SEAL) {
+        w1[0] = 1; w2[0] = 7; /* Chainfist */
+        w1[1] = 8; w2[1] = 0;
+        w1[2] = 2; w2[2] = 0;
+        w1[3] = 1; w2[3] = 6;
+        w1[4] = 1; w2[4] = 0;
+    } else if (arch == MIS_GEN_SURVIVAL) {
+        w1[0] = 1; w2[0] = 9; /* Librarian */
+        w1[1] = 8; w2[1] = 0;
+        w1[2] = 2; w2[2] = 0;
+        w1[3] = 1; w2[3] = 6;
+        w1[4] = 1; w2[4] = 0;
+        w1[5] = 1; w2[5] = 6;
+        w1[6] = 8; w2[6] = 0;
+        w1[7] = 2; w2[7] = 0;
+        w1[8] = 4; w2[8] = 5; /* Thunder Hammer + Storm Shield */
+        w1[9] = 1; w2[9] = 0;
+    } else if (arch == MIS_GEN_COOP_RAID) {
+        w1[0] = 1; w2[0] = 6;
+        w1[1] = 8; w2[1] = 0;
+        w1[2] = 2; w2[2] = 0;
+        w1[3] = 1; w2[3] = 0;
+        w1[4] = 1; w2[4] = 0;
+        w1[5] = 1; w2[5] = 9; /* Squad 2 Librarian */
+        w1[6] = 8; w2[6] = 0;
+        w1[7] = 2; w2[7] = 0;
+        w1[8] = 1; w2[8] = 7;
+        w1[9] = 1; w2[9] = 0;
+    }
+
+    static const int32_t sq5_ox[5]   = {  0, -1,  1,  0,  0 };
+    static const int32_t sq5_oy[5]   = {  0,  0,  0, -1,  1 };
+    static const int32_t sq10_ox[10] = { -2, -1,  0,  1,  2, -2, -1,  0,  1,  2 };
+    static const int32_t sq10_oy[10] = { -1, -1, -1, -1, -1,  1,  1,  1,  1,  1 };
+
     int placed_terms = 0;
-    for (int i = 0; i < 5; ++i) {
-        int32_t tx = rooms[0].cx + sq_ox[i];
-        int32_t ty = rooms[0].cy + sq_oy[i];
+    for (int i = 0; i < want_terms; ++i) {
+        int32_t tx = rooms[0].cx + (want_terms == 10 ? sq10_ox[i] : sq5_ox[i]);
+        int32_t ty = rooms[0].cy + (want_terms == 10 ? sq10_oy[i] : sq5_oy[i]);
         if (mis_tile_walkable(doc, tx, ty)) {
             uint32_t tdir = mis_dir_toward_nearest_door(doc, tx, ty, MIS_DIR_E);
             doc->terms[placed_terms].flags = 0xC0000000u | tdir;
@@ -320,40 +438,102 @@ static int try_generate_once(uint32_t seed, MisGenArchetype arch, MisGenSize sz,
             doc->terms[placed_terms].wpn1  = w1[i];
             doc->terms[placed_terms].wpn2  = w2[i];
             mis_term_apply_default_ammo(&doc->terms[placed_terms]);
+            if (arch == MIS_GEN_SURVIVAL && (w1[i] == 8u || w1[i] == 2u)) {
+                doc->terms[placed_terms].reserve1 = 2u;
+            }
             placed_terms++;
         }
     }
-    if (placed_terms < 3) return -1;
+    if (placed_terms < 5) return -1;
 
     /* Run preliminary BFS from Terminator 0 to place portals >= 10 tiles away & scale timers */
     MisValReport pre_rep;
     mis_validate(doc, &pre_rep);
 
-    /* 5. Place Flanking Genestealer Entry Portals (BFS dist >= 10 from spawn) */
-    int pcnt = 0;
-    for (int tries = 0; tries < 400 && pcnt < target_portals; ++tries) {
-        int32_t px = rng_range(&rng, 2, mw - 3);
-        int32_t py = rng_range(&rng, 2, mh - 3);
-        if (mis_tile_walkable(doc, px, py)) continue; /* Portal sits in solid wall adjacent to floor */
-        uint32_t pdir = 0;
-        if (!mis_detect_portal_dir(doc, px, py, &pdir)) continue;
-        int32_t nx, ny;
-        mis_step_dir(px, py, pdir, &nx, &ny);
-        int16_t bdist = pre_rep.bfs_dist[ny * mw + nx];
-        if (bdist < 10) continue;
-
-        int dup = 0;
-        for (int k = 0; k < pcnt; ++k) {
-            if (abs(doc->portals[k].x - px) + abs(doc->portals[k].y - py) < 5) { dup = 1; break; }
+    /* 5. Carve dedicated 1-wide dead-end Portal Stubs off corridors (BFS dist >= 10)
+     *    paired with 0x400 Stealer-Only Vent doors, matching 100% of official Space Hulk maps.
+     *    Collect and shuffle all valid corridor tiles so Large/Medium maps reliably hit target_portals. */
+    int32_t cand_x[1024], cand_y[1024];
+    int ccnt = 0;
+    for (int32_t y = 2; y < mh - 2 && ccnt < 1024; ++y) {
+        for (int32_t x = 2; x < mw - 2 && ccnt < 1024; ++x) {
+            if (!mis_tile_walkable(doc, x, y)) continue;
+            if (tile_in_any_room(rooms, rcnt, x, y, 0)) continue;
+            if (pre_rep.bfs_dist[y * mw + x] < 10) continue;
+            if (has_door_near(doc, x, y)) continue;
+            cand_x[ccnt] = x;
+            cand_y[ccnt] = y;
+            ccnt++;
         }
-        if (dup) continue;
-
-        doc->portals[pcnt].flags = 0xC0000000u | pdir;
-        doc->portals[pcnt].x     = px;
-        doc->portals[pcnt].y     = py;
-        pcnt++;
     }
-    if (pcnt < 2) return -1;
+    for (int i = ccnt - 1; i > 0; --i) {
+        int j = (int)(rng_u32(&rng) % (uint32_t)(i + 1));
+        int32_t tx = cand_x[i]; cand_x[i] = cand_x[j]; cand_x[j] = tx;
+        int32_t ty = cand_y[i]; cand_y[i] = cand_y[j]; cand_y[j] = ty;
+    }
+
+    int pcnt = 0;
+    int min_p_space = (sz == MIS_GEN_SMALL) ? 5 : 6;
+    static const uint32_t k_dirs[4] = { MIS_DIR_N, MIS_DIR_E, MIS_DIR_S, MIS_DIR_W };
+    for (int ci = 0; ci < ccnt && pcnt < target_portals && dcnt < MIS_SAFE_MAX_DOORS; ++ci) {
+        int32_t cx = cand_x[ci];
+        int32_t cy = cand_y[ci];
+        if (has_door_near(doc, cx, cy)) continue;
+
+        uint32_t d0 = rng_u32(&rng) & 3u;
+        int placed = 0;
+        for (uint32_t di = 0; di < 4u && !placed; ++di) {
+            uint32_t out_dir = k_dirs[(d0 + di) & 3u];
+            uint32_t in_dir  = (out_dir + 0x80u) & 0xC0u;
+            int32_t s1x, s1y, s2x, s2y, px, py;
+            mis_step_dir(cx, cy, out_dir, &s1x, &s1y);
+            if (!is_clean_stub_wall(doc, s1x, s1y, cx, cy)) continue;
+            if (tile_in_any_room(rooms, rcnt, s1x, s1y, 1)) continue;
+
+            /* Prefer 2-tile stub (corridor -> approach -> vestibule[0x400] <- portal),
+             * falling back to 1-tile stub (corridor -> vestibule[0x400] <- portal). */
+            int stub_len = 0;
+            mis_step_dir(s1x, s1y, out_dir, &s2x, &s2y);
+            mis_step_dir(s2x, s2y, out_dir, &px, &py);
+            if (is_clean_stub_wall(doc, s2x, s2y, -1, -1) &&
+                !tile_in_any_room(rooms, rcnt, s2x, s2y, 1) &&
+                is_solid_isolated_portal_wall(doc, px, py)) {
+                stub_len = 2;
+            } else if (is_solid_isolated_portal_wall(doc, s2x, s2y)) {
+                px = s2x; py = s2y;
+                stub_len = 1;
+            }
+            if (stub_len == 0) continue;
+
+            int dup = 0;
+            for (int k = 0; k < pcnt; ++k) {
+                if (abs(doc->portals[k].x - px) + abs(doc->portals[k].y - py) < min_p_space) { dup = 1; break; }
+            }
+            if (dup) continue;
+
+            carve_tile(doc, s1x, s1y);
+            int32_t vx = s1x, vy = s1y;
+            if (stub_len == 2) {
+                carve_tile(doc, s2x, s2y);
+                vx = s2x; vy = s2y;
+            }
+
+            doc->portals[pcnt].flags = 0xC0000000u | in_dir;
+            doc->portals[pcnt].x     = px;
+            doc->portals[pcnt].y     = py;
+            pcnt++;
+
+            /* Paired 0x400 Genestealer-only vent door on the vestibule tile facing out */
+            doc->doors[dcnt].flags = mis_door_flags_for_kind(5, in_dir, 0);
+            doc->doors[dcnt].x     = vx;
+            doc->doors[dcnt].y     = vy;
+            dcnt++;
+            placed = 1;
+        }
+    }
+    int min_portals = (inten == MIS_GEN_SKIRMISH) ? 2 :
+                      (sz == MIS_GEN_SMALL ? 3 : (sz == MIS_GEN_MEDIUM ? 4 : 6));
+    if (pcnt < min_portals) return -1;
 
     /* 6. Build Quest-Graph Objectives + Matching Items / Bosses */
     int ocnt = 0;
@@ -408,15 +588,15 @@ static int try_generate_once(uint32_t seed, MisGenArchetype arch, MisGenSize sz,
         doc->objectives[ocnt].w = rooms[ext_idx].w; doc->objectives[ocnt].h = rooms[ext_idx].h;
         ocnt++;
     } else if (arch == MIS_GEN_DELIVER) {
-        /* Place C.A.T. near Deployment, deliver to deepest objective room, then extract */
+        /* Place Power Cell on an inset interior tile of Deployment bay (never on a door or Terminator) */
         doc->items[icnt].flags   = 0xC0000000u;
-        doc->items[icnt].x       = rooms[0].x;
-        doc->items[icnt].y       = rooms[0].y;
-        doc->items[icnt].subtype = 7; /* C.A.T. */
+        doc->items[icnt].x       = (want_terms == 10) ? rooms[0].cx : (rooms[0].cx - 1);
+        doc->items[icnt].y       = (want_terms == 10) ? rooms[0].cy : (rooms[0].cy - 1);
+        doc->items[icnt].subtype = 8; /* Power Cell / Bomb (matches 22 official Type 2 missions) */
         icnt++;
         const GenRoom *rm = (obj_rcnt > 0) ? &rooms[obj_rooms[0]] : &rooms[ext_idx];
         doc->objectives[ocnt].flags  = 0xC0800002u;
-        doc->objectives[ocnt].param1 = 7u;
+        doc->objectives[ocnt].param1 = 8u;
         doc->objectives[ocnt].x = rm->x; doc->objectives[ocnt].y = rm->y;
         doc->objectives[ocnt].w = rm->w; doc->objectives[ocnt].h = rm->h;
         ocnt++;
@@ -426,14 +606,22 @@ static int try_generate_once(uint32_t seed, MisGenArchetype arch, MisGenSize sz,
         doc->objectives[ocnt].w = rooms[ext_idx].w; doc->objectives[ocnt].h = rooms[ext_idx].h;
         ocnt++;
     } else if (arch == MIS_GEN_SEAL) {
-        /* Pick 2..3 doors and create exact 2x1 / 1x2 Type 4 objectives matching objectives.c:55-91 */
-        int want_seals = (dcnt >= 3) ? 3 : (dcnt >= 2 ? 2 : dcnt);
+        /* Pick 2..3 standard bulkhead doors (never 0x400 stealer vents or extraction airlocks) */
+        int seal_cands[MIS_SAFE_MAX_DOORS];
+        int seal_ccnt = 0;
+        for (int d = 0; d < room_dcnt; ++d) {
+            if ((doc->doors[d].flags & 0x0F00u) == 0x0100u) {
+                seal_cands[seal_ccnt++] = d;
+            }
+        }
+        int want_seals = (seal_ccnt >= 3) ? 3 : (seal_ccnt >= 2 ? 2 : seal_ccnt);
         if (want_seals < 1) return -1;
         for (int s = 0; s < want_seals; ++s) {
+            int di = seal_cands[s];
             /* Start open so sealing them is an active objective */
-            doc->doors[s].flags |= 0x03u;
-            uint32_t dir = doc->doors[s].flags & 0xC0u;
-            int32_t x1 = doc->doors[s].x, y1 = doc->doors[s].y;
+            doc->doors[di].flags |= 0x03u;
+            uint32_t dir = doc->doors[di].flags & 0xC0u;
+            int32_t x1 = doc->doors[di].x, y1 = doc->doors[di].y;
             int32_t x2, y2;
             mis_step_dir(x1, y1, dir, &x2, &y2);
             doc->objectives[ocnt].flags = 0xC0000004u;
@@ -450,7 +638,7 @@ static int try_generate_once(uint32_t seed, MisGenArchetype arch, MisGenSize sz,
         ocnt++;
     } else if (arch == MIS_GEN_SABOTAGE) {
         const GenRoom *rm = (obj_rcnt > 0) ? &rooms[obj_rooms[0]] : &rooms[ext_idx];
-        doc->items[icnt].flags   = 0x80000000u;
+        doc->items[icnt].flags   = 0xC0000000u; /* Visible on scanner (matches 41/41 official switches) */
         doc->items[icnt].x       = rm->cx;
         doc->items[icnt].y       = rm->cy;
         doc->items[icnt].subtype = 2; /* Console Switch */
@@ -496,10 +684,10 @@ static int try_generate_once(uint32_t seed, MisGenArchetype arch, MisGenSize sz,
         doc->objectives[ocnt].flags  = 0x80000006u;
         doc->objectives[ocnt].param1 = 0x80000000u | mins; /* Survive N minutes */
         ocnt++;
-        /* Ammo pickup inside central command room */
-        doc->items[icnt].flags   = 0x80000000u;
-        doc->items[icnt].x       = rooms[0].x;
-        doc->items[icnt].y       = rooms[0].y;
+        /* Ammo pickup on an inset interior tile of central command room (never on a door or Terminator) */
+        doc->items[icnt].flags   = 0xC0000000u;
+        doc->items[icnt].x       = (want_terms == 10) ? rooms[0].cx : (rooms[0].cx - 1);
+        doc->items[icnt].y       = (want_terms == 10) ? rooms[0].cy : (rooms[0].cy - 1);
         doc->items[icnt].subtype = 5;
         icnt++;
     } else {

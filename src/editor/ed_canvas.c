@@ -652,6 +652,16 @@ void ed_canvas_on_lmb_down(EdApp *app, int tx, int ty) {
             ed_set_toast(app, "PLACE DOORS ON 1-TILE CORRIDOR CHOKEPOINTS");
             break;
         }
+        int dup_door = 0;
+        for (int i = 0; i < MIS_SAFE_MAX_DOORS; ++i) {
+            if ((doc->doors[i].flags & 0x80000000u) == 0u) continue;
+            int32_t dnx, dny;
+            mis_step_dir(doc->doors[i].x, doc->doors[i].y, doc->doors[i].flags & 0xC0u, &dnx, &dny);
+            if ((doc->doors[i].x == tx && doc->doors[i].y == ty) || (dnx == tx && dny == ty)) {
+                dup_door = 1; break;
+            }
+        }
+        if (dup_door) { ed_set_toast(app, "DOOR ALREADY EXISTS ON THIS TILE"); break; }
         int slot = -1;
         for (int i = 0; i < MIS_SAFE_MAX_DOORS; ++i) {
             if ((doc->doors[i].flags & 0x80000000u) == 0u) { slot = i; break; }
@@ -749,6 +759,36 @@ void ed_canvas_on_lmb_down(EdApp *app, int tx, int ty) {
         doc->portals[slot].flags = 0xC0000000u | pdir;
         doc->portals[slot].x = tx;
         doc->portals[slot].y = ty;
+
+        /* Auto-pair a 0x400 Stealer Vent door when placed at the back of a 1-wide dead-end stub */
+        int32_t ex, ey, ex2, ey2;
+        mis_step_dir(tx, ty, pdir, &ex, &ey);
+        mis_step_dir(ex, ey, pdir, &ex2, &ey2);
+        int deg = mis_tile_walkable(doc, ex, ey - 1) + mis_tile_walkable(doc, ex, ey + 1) +
+                  mis_tile_walkable(doc, ex + 1, ey) + mis_tile_walkable(doc, ex - 1, ey);
+        int paired = 0;
+        if (deg == 1 && mis_tile_walkable(doc, ex2, ey2)) {
+            int has_d = 0, dslot = -1;
+            for (int i = 0; i < MIS_SAFE_MAX_DOORS; ++i) {
+                if ((doc->doors[i].flags & 0x80000000u) == 0u) {
+                    if (dslot < 0) dslot = i;
+                } else if (doc->doors[i].x == ex && doc->doors[i].y == ey) {
+                    has_d = 1;
+                }
+            }
+            if (!has_d && dslot >= 0) {
+                doc->doors[dslot].flags = mis_door_flags_for_kind(5, pdir, 0);
+                doc->doors[dslot].x = ex;
+                doc->doors[dslot].y = ey;
+                doc->geometry_dirty = 1;
+                paired = 1;
+            }
+        }
+        if (paired) {
+            ed_set_toast(app, "PORTAL + 0x400 STEALER VENT DOOR PLACED");
+        } else if (deg != 1) {
+            ed_set_toast(app, "TIP: OFFICIAL PORTALS SIT IN 1-WIDE DEAD-END STUBS");
+        }
         app->sel_kind = ED_SEL_PORTAL; app->sel_idx = slot;
         mark_entity_edit(app);
         break;
