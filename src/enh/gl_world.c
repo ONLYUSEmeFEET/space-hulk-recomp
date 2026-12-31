@@ -858,7 +858,9 @@ static void gl_pip_composite(int cw, int ch) {
 
     double now = enh_pip_now_sec();
     float pulse = 0.5f + 0.5f * sinf((float)(now * 9.0));
-    float font_scale = (box_h >= 165.0f) ? 2.0f : ((box_h >= 100.0f) ? 1.5f : 1.0f);
+    float font_scale = box_h * 0.025f;
+    if (font_scale < 2.2f) font_scale = 2.2f;
+    if (font_scale > 4.2f) font_scale = 4.2f;
 
     glViewport(0, 0, cw, ch);
     glDisable(GL_DEPTH_TEST);
@@ -930,10 +932,16 @@ static void gl_pip_composite(int cw, int ch) {
 
         /* Crisp marine name tag (top-left inside box) */
         if (slot->name[0]) {
-            float nr = slot->alive ? (alert ? 1.0f : 0.92f) : 0.95f;
-            float ng = slot->alive ? (alert ? 0.35f : 0.96f) : 0.28f;
-            float nb = slot->alive ? (alert ? 0.28f : 0.92f) : 0.24f;
-            enh_font_draw(cw, ch, x0 + 6.0f, y0 + 5.0f, font_scale, nr, ng, nb, 0.95f, 1, slot->name);
+            float name_scale = font_scale;
+            float max_tw = box_w - 12.0f;
+            float tw = enh_font_measure_w(slot->name, name_scale);
+            if (tw > max_tw && tw > 1.0f) {
+                name_scale *= (max_tw / tw);
+            }
+            float nr = slot->alive ? (alert ? 1.0f : 1.0f) : 0.95f;
+            float ng = slot->alive ? (alert ? 0.35f : 1.0f) : 0.28f;
+            float nb = slot->alive ? (alert ? 0.28f : 1.0f) : 0.24f;
+            enh_font_draw(cw, ch, x0 + 6.0f, y0 + 6.0f, name_scale, nr, ng, nb, 1.0f, 1, slot->name);
         }
     }
     glDisable(GL_BLEND);
@@ -960,19 +968,19 @@ static void gl_mp_hud_pill(int cw, int ch) {
             }
         }
         if (remote > 0 && max_rtt > 0) {
-            snprintf(txt, sizeof(txt), "MP HOST | %dP | %u MS", ns.peer_count, (unsigned)max_rtt);
+            snprintf(txt, sizeof(txt), "MP HOST  %dP  %uMS", ns.peer_count, (unsigned)max_rtt);
             if (max_rtt > 120u)      { tr = 1.0f; tg = 0.30f; tb = 0.25f; }
             else if (max_rtt > 60u)  { tr = 0.98f; tg = 0.78f; tb = 0.24f; }
         } else {
-            snprintf(txt, sizeof(txt), "MP HOST | %dP | SYNC OK", ns.peer_count > 0 ? ns.peer_count : 1);
+            snprintf(txt, sizeof(txt), "MP HOST  %dP", ns.peer_count > 0 ? ns.peer_count : 1);
         }
     } else {
         if (ns.host_rtt_ms > 0) {
-            snprintf(txt, sizeof(txt), "MP CLIENT | %u MS", (unsigned)ns.host_rtt_ms);
+            snprintf(txt, sizeof(txt), "MP CLIENT  %uMS", (unsigned)ns.host_rtt_ms);
             if (ns.host_rtt_ms > 120u)     { tr = 1.0f; tg = 0.30f; tb = 0.25f; }
             else if (ns.host_rtt_ms > 60u) { tr = 0.98f; tg = 0.78f; tb = 0.24f; }
         } else {
-            snprintf(txt, sizeof(txt), "MP CLIENT | SYNC OK");
+            snprintf(txt, sizeof(txt), "MP CLIENT");
         }
     }
 

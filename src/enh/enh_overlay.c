@@ -42,7 +42,7 @@ typedef enum OvCtrlKind {
 
 static int    s_ready = 0;
 static int    s_open  = 0;
-static int    s_tab   = 0; /* 0=Video, 1=Audio/Game, 2=HUD/Cams, 3=Controls, 4=Extras, 5=Cheats */
+static int    s_tab   = -1; /* -1=Options Hub, 0=Video, 1=Audio/Game, 2=HUD/Cams, 3=Controls, 4=Extras, 5=Cheats */
 static int    s_include_dev_3do = 0;
 
 static void tdo_import_progress_cb(int done, int total, const char *status, void *ctx) {
@@ -168,7 +168,7 @@ static const char *k_rect_fs =
     "}\n";
 
 static const char *k_tab_names[OV_NUM_TABS] = {
-    "1:VIDEO", "2:AUDIO/GAME", "3:HUD/CAMS", "4:CONTROLS", "5:EXTRAS", "6:CHEATS"
+    "VIDEO", "AUDIO & GAME", "HUD & CAMS", "CONTROLS", "EXTRAS", "CHEATS"
 };
 
 static const char *k_cheat_names[9] = {
@@ -226,18 +226,19 @@ static const char *k_gp_action_names[GPA_COUNT] = {
 
 static int get_tab_count(int tab) {
     switch (tab) {
-    case 0: return 8;
-    case 1: return 8; /* 4 Audio sliders + Difficulty slider + Preset + Skip FMV + Reset */
-    case 2: return 7;
+    case -1: return OV_NUM_TABS + 1; /* 6 categories + CLOSE */
+    case 0: return 9; /* 8 settings + BACK */
+    case 1: return 9; /* 8 items + BACK */
+    case 2: return 8; /* 7 items + BACK */
     case 3:
         if (s_ctrl_sub == 1) return 2 + HK_ACTION_COUNT + 1; /* Back + Preset + 11 keys + Reset */
         if (s_ctrl_sub == 2) return 1 + ENH_HK_COUNT + 1;    /* Back + 9 hotkeys + Reset */
         if (s_ctrl_sub == 3) return 1 + GPA_COUNT + 1;       /* Back + 9 buttons + Reset */
-        return 8; /* 5 settings + 3 Rebind sub-page buttons */
+        return 9; /* 5 settings + 3 Rebind sub-page buttons + BACK */
     case 4:
         if (s_extras_sub == 1) return 6; /* Back + Mode + Size + Theme + Intensity + Generate */
-        return 7 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1);
-    case 5: return 9;
+        return 7 + ((g_enh_extras.mission_count > 0) ? g_enh_extras.mission_count : 1) + 1; /* + BACK */
+    case 5: return 10; /* 9 cheats + BACK */
     default: return 1;
     }
 }
@@ -340,11 +341,34 @@ void enh_overlay_toggle(void) {
     s_dragging_slider = 0;
     s_drag_row = -1;
     s_ctrl_sub = 0;
+    s_extras_sub = 0;
+    if (s_open) {
+        s_tab = -1;
+        s_sel = 0;
+        s_scroll = 0;
+    }
     enh_input_set_overlay_open(s_open);
     if (!s_open) {
         enh_config_save();
     }
     hl_log("enh_overlay: %s (F10)", s_open ? "OPEN" : "CLOSED");
+    ddshim_repaint();
+}
+
+void enh_overlay_open_tab(int tab) {
+    if (tab < -1 || tab >= OV_NUM_TABS) tab = -1;
+    s_open = 1;
+    s_tab = tab;
+    s_sel = 0;
+    s_scroll = 0;
+    s_ctrl_sub = 0;
+    s_extras_sub = 0;
+    s_editing_ip = 0;
+    s_listening = 0;
+    s_dragging_slider = 0;
+    s_drag_row = -1;
+    if (s_tab == 4) enh_extras_rescan();
+    enh_input_set_overlay_open(1);
     ddshim_repaint();
 }
 
@@ -423,6 +447,31 @@ static void save_slider_for_row(int tab, int idx) {
 }
 
 static void adjust_item(int tab, int idx, int dir) {
+    if (tab == -1) {
+        if (dir <= 0) return;
+        if (idx >= 0 && idx < OV_NUM_TABS) {
+            s_tab = idx;
+            s_sel = 0;
+            s_scroll = 0;
+            s_ctrl_sub = 0;
+            s_extras_sub = 0;
+            if (s_tab == 4) enh_extras_rescan();
+        } else {
+            enh_overlay_close();
+        }
+        return;
+    }
+    if ((tab == 0 && idx == 8) || (tab == 1 && idx == 8) || (tab == 2 && idx == 7) ||
+        (tab == 3 && s_ctrl_sub == 0 && idx == 8) ||
+        (tab == 4 && s_extras_sub == 0 && idx == get_tab_count(4) - 1) ||
+        (tab == 5 && idx == 9)) {
+        if (dir > 0) {
+            s_sel = tab;
+            s_tab = -1;
+            s_scroll = 0;
+        }
+        return;
+    }
     if (tab == 0) {
         switch (idx) {
         case 0: g_enh.preset_enhanced = !g_enh.preset_enhanced; break;
@@ -714,6 +763,24 @@ typedef struct OvRowInfo {
 
 static void get_row_info(int tab, int idx, OvRowInfo *R) {
     memset(R, 0, sizeof(*R));
+    if (tab == -1) {
+        if (idx >= 0 && idx < OV_NUM_TABS) {
+            snprintf(R->label, sizeof(R->label), "%s", k_tab_names[idx]);
+            R->kind = OV_CTRL_INFO;
+        } else {
+            snprintf(R->label, sizeof(R->label), "CLOSE");
+            R->kind = OV_CTRL_INFO;
+        }
+        return;
+    }
+    if ((tab == 0 && idx == 8) || (tab == 1 && idx == 8) || (tab == 2 && idx == 7) ||
+        (tab == 3 && s_ctrl_sub == 0 && idx == 8) ||
+        (tab == 4 && s_extras_sub == 0 && idx == get_tab_count(4) - 1) ||
+        (tab == 5 && idx == 9)) {
+        snprintf(R->label, sizeof(R->label), "BACK");
+        R->kind = OV_CTRL_INFO;
+        return;
+    }
     if (tab == 0) {
         switch (idx) {
         case 0:
@@ -818,7 +885,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             const char *tier = (d == 0) ? "EASY" : (d < 96 ? "LOW" : (d <= 160 ? "NORMAL" : (d < 255 ? "HIGH" : "HARD")));
             R->has_divider_above = 1;
             snprintf(R->label, sizeof(R->label), "DIFFICULTY");
-            snprintf(R->val, sizeof(R->val), "%s (%d)", tier, d);
+            snprintf(R->val, sizeof(R->val), "%s %d", tier, d);
             snprintf(R->desc, sizeof(R->desc), "0=EASY, 128=NORMAL, 255=HARD. APPLIES ON NEXT MISSION LAUNCH (MP: HOST).");
             R->kind = OV_CTRL_SLIDER;
             R->slider_frac = (float)d / 255.0f;
@@ -954,21 +1021,21 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             case 5:
                 R->has_divider_above = 1;
                 snprintf(R->label, sizeof(R->label), "REBIND KEYBOARD");
-                snprintf(R->val, sizeof(R->val), "OPEN >");
+                snprintf(R->val, sizeof(R->val), "OPEN");
                 snprintf(R->desc, sizeof(R->desc), "REBIND ALL 11 GAMEPLAY KEYS (SUPPORTS NUMPAD & RIGHT-SIDE KEYS).");
                 R->kind = OV_CTRL_ACTION;
                 R->is_positive = 1;
                 break;
             case 6:
                 snprintf(R->label, sizeof(R->label), "REBIND HOTKEYS");
-                snprintf(R->val, sizeof(R->val), "OPEN >");
+                snprintf(R->val, sizeof(R->val), "OPEN");
                 snprintf(R->desc, sizeof(R->desc), "REBIND MENU, PRESET, CAMS & SQUAD KEYS (SUPPORTS CTRL/SHIFT/ALT COMBOS).");
                 R->kind = OV_CTRL_ACTION;
                 R->is_positive = 1;
                 break;
             case 7:
                 snprintf(R->label, sizeof(R->label), "REBIND GAMEPAD");
-                snprintf(R->val, sizeof(R->val), "OPEN >");
+                snprintf(R->val, sizeof(R->val), "OPEN");
                 snprintf(R->desc, sizeof(R->desc), "REBIND ALL 9 CONTROLLER BUTTONS & TRIGGERS LIVE.");
                 R->kind = OV_CTRL_ACTION;
                 R->is_positive = 1;
@@ -976,9 +1043,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             }
         } else if (s_ctrl_sub == 1) {
             if (idx == 0) {
-                snprintf(R->label, sizeof(R->label), "<< BACK TO CONTROLS");
-                snprintf(R->val, sizeof(R->val), "ESC");
-                snprintf(R->desc, sizeof(R->desc), "RETURN TO THE MAIN CONTROLS TAB.");
+                snprintf(R->label, sizeof(R->label), "BACK");
                 R->kind = OV_CTRL_INFO;
                 R->is_muted = 1;
             } else if (idx == 1) {
@@ -991,7 +1056,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
                 if (act == 0) R->has_divider_above = 1;
                 snprintf(R->label, sizeof(R->label), "%s", k_kb_action_names[act]);
                 if (s_listening == 1 && s_listen_idx == act) {
-                    snprintf(R->val, sizeof(R->val), "PRESS KEY...");
+                    snprintf(R->val, sizeof(R->val), "PRESS KEY");
                     snprintf(R->desc, sizeof(R->desc), "PRESS ANY KEY TO BIND  -  ESC TO CANCEL.");
                     R->is_alert = 1;
                 } else {
@@ -1009,9 +1074,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             }
         } else if (s_ctrl_sub == 2) {
             if (idx == 0) {
-                snprintf(R->label, sizeof(R->label), "<< BACK TO CONTROLS");
-                snprintf(R->val, sizeof(R->val), "ESC");
-                snprintf(R->desc, sizeof(R->desc), "RETURN TO THE MAIN CONTROLS TAB.");
+                snprintf(R->label, sizeof(R->label), "BACK");
                 R->kind = OV_CTRL_INFO;
                 R->is_muted = 1;
             } else if (idx >= 1 && idx < 1 + ENH_HK_COUNT) {
@@ -1020,7 +1083,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
                 snprintf(R->label, sizeof(R->label), "%s", k_hk_action_names[act]);
                 if (s_listening == 2 && s_listen_idx == act) {
                     uint8_t cm = enh_current_mods();
-                    snprintf(R->val, sizeof(R->val), "%s%s%sPRESS KEY...",
+                    snprintf(R->val, sizeof(R->val), "%s%s%sPRESS KEY",
                              (cm & ENH_MOD_CTRL)  ? "CTRL+"  : "",
                              (cm & ENH_MOD_ALT)   ? "ALT+"   : "",
                              (cm & ENH_MOD_SHIFT) ? "SHIFT+" : "");
@@ -1044,9 +1107,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             }
         } else if (s_ctrl_sub == 3) {
             if (idx == 0) {
-                snprintf(R->label, sizeof(R->label), "<< BACK TO CONTROLS");
-                snprintf(R->val, sizeof(R->val), "ESC");
-                snprintf(R->desc, sizeof(R->desc), "RETURN TO THE MAIN CONTROLS TAB.");
+                snprintf(R->label, sizeof(R->label), "BACK");
                 R->kind = OV_CTRL_INFO;
                 R->is_muted = 1;
             } else if (idx >= 1 && idx < 1 + GPA_COUNT) {
@@ -1054,7 +1115,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
                 if (act == 0) R->has_divider_above = 1;
                 snprintf(R->label, sizeof(R->label), "%s", k_gp_action_names[act]);
                 if (s_listening == 3 && s_listen_idx == act) {
-                    snprintf(R->val, sizeof(R->val), "PRESS BUTTON...");
+                    snprintf(R->val, sizeof(R->val), "PRESS BUTTON");
                     snprintf(R->desc, sizeof(R->desc), "PRESS ANY BUTTON OR TRIGGER ON YOUR GAMEPAD  -  ESC TO CANCEL.");
                     R->is_alert = 1;
                 } else {
@@ -1079,9 +1140,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
             ShdpNetSnapshot ns;
             dplay_get_net_snapshot(&ns);
             if (idx == 0) {
-                snprintf(R->label, sizeof(R->label), "<< BACK TO EXTRAS");
-                snprintf(R->val, sizeof(R->val), "ESC");
-                snprintf(R->desc, sizeof(R->desc), "RETURN TO THE EXTRAS & MISSIONS LIST.");
+                snprintf(R->label, sizeof(R->label), "BACK");
                 R->kind = OV_CTRL_INFO;
                 R->is_muted = 1;
             } else if (idx == 1) {
@@ -1110,7 +1169,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
                 R->has_divider_above = 1;
                 snprintf(R->label, sizeof(R->label), "GENERATE & PLAY");
                 if (!sh_enh_enabled()) {
-                    snprintf(R->val, sizeof(R->val), "LOCKED (F8)");
+                    snprintf(R->val, sizeof(R->val), "LOCKED");
                     R->is_muted = 1;
                     R->kind = OV_CTRL_INFO;
                     snprintf(R->desc, sizeof(R->desc), "PRESS F8 TO SWITCH TO ENHANCED MODE TO PLAY RANDOM MISSIONS.");
@@ -1186,7 +1245,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
                     R->is_positive = 1;
                 }
             } else if (g_cfg.net_enabled) {
-                snprintf(R->val, sizeof(R->val), "ON (%d)", g_cfg.net_port);
+                snprintf(R->val, sizeof(R->val), "ON %d", g_cfg.net_port);
                 R->is_positive = 1;
             } else {
                 snprintf(R->val, sizeof(R->val), "OFF");
@@ -1213,7 +1272,7 @@ static void get_row_info(int tab, int idx, OvRowInfo *R) {
         } else if (idx == 5) {
             R->has_divider_above = 1;
             snprintf(R->label, sizeof(R->label), "RANDOM MISSION GENERATOR");
-            snprintf(R->val, sizeof(R->val), "OPEN >");
+            snprintf(R->val, sizeof(R->val), "OPEN");
             R->is_positive = 1;
             R->kind = OV_CTRL_ACTION;
             snprintf(R->desc, sizeof(R->desc), "ROLL GUARANTEED-COMPLETABLE SPACE HULK MAPS (SOLO OR MP HOST).");
@@ -1284,26 +1343,29 @@ typedef struct OvLayout {
 } OvLayout;
 
 static void compute_layout(int cw, int ch, OvLayout *L) {
-    L->pw = (float)cw * 0.62f;
+    float fch = (float)ch;
+    L->pw = (float)cw * 0.76f;
     if (L->pw < 560.0f) L->pw = (float)cw * 0.88f;
-    if (L->pw > 860.0f) L->pw = 860.0f;
-    L->ph = (float)ch * 0.74f;
-    if (L->ph < 420.0f) L->ph = (float)ch * 0.88f;
-    if (L->ph > 640.0f) L->ph = 640.0f;
+    if (L->pw > fch * 1.25f) L->pw = fch * 1.25f;
+    L->ph = fch * 0.62f;
+    if (L->ph < 400.0f) L->ph = fch * 0.80f;
     L->px = ((float)cw - L->pw) * 0.5f;
-    L->py = ((float)ch - L->ph) * 0.5f;
-    L->fscale = (L->ph >= 500.0f) ? 2.0f : 1.5f;
-    L->tab_y  = L->py + 50.0f;
-    L->tab_h  = 30.0f;
-    L->tab_w  = (L->pw - 24.0f) / (float)OV_NUM_TABS;
-    L->list_y = L->tab_y + L->tab_h + 14.0f;
-    L->row_h  = (L->ph - (L->list_y - L->py) - 52.0f) / (float)OV_MAX_ROWS;
-    if (L->row_h < 28.0f) L->row_h = 28.0f;
+    L->py = (ch >= 700) ? (fch * 0.225f) : ((fch - L->ph) * 0.48f);
+    L->fscale = fch * 0.0052f;
+    if (L->fscale < 2.8f) L->fscale = 2.8f;
+    if (L->fscale > 5.4f) L->fscale = 5.4f;
+    L->tab_y  = L->py;
+    L->tab_h  = 0.0f;
+    L->tab_w  = 0.0f;
+    L->list_y = L->py + L->fscale * 14.0f;
+    L->row_h  = (L->ph - L->fscale * 16.0f) / (float)OV_MAX_ROWS;
+    if (L->row_h < 32.0f) L->row_h = 32.0f;
+    if (L->row_h > 68.0f) L->row_h = 68.0f;
 }
 
 static void get_slider_track_x(const OvLayout *L, float *out_x, float *out_w) {
     float bar_w = (L->pw >= 680.0f) ? 160.0f : 120.0f;
-    float val_col = (L->fscale >= 2.0f) ? 142.0f : 108.0f;
+    float val_col = (L->fscale >= 3.0f) ? 210.0f : ((L->fscale >= 2.0f) ? 150.0f : 112.0f);
     *out_w = bar_w;
     *out_x = L->px + L->pw - 26.0f - val_col - bar_w - 10.0f;
 }
@@ -1402,6 +1464,13 @@ int enh_overlay_handle_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (s_tab == 4 && s_extras_sub != 0) {
                 s_sel = 5;
                 s_extras_sub = 0;
+                s_scroll = 0;
+                ddshim_repaint();
+                return 1;
+            }
+            if (s_tab >= 0) {
+                s_sel = s_tab;
+                s_tab = -1;
                 s_scroll = 0;
                 ddshim_repaint();
                 return 1;
@@ -1599,14 +1668,6 @@ static void draw_rect(int cw, int ch, float x, float y, float w, float h,
     g_gl.BindVertexArray(0);
 }
 
-static void draw_border(int cw, int ch, float x, float y, float w, float h, float t,
-                        float r, float g, float b, float a) {
-    draw_rect(cw, ch, x, y, w, t, r, g, b, a);
-    draw_rect(cw, ch, x, y + h - t, w, t, r, g, b, a);
-    draw_rect(cw, ch, x, y, t, h, r, g, b, a);
-    draw_rect(cw, ch, x + w - t, y, t, h, r, g, b, a);
-}
-
 void enh_overlay_render(int cw, int ch) {
     if (!s_open || cw <= 0 || ch <= 0) return;
     if (!enh_overlay_init()) return;
@@ -1640,60 +1701,25 @@ void enh_overlay_render(int cw, int ch) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    /* Subtle dark backdrop scrim */
-    draw_rect(cw, ch, 0.0f, 0.0f, (float)cw, (float)ch, 0.0f, 0.0f, 0.0f, 0.50f);
+    /* Floating zero-box, zero-dimming layout over the live 3D corridor */
+    const char *title = "OPTIONS";
+    if (s_tab >= 0 && s_tab < OV_NUM_TABS) title = k_tab_names[s_tab];
+    if (s_tab == 3 && s_ctrl_sub == 1) title = "REBIND KEYS";
+    else if (s_tab == 3 && s_ctrl_sub == 2) title = "REBIND HOTKEYS";
+    else if (s_tab == 3 && s_ctrl_sub == 3) title = "REBIND GAMEPAD";
+    else if (s_tab == 4 && s_extras_sub == 1) title = "RANDOM MISSION";
 
-    /* Blood Angels Gothic panel body + double crimson/gold borders */
-    draw_rect(cw, ch, L.px, L.py, L.pw, L.ph, 0.07f, 0.04f, 0.05f, 0.95f);
-    draw_border(cw, ch, L.px, L.py, L.pw, L.ph, 3.0f, 0.62f, 0.10f, 0.10f, 1.0f);
-    draw_border(cw, ch, L.px + 5.0f, L.py + 5.0f, L.pw - 10.0f, L.ph - 10.0f, 1.5f, 0.78f, 0.60f, 0.22f, 0.90f);
-
-    /* Header banner */
-    draw_rect(cw, ch, L.px + 7.0f, L.py + 7.0f, L.pw - 14.0f, 36.0f, 0.24f, 0.05f, 0.06f, 0.95f);
-    enh_font_draw(cw, ch, L.px + 18.0f, L.py + 18.0f, L.fscale * 0.95f,
-                  0.95f, 0.78f, 0.32f, 1.0f, 1, "BLOOD ANGELS // OPTIONS");
-
-    const char *badge = g_enh.preset_enhanced ? "ENHANCED" : "AUTHENTIC";
-    float bs = L.fscale * 0.78f;
-    float bw = enh_font_measure_w(badge, bs);
-    draw_rect(cw, ch, L.px + L.pw - 26.0f - bw, L.py + 14.0f, bw + 14.0f, 22.0f,
-              g_enh.preset_enhanced ? 0.08f : 0.26f,
-              g_enh.preset_enhanced ? 0.26f : 0.18f,
-              g_enh.preset_enhanced ? 0.12f : 0.08f, 0.90f);
-    draw_border(cw, ch, L.px + L.pw - 26.0f - bw, L.py + 14.0f, bw + 14.0f, 22.0f, 1.0f,
-                g_enh.preset_enhanced ? 0.35f : 0.85f,
-                g_enh.preset_enhanced ? 0.90f : 0.70f,
-                g_enh.preset_enhanced ? 0.45f : 0.30f, 0.90f);
-    enh_font_draw(cw, ch, L.px + L.pw - 19.0f - bw, L.py + 20.0f, bs,
-                  g_enh.preset_enhanced ? 0.40f : 0.95f,
-                  g_enh.preset_enhanced ? 0.98f : 0.80f,
-                  g_enh.preset_enhanced ? 0.50f : 0.38f, 1.0f, 1, badge);
-
-    /* Tabs */
-    for (int t = 0; t < OV_NUM_TABS; ++t) {
-        float tx = L.px + 12.0f + (float)t * L.tab_w;
-        int active = (t == s_tab);
-        draw_rect(cw, ch, tx + 2.0f, L.tab_y, L.tab_w - 4.0f, L.tab_h,
-                  active ? 0.44f : 0.12f,
-                  active ? 0.08f : 0.08f,
-                  active ? 0.09f : 0.10f, 0.95f);
-        draw_border(cw, ch, tx + 2.0f, L.tab_y, L.tab_w - 4.0f, L.tab_h, active ? 2.0f : 1.0f,
-                    active ? 0.92f : 0.36f,
-                    active ? 0.72f : 0.24f,
-                    active ? 0.26f : 0.20f, 0.95f);
-        float ts = L.fscale * 0.68f;
-        float tw = enh_font_measure_w(k_tab_names[t], ts);
-        enh_font_draw(cw, ch, tx + (L.tab_w - tw) * 0.5f, L.tab_y + (L.tab_h - 7.0f * ts) * 0.5f,
-                      ts, active ? 1.0f : 0.70f, active ? 0.90f : 0.68f, active ? 0.48f : 0.66f, 1.0f, 1, k_tab_names[t]);
-    }
+    float title_sc = L.fscale * 1.28f;
+    float tw = enh_font_measure_w(title, title_sc);
+    enh_font_draw(cw, ch, L.px + (L.pw - tw) * 0.5f, L.py + 8.0f, title_sc,
+                  1.00f, 0.91f, 0.28f, 1.0f, 0, title);
 
     /* Item rows */
     int cnt = get_tab_count(s_tab);
     clamp_scroll(cnt);
     int vis = (cnt > OV_MAX_ROWS) ? OV_MAX_ROWS : cnt;
-    float rs = L.fscale * 0.86f;
-    OvRowInfo sel_info;
-    memset(&sel_info, 0, sizeof(sel_info));
+    float rs = L.fscale;
+    float glyph_h = 6.0f * 0.65f * rs;
 
     for (int row = 0; row < vis; ++row) {
         int i = s_scroll + row;
@@ -1702,120 +1728,60 @@ void enh_overlay_render(int cw, int ch) {
 
         OvRowInfo info;
         get_row_info(s_tab, i, &info);
-        if (sel) sel_info = info;
 
-        if (info.has_divider_above && row > 0) {
-            draw_rect(cw, ch, L.px + 20.0f, ry - 2.0f, L.pw - 40.0f, 1.0f, 0.65f, 0.46f, 0.18f, 0.55f);
-        }
+        float ty = ry + (L.row_h - glyph_h) * 0.5f;
+        int locked_row = (!sel && info.kind == OV_CTRL_INFO && info.is_muted) ? 1 : 0;
+        float tr = locked_row ? 0.72f : (sel ? 1.00f : 1.00f);
+        float tg = locked_row ? 0.72f : (sel ? 0.91f : 1.00f);
+        float tb = locked_row ? 0.76f : (sel ? 0.28f : 1.00f);
+        if (info.is_alert && sel) { tr = 1.0f; tg = 0.35f; tb = 0.30f; }
 
-        if (sel) {
-            draw_rect(cw, ch, L.px + 14.0f, ry + 1.0f, L.pw - 28.0f, L.row_h - 4.0f, 0.36f, 0.08f, 0.09f, 0.90f);
-            draw_border(cw, ch, L.px + 14.0f, ry + 1.0f, L.pw - 28.0f, L.row_h - 4.0f, 1.5f, 0.88f, 0.70f, 0.28f, 0.95f);
-        } else if (row & 1) {
-            draw_rect(cw, ch, L.px + 14.0f, ry + 1.0f, L.pw - 28.0f, L.row_h - 4.0f, 0.10f, 0.07f, 0.08f, 0.48f);
-        }
-
-        float ty = ry + (L.row_h - 3.0f - 7.0f * rs) * 0.5f;
-        enh_font_draw(cw, ch, L.px + 28.0f, ty, rs,
-                      sel ? 1.0f : 0.85f, sel ? 0.95f : 0.83f, sel ? 0.80f : 0.81f, 1.0f, 1, info.label);
-
-        /* Right-side control rendering by kind */
-        float vr = 0.95f, vg = 0.82f, vb = 0.36f;
-        if (info.is_alert)         { vr = 1.0f;  vg = 0.28f; vb = 0.24f; }
-        else if (info.is_muted)    { vr = 0.60f; vg = 0.52f; vb = 0.52f; }
-        else if (info.is_positive) { vr = 0.38f; vg = 0.95f; vb = 0.48f; }
-
-        char disp[80];
-        if (info.kind == OV_CTRL_CYCLE && sel) {
-            snprintf(disp, sizeof(disp), "< %s >", info.val);
+        int is_centered = (s_tab == -1 || !info.val[0]) ? 1 : 0;
+        if (is_centered) {
+            char cbuf[80];
+            if (sel) snprintf(cbuf, sizeof(cbuf), "> %s", info.label);
+            else     snprintf(cbuf, sizeof(cbuf), "%s", info.label);
+            float lw = enh_font_measure_w(cbuf, rs);
+            enh_font_draw(cw, ch, L.px + (L.pw - lw) * 0.5f, ty, rs, tr, tg, tb, 1.0f, 0, cbuf);
         } else {
-            snprintf(disp, sizeof(disp), "%s", info.val);
-        }
-
-        float vw = enh_font_measure_w(disp, rs);
-        float sb_pad = (cnt > OV_MAX_ROWS) ? 14.0f : 0.0f;
-        float vx = L.px + L.pw - 28.0f - sb_pad - vw;
-
-        if (info.kind == OV_CTRL_ACTION || info.kind == OV_CTRL_TOGGLE) {
-            float pill_w = vw + 16.0f;
-            float pill_h = L.row_h - 10.0f;
-            if (pill_h < 18.0f) pill_h = 18.0f;
-            float pill_x = L.px + L.pw - 22.0f - sb_pad - pill_w;
-            float pill_y = ry + (L.row_h - 3.0f - pill_h) * 0.5f;
-            draw_rect(cw, ch, pill_x, pill_y, pill_w, pill_h,
-                      info.is_positive ? 0.08f : 0.14f,
-                      info.is_positive ? 0.24f : 0.10f,
-                      info.is_positive ? 0.11f : 0.11f, 0.90f);
-            draw_border(cw, ch, pill_x, pill_y, pill_w, pill_h, 1.0f,
-                        vr * 0.85f, vg * 0.85f, vb * 0.85f, 0.85f);
-            vx = pill_x + 8.0f;
-        } else if (info.kind == OV_CTRL_SLIDER) {
-            float bar_x = 0.0f, bar_w = 120.0f;
-            get_slider_track_x(&L, &bar_x, &bar_w);
-            float bar_h = 10.0f;
-            float bar_y = ry + (L.row_h - 3.0f - bar_h) * 0.5f;
-            float frac = info.slider_frac;
-            if (frac < 0.0f) frac = 0.0f;
-            if (frac > 1.0f) frac = 1.0f;
-            float fr = 0.88f, fg = 0.66f, fb = 0.24f;
-            if (info.slider_ticks) {
-                if (frac <= 0.25f)      { fr = 0.32f; fg = 0.88f; fb = 0.44f; }
-                else if (frac >= 0.75f) { fr = 0.92f; fg = 0.26f; fb = 0.22f; }
-            } else if (info.is_muted) {
-                fr = 0.45f; fg = 0.40f; fb = 0.40f;
+            if (sel) {
+                enh_font_draw(cw, ch, L.px + 2.0f, ty, rs, tr, tg, tb, 1.0f, 0, ">");
             }
-            draw_rect(cw, ch, bar_x, bar_y, bar_w, bar_h, 0.14f, 0.09f, 0.10f, 0.95f);
-            draw_rect(cw, ch, bar_x + 1.0f, bar_y + 1.0f, (bar_w - 2.0f) * frac, bar_h - 2.0f,
-                      fr, fg, fb, 0.95f);
-            draw_border(cw, ch, bar_x, bar_y, bar_w, bar_h, 1.0f,
-                        sel ? 0.92f : 0.62f, sel ? 0.74f : 0.45f, sel ? 0.30f : 0.22f, 0.92f);
-            if (info.slider_ticks) {
-                /* Center tick mark at Normal (128 / 255) */
-                float mx_tick = bar_x + (bar_w - 2.0f) * (128.0f / 255.0f) + 1.0f;
-                draw_rect(cw, ch, mx_tick, bar_y - 3.0f, 1.5f, bar_h + 6.0f, 0.85f, 0.72f, 0.36f, 0.75f);
-            }
-            /* Crisp gold slider thumb handle */
-            float thumb_w = 6.0f;
-            float thumb_h = bar_h + 6.0f;
-            float thumb_x = bar_x + (bar_w - 2.0f) * frac + 1.0f - thumb_w * 0.5f;
-            float thumb_y = bar_y - 3.0f;
-            draw_rect(cw, ch, thumb_x, thumb_y, thumb_w, thumb_h,
-                      sel ? 1.0f : 0.90f, sel ? 0.88f : 0.72f, sel ? 0.44f : 0.32f, 1.0f);
-            draw_border(cw, ch, thumb_x, thumb_y, thumb_w, thumb_h, 1.0f, 0.28f, 0.12f, 0.08f, 0.95f);
-        }
+            enh_font_draw(cw, ch, L.px + 28.0f, ty, rs, tr, tg, tb, 1.0f, 0, info.label);
 
-        enh_font_draw(cw, ch, vx, ty, rs, vr, vg, vb, 1.0f, 1, disp);
+            float sb_pad = (cnt > OV_MAX_ROWS) ? 14.0f : 0.0f;
+            float vw = enh_font_measure_w(info.val, rs);
+            float vx = L.px + L.pw - 18.0f - sb_pad - vw;
+
+            if (info.kind == OV_CTRL_SLIDER) {
+                float bar_x = 0.0f, bar_w = 120.0f;
+                get_slider_track_x(&L, &bar_x, &bar_w);
+                float bar_h = 12.0f;
+                float bar_y = ry + (L.row_h - bar_h) * 0.5f;
+                float frac = info.slider_frac;
+                if (frac < 0.0f) frac = 0.0f;
+                if (frac > 1.0f) frac = 1.0f;
+                draw_rect(cw, ch, bar_x - 2.0f, bar_y - 2.0f, bar_w + 4.0f, bar_h + 4.0f, 0.0f, 0.0f, 0.0f, 0.95f);
+                draw_rect(cw, ch, bar_x, bar_y, bar_w, bar_h, 0.14f, 0.14f, 0.14f, 0.55f);
+                draw_rect(cw, ch, bar_x, bar_y, bar_w * frac, bar_h,
+                          sel ? 1.00f : 0.96f, sel ? 0.91f : 0.96f, sel ? 0.28f : 0.96f, 1.0f);
+                float thumb_x = bar_x + bar_w * frac - 3.0f;
+                draw_rect(cw, ch, thumb_x - 1.0f, bar_y - 4.0f, 8.0f, bar_h + 8.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+                draw_rect(cw, ch, thumb_x, bar_y - 3.0f, 6.0f, bar_h + 6.0f,
+                          sel ? 1.00f : 0.96f, sel ? 0.91f : 0.96f, sel ? 0.28f : 0.96f, 1.0f);
+            }
+            enh_font_draw(cw, ch, vx, ty, rs, tr, tg, tb, 1.0f, 0, info.val);
+        }
     }
 
-    /* Gold scrollbar track + range counter whenever tab exceeds OV_MAX_ROWS */
     if (cnt > OV_MAX_ROWS) {
-        float track_x = L.px + L.pw - 18.0f;
-        float track_y = L.list_y + 2.0f;
-        float track_h = (float)OV_MAX_ROWS * L.row_h - 6.0f;
-        draw_rect(cw, ch, track_x, track_y, 5.0f, track_h, 0.16f, 0.11f, 0.12f, 0.85f);
-        float thumb_h = track_h * ((float)OV_MAX_ROWS / (float)cnt);
-        if (thumb_h < 18.0f) thumb_h = 18.0f;
-        float max_scr = (float)(cnt - OV_MAX_ROWS);
-        float thumb_y = track_y + (track_h - thumb_h) * ((float)s_scroll / max_scr);
-        draw_rect(cw, ch, track_x, thumb_y, 5.0f, thumb_h, 0.88f, 0.70f, 0.26f, 0.95f);
-
         char sc_buf[24];
         snprintf(sc_buf, sizeof(sc_buf), "%d-%d/%d", s_scroll + 1, s_scroll + vis, cnt);
-        float sc_s = L.fscale * 0.56f;
+        float sc_s = L.fscale * 0.72f;
         float sc_w = enh_font_measure_w(sc_buf, sc_s);
-        enh_font_draw(cw, ch, L.px + L.pw - 22.0f - sc_w, L.list_y - 11.0f, sc_s,
-                      0.82f, 0.70f, 0.36f, 0.90f, 1, sc_buf);
+        enh_font_draw(cw, ch, L.px + L.pw - 18.0f - sc_w, L.list_y - 22.0f, sc_s,
+                      1.00f, 0.91f, 0.28f, 1.0f, 0, sc_buf);
     }
-
-    /* Live contextual description + compact hotkey bar */
-    float fy = L.py + L.ph - 36.0f;
-    draw_rect(cw, ch, L.px + 10.0f, fy - 4.0f, L.pw - 20.0f, 28.0f, 0.14f, 0.05f, 0.06f, 0.92f);
-    draw_border(cw, ch, L.px + 10.0f, fy - 4.0f, L.pw - 20.0f, 28.0f, 1.0f, 0.45f, 0.14f, 0.14f, 0.70f);
-    float ds = L.fscale * 0.62f;
-    const char *desc = sel_info.desc[0] ? sel_info.desc : "TAB: SWITCH TABS  -  F10/ESC: SAVE & CLOSE";
-    float dw = enh_font_measure_w(desc, ds);
-    enh_font_draw(cw, ch, L.px + (L.pw - dw) * 0.5f, fy + 4.0f, ds,
-                  0.88f, 0.80f, 0.64f, 0.96f, 1, desc);
 
     glDisable(GL_BLEND);
 }

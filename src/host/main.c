@@ -23,6 +23,7 @@
 #ifdef SH_ENHANCED
 #include "enh/enh_config.h"
 #include "enh/enh_extras.h"
+#include "enh/enh_overlay.h"
 #include "enh/gl_present.h"
 #endif
 
@@ -503,6 +504,7 @@ int main(int argc, char **argv) {
     int cli_pip_enabled = -1;
     int cli_pip_layout = -1;
     int cli_voice_lang = -1;
+    int cli_open_overlay = -2; /* -2 = closed, -1 = hub, 0..5 = tab */
     char cli_extra_mission[MAX_PATH] = "";
 #endif
     memset(&g_host, 0, sizeof(g_host));
@@ -600,6 +602,15 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--voice-lang") && i + 1 < argc) {
             const char *vl = argv[++i];
             cli_voice_lang = (!_stricmp(vl, "jp") || !_stricmp(vl, "ja")) ? (int)ENH_VOICE_JP : (int)ENH_VOICE_EN;
+        } else if (!strcmp(argv[i], "--open-overlay") && i + 1 < argc) {
+            const char *ov = argv[++i];
+            if (!_stricmp(ov, "hub") || !_stricmp(ov, "options")) cli_open_overlay = -1;
+            else if (!_stricmp(ov, "video"))    cli_open_overlay = 0;
+            else if (!_stricmp(ov, "audio"))    cli_open_overlay = 1;
+            else if (!_stricmp(ov, "hud"))      cli_open_overlay = 2;
+            else if (!_stricmp(ov, "controls")) cli_open_overlay = 3;
+            else if (!_stricmp(ov, "extras"))   cli_open_overlay = 4;
+            else if (!_stricmp(ov, "cheats"))   cli_open_overlay = 5;
 #endif
         } else if (!strcmp(argv[i], "--")) {
             for (++i; i < argc; ++i) {
@@ -679,6 +690,9 @@ int main(int argc, char **argv) {
     if (cli_pip_layout >= 0) g_enh.pip_layout = (EnhPipLayout)cli_pip_layout;
     if (cli_voice_lang >= 0) g_enh.voice_lang = (EnhVoiceLang)cli_voice_lang;
     enh_extras_scan(g_host.root, user_dir);
+    if (cli_open_overlay >= -1) {
+        enh_overlay_open_tab(cli_open_overlay);
+    }
     if (cli_extra_mission[0]) {
         if (enh_extras_set_cli_override(cli_extra_mission, g_host.root, user_dir) != 0) {
             hl_fatal("cannot load --extra-mission '%s' (must be a 74796-byte PC .mis file)", cli_extra_mission);
@@ -694,6 +708,12 @@ int main(int argc, char **argv) {
     if (cli_player_name[0]) snprintf(g_cfg.net_player_name, sizeof(g_cfg.net_player_name), "%.18s", cli_player_name);
     if (cli_difficulty[0]) host_config_set_difficulty(cli_difficulty);
     if (cli_skip_fmv >= 0) g_cfg.skip_fmv = cli_skip_fmv;
+    {
+        char hl_buf[8], ta_buf[8];
+        int is_hl = (GetEnvironmentVariableA("HULKHOST_HEADLESS", hl_buf, sizeof(hl_buf)) > 0 && strcmp(hl_buf, "1") == 0);
+        int test_aud = (GetEnvironmentVariableA("HULK_TEST_AUDIO", ta_buf, sizeof(ta_buf)) > 0 && strcmp(ta_buf, "1") == 0);
+        if (is_hl && !test_aud && cli_master_vol < 0) cli_master_vol = 0;
+    }
     if (cli_master_vol >= 0) g_cfg.master_volume = (cli_master_vol > 100) ? 100 : cli_master_vol;
     if (cli_music_vol  >= 0) g_cfg.music_volume  = (cli_music_vol  > 100) ? 100 : cli_music_vol;
     if (cli_voice_vol  >= 0) g_cfg.voice_volume  = (cli_voice_vol  > 100) ? 100 : cli_voice_vol;

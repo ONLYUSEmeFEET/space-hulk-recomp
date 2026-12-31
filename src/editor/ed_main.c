@@ -463,6 +463,7 @@ void ed_request_guarded_action(EdApp *app, EdPendingAction act) {
 
 int main(int argc, char **argv) {
     const char *open_path = NULL;
+    const char *shot_and_exit = NULL;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--roundtrip-test") == 0 && i + 1 < argc) {
             return cli_roundtrip_test(argv[i + 1]);
@@ -478,6 +479,9 @@ int main(int argc, char **argv) {
         }
         if (strcmp(argv[i], "--open") == 0 && i + 1 < argc) {
             open_path = argv[++i];
+        }
+        if (strcmp(argv[i], "--shot-and-exit") == 0 && i + 1 < argc) {
+            shot_and_exit = argv[++i];
         }
     }
 
@@ -500,10 +504,12 @@ int main(int argc, char **argv) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
+    Uint32 win_flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    if (shot_and_exit) win_flags |= SDL_WINDOW_HIDDEN;
     SDL_Window *win = SDL_CreateWindow(
         "Space Hulk: VOTBA - Mission Editor",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        1280, 720, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+        1280, 720, win_flags);
     if (!win) {
         fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         SDL_Quit();
@@ -797,6 +803,53 @@ int main(int argc, char **argv) {
 
         ed_canvas_render(app);
         ed_ui_render_and_update(app);
+
+        if (shot_and_exit) {
+            static int s_ed_shot_frames = 0;
+            app->show_quickstart = 0;
+            s_ed_shot_frames++;
+            if (s_ed_shot_frames >= 3) {
+                int sw = app->win_w, sh = app->win_h;
+                int row = (sw * 3 + 3) & ~3;
+                uint8_t *rgb = (uint8_t *)malloc((size_t)sw * (size_t)sh * 3u);
+                uint8_t *line = (uint8_t *)calloc(1, (size_t)row);
+                if (rgb && line) {
+                    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                    glReadBuffer(GL_BACK);
+                    glReadPixels(0, 0, sw, sh, GL_RGB, GL_UNSIGNED_BYTE, rgb);
+                    FILE *fp = fopen(shot_and_exit, "wb");
+                    if (fp) {
+                        BITMAPFILEHEADER fh;
+                        BITMAPINFOHEADER ih;
+                        memset(&fh, 0, sizeof(fh));
+                        memset(&ih, 0, sizeof(ih));
+                        fh.bfType = 0x4D42;
+                        fh.bfOffBits = sizeof(fh) + sizeof(ih);
+                        fh.bfSize = fh.bfOffBits + (DWORD)(row * sh);
+                        ih.biSize = sizeof(ih);
+                        ih.biWidth = sw;
+                        ih.biHeight = sh;
+                        ih.biPlanes = 1;
+                        ih.biBitCount = 24;
+                        fwrite(&fh, sizeof(fh), 1, fp);
+                        fwrite(&ih, sizeof(ih), 1, fp);
+                        for (int y = 0; y < sh; ++y) {
+                            const uint8_t *src = rgb + (size_t)y * (size_t)sw * 3u;
+                            for (int x = 0; x < sw; ++x) {
+                                line[x * 3 + 0] = src[x * 3 + 2];
+                                line[x * 3 + 1] = src[x * 3 + 1];
+                                line[x * 3 + 2] = src[x * 3 + 0];
+                            }
+                            fwrite(line, 1, (size_t)row, fp);
+                        }
+                        fclose(fp);
+                    }
+                }
+                free(rgb);
+                free(line);
+                app->quit_requested = 1;
+            }
+        }
 
         SDL_GL_SwapWindow(win);
     }

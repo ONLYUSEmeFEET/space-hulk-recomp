@@ -155,7 +155,7 @@ static void draw_left_dock(EdApp *app) {
     float full_w = (float)ED_LEFT_W - 16.0f;
     float col_w  = (full_w - 6.0f) * 0.5f;
 
-    ed_gfx_text(vw, vh, 10, y, full_w, 0.95f, 0.80f, 0.30f, 1.0f, "TOOLS (WHEEL: CYCLE)");
+    ed_gfx_text(vw, vh, 10, y, full_w, 0.95f, 0.80f, 0.30f, 1.0f, "TOOLS");
     y += 22.0f;
 
     static const char *k_tool_lbl[ED_TOOL_COUNT] = {
@@ -179,25 +179,25 @@ static void draw_left_dock(EdApp *app) {
     y += 22.0f;
 
     if (app->tool == ED_TOOL_CARVE || app->tool == ED_TOOL_ROOM || app->tool == ED_TOOL_WALLFACE) {
-        if (ui_button(app, 8, y, full_w, 26, app->flag_lamp ? "[X] CEILING LAMP" : "[ ] CEILING LAMP",
+        if (ui_button(app, 8, y, full_w, 26, app->flag_lamp ? "CEILING LAMP: ON" : "CEILING LAMP: OFF",
                       app->flag_lamp, 0, blocked)) {
             app->flag_lamp = !app->flag_lamp;
         }
         y += 30.0f;
         int can_dh = mis_theme_info(app->doc.theme_id)->double_height;
         if (ui_button(app, 8, y, full_w, 26,
-                      can_dh ? (app->flag_dbl_height ? "[X] DOUBLE HEIGHT" : "[ ] DOUBLE HEIGHT")
-                             : "DBL-HT: THM 3/8/13/14",
+                      can_dh ? (app->flag_dbl_height ? "DOUBLE HEIGHT: ON" : "DOUBLE HEIGHT: OFF")
+                             : "DBL-HT: UNAVAILABLE",
                       can_dh && app->flag_dbl_height, 0, blocked || !can_dh)) {
             app->flag_dbl_height = !app->flag_dbl_height;
         }
         y += 30.0f;
-        if (ui_button(app, 8, y, full_w, 26, app->flag_hazard ? "[X] HAZARD TILE" : "[ ] HAZARD TILE",
+        if (ui_button(app, 8, y, full_w, 26, app->flag_hazard ? "HAZARD TILE: ON" : "HAZARD TILE: OFF",
                       app->flag_hazard, 0, blocked)) {
             app->flag_hazard = !app->flag_hazard;
         }
         y += 34.0f;
-        ed_gfx_text(vw, vh, 10, y, full_w, 0.80f, 0.74f, 0.64f, 1.0f, "WALL STYLE (1-15)");
+        ed_gfx_text(vw, vh, 10, y, full_w, 0.80f, 0.74f, 0.64f, 1.0f, "WALL STYLE");
         y += 20.0f;
         for (int s = 1; s <= 15; ++s) {
             int col = (s - 1) % 5;
@@ -215,8 +215,6 @@ static void draw_left_dock(EdApp *app) {
         int dir = ui_button_dir(app, 8, y, full_w, 28, db, 0, 0, blocked);
         if (dir != 0) app->place_door_kind = (app->place_door_kind + (dir > 0 ? 1 : 5)) % 6;
         y += 34.0f;
-        y += ed_gfx_text_wrap(vw, vh, 10, y, full_w - 4, 3, 0.74f, 0.74f, 0.70f, 1.0f,
-                              "ONLY PLACES IN 1-TILE CORRIDORS. R-CLICK DOOR TO DELETE.");
     } else if (app->tool == ED_TOOL_ORDER) {
         char tb[64];
         snprintf(tb, sizeof(tb), "MARINE SLOT: %d / 10", app->order_term_slot + 1);
@@ -226,8 +224,6 @@ static void draw_left_dock(EdApp *app) {
             app->sel_kind = ED_SEL_TERM; app->sel_idx = app->order_term_slot;
         }
         y += 34.0f;
-        y += ed_gfx_text_wrap(vw, vh, 10, y, full_w - 4, 5, 0.74f, 0.74f, 0.70f, 1.0f,
-                              "L-CLICK FLOOR: ADD OR DRAG STEP. R-CLICK: UNDO STEP.");
     } else if (app->tool == ED_TOOL_ALIEN) {
         static const uint32_t k_cls[5] = { 0x401u, 0x801u, 0x1001u, 0x80001u, 0x100001u };
         for (int i = 0; i < 5; ++i) {
@@ -248,25 +244,23 @@ static void draw_left_dock(EdApp *app) {
         }
     } else {
         char db[64];
-        snprintf(db, sizeof(db), "FACING: %s [R]", mis_dir_name(app->place_dir));
+        snprintf(db, sizeof(db), "FACING: %s", mis_dir_name(app->place_dir));
         int dir = ui_button_dir(app, 8, y, full_w, 28, db, 0, 0, blocked);
         if (dir != 0) app->place_dir = (app->place_dir + (dir > 0 ? 0x40u : 0xC0u)) & 0xC0u;
         y += 34.0f;
-        y += ed_gfx_text_wrap(vw, vh, 10, y, full_w - 4, 5, 0.74f, 0.74f, 0.70f, 1.0f,
-                              "L-CLICK: SELECT. R-CLICK: DELETE ENTITY. M-CLICK: PICK.");
     }
 
     /* Compact Visual Legend pinned near bottom of Left Dock */
     float ly = (float)(dy + dh) - 128.0f;
     if (ly > y + 8.0f) {
         ed_gfx_rect(vw, vh, 8, ly - 6.0f, full_w, 1, 0.45f, 0.36f, 0.18f, 0.7f);
-        ed_gfx_text(vw, vh, 10, ly, full_w, 0.95f, 0.80f, 0.30f, 1.0f, "MAP LEGEND");
+        ed_gfx_text(vw, vh, 10, ly, full_w, 0.95f, 0.80f, 0.30f, 1.0f, "LEGEND");
         ly += 20.0f;
-        draw_legend_row(vw, vh, 10, ly, 0.82f, 0.12f, 0.12f, "SPACE MARINE (1-10)"); ly += 19.0f;
-        draw_legend_row(vw, vh, 10, ly, 0.95f, 0.75f, 0.18f, "CORRIDOR DOOR");       ly += 19.0f;
-        draw_legend_row(vw, vh, 10, ly, 0.80f, 0.12f, 0.45f, "ALIEN ENTRY PORTAL");  ly += 19.0f;
-        draw_legend_row(vw, vh, 10, ly, 0.20f, 0.85f, 0.92f, "ITEM / SWITCH");       ly += 19.0f;
-        draw_legend_row(vw, vh, 10, ly, 1.00f, 0.88f, 0.45f, "CEILING LAMP (DOT)");
+        draw_legend_row(vw, vh, 10, ly, 0.82f, 0.12f, 0.12f, "MARINE"); ly += 19.0f;
+        draw_legend_row(vw, vh, 10, ly, 0.95f, 0.75f, 0.18f, "DOOR");   ly += 19.0f;
+        draw_legend_row(vw, vh, 10, ly, 0.80f, 0.12f, 0.45f, "PORTAL"); ly += 19.0f;
+        draw_legend_row(vw, vh, 10, ly, 0.20f, 0.85f, 0.92f, "ITEM");   ly += 19.0f;
+        draw_legend_row(vw, vh, 10, ly, 1.00f, 0.88f, 0.45f, "LAMP");
     }
 
     ed_gfx_scissor_pop();
@@ -315,7 +309,7 @@ static void draw_right_inspector(EdApp *app) {
             snprintf(buf, sizeof(buf), "MARINE #%d AT (%d,%d)", app->sel_idx + 1, tm->x, tm->y);
             ed_gfx_text(vw, vh, x, y, w, 0.95f, 0.80f, 0.30f, 1.0f, buf); y += 24;
 
-            snprintf(buf, sizeof(buf), "FACING: %s [R]", mis_dir_name(tm->flags));
+            snprintf(buf, sizeof(buf), "FACING: %s", mis_dir_name(tm->flags));
             int dir = ui_button_dir(app, x, y, w, 26, buf, 0, 0, blocked);
             if (dir != 0) {
                 ed_history_push(&app->hist, doc);
@@ -431,7 +425,7 @@ static void draw_right_inspector(EdApp *app) {
             snprintf(buf, sizeof(buf), "STANDING ORDERS (%d STEPS)", tr->step_count);
             ed_gfx_text(vw, vh, x, y, w, 0.95f, 0.80f, 0.30f, 1.0f, buf); y += 22;
 
-            if (ui_button(app, x, y, w * 0.52f, 26, tr_act ? "[X] ACTIVE" : "[ ] INACTIVE", tr_act, 0, blocked)) {
+            if (ui_button(app, x, y, w * 0.52f, 26, tr_act ? "ACTIVE" : "INACTIVE", tr_act, 0, blocked)) {
                 ed_history_push(&app->hist, doc);
                 tr->hdr[2] ^= 0x40u; doc->modified = 1; app->dirty = 1; ed_revalidate(app);
             }
@@ -495,7 +489,7 @@ static void draw_right_inspector(EdApp *app) {
             MisPortal *p = &doc->portals[app->sel_idx];
             snprintf(buf, sizeof(buf), "PORTAL #%d AT (%d,%d)", app->sel_idx + 1, p->x, p->y);
             ed_gfx_text(vw, vh, x, y, w, 0.95f, 0.80f, 0.30f, 1.0f, buf); y += 26;
-            snprintf(buf, sizeof(buf), "FACING: %s [R]", mis_dir_name(p->flags));
+            snprintf(buf, sizeof(buf), "FACING: %s", mis_dir_name(p->flags));
             if (ui_button_dir(app, x, y, w, 26, buf, 0, 0, blocked) != 0) ed_canvas_on_rotate(app);
             y += 32;
             if (ui_button(app, x, y, w, 26, "DELETE PORTAL", 0, 1, blocked)) {
@@ -542,14 +536,7 @@ static void draw_right_inspector(EdApp *app) {
                 doc->modified = 1; app->dirty = 1; ed_revalidate(app);
             }
         } else {
-            y += ed_gfx_text_wrap(vw, vh, x, y, w, 4, 0.78f, 0.76f, 0.72f, 1.0f,
-                                  "LEFT-CLICK ANY MARINE, DOOR, PORTAL, ALIEN, ITEM, OR ZONE ON THE MAP TO INSPECT AND EDIT IT.");
-            y += 14;
-            y += ed_gfx_text_wrap(vw, vh, x, y, w, 4, 0.66f, 0.64f, 0.60f, 1.0f,
-                                  "RIGHT-CLICK ANY ENTITY TO DELETE IT. MIDDLE-CLICK TO EYEDROPPER OR FIT VIEW.");
-            y += 14;
-            y += ed_gfx_text_wrap(vw, vh, x, y, w, 4, 0.66f, 0.64f, 0.60f, 1.0f,
-                                  "WHEEL: ZOOM CANVAS. SHIFT+WHEEL: ROTATE. CTRL+WHEEL: CYCLE TOOL OR WALL STYLE.");
+            ed_gfx_text(vw, vh, x, y, w, 0.78f, 0.76f, 0.72f, 1.0f, "NO SELECTION");
         }
     } else if (app->right_tab == 1) {
         snprintf(buf, sizeof(buf), "GRID SIZE: %d X %d", doc->map_w, doc->map_h);
@@ -610,9 +597,7 @@ static void draw_right_inspector(EdApp *app) {
             int nv = (int)doc->wave_params[4] + d; if (nv < 1) nv = 1; if (nv > 10) nv = 10;
             doc->wave_params[4] = (uint32_t)nv; doc->modified = 1; app->dirty = 1;
         }
-        y += 40;
-        y += ed_gfx_text_wrap(vw, vh, x, y, w, 3, 0.68f, 0.66f, 0.62f, 1.0f,
-                              "TIP: USE MOUSE WHEEL OVER ANY NUMBER ABOVE, OR SHIFT+CLICK FOR +/-10.");
+        y += 34;
     } else if (app->right_tab == 2) {
         if (ui_button(app, x, y, w, 28, "+ ADD OBJECTIVE", 0, 1, blocked)) {
             for (int i = 0; i < MIS_MAX_OBJECTIVES; ++i) {
@@ -690,8 +675,8 @@ static void draw_right_inspector(EdApp *app) {
         y += 10;
 
         if (app->val.issue_count == 0) {
-            y += ed_gfx_text_wrap(vw, vh, x, y, w, 3, 0.38f, 0.92f, 0.42f, 1.0f,
-                                  "ALL CHECKS PASSED. MISSION IS VALID AND READY FOR F5 PLAYTEST.");
+            ed_gfx_text(vw, vh, x, y, w, 0.38f, 0.92f, 0.42f, 1.0f, "ALL CHECKS PASSED");
+            y += 22;
         }
         for (int i = 0; i < app->val.issue_count; ++i) {
             const MisIssue *is = &app->val.issues[i];
@@ -749,10 +734,10 @@ static void draw_statusbar(EdApp *app) {
     if (app->toast_timer > 0.0f && app->toast[0]) {
         snprintf(left, sizeof(left), "%s", app->toast);
     } else if (app->is_readonly_retail) {
-        snprintf(left, sizeof(left), "[RETAIL REMIX - SAVE AS] (%d,%d) %s",
+        snprintf(left, sizeof(left), "RETAIL REMIX (%d,%d) %s",
                  app->hover_tx, app->hover_ty, tile_desc);
     } else {
-        snprintf(left, sizeof(left), "(%d,%d) %s  /  WHEEL:ZOOM  R-CLICK:DEL  M-CLICK:PICK",
+        snprintf(left, sizeof(left), "(%d,%d) %s",
                  app->hover_tx, app->hover_ty, tile_desc);
     }
     ed_gfx_text(vw, vh, 10, sy + 8, (float)vw - 260.0f,
@@ -777,7 +762,7 @@ static void draw_modals(EdApp *app) {
         ed_gfx_rect(vw, vh, bx, by, bw, bh, 0.10f, 0.07f, 0.08f, 0.95f);
         ed_gfx_outline(vw, vh, bx, by, bw, bh, 2.0f, 0.92f, 0.76f, 0.28f, 1.0f);
         ed_gfx_text(vw, vh, bx + 14, by + 12, bw - 28, 0.98f, 0.84f, 0.32f, 1.0f,
-                    "SPACE HULK MISSION EDITOR - QUICK START");
+                    "MISSION EDITOR");
         if (ui_button(app, bx + 14,  by + 44, 180, 32, "NEW TEMPLATE", 0, 0, 0)) {
             app->show_quickstart = 0; app->modal = ED_MODAL_NEW_TMPL;
         }
@@ -788,8 +773,6 @@ static void draw_modals(EdApp *app) {
         if (ui_button(app, bx + 394, by + 44, 182, 32, "OPEN / REMIX", 0, 0, 0)) {
             app->show_quickstart = 0; ed_action_open_dialog(app);
         }
-        ed_gfx_text(vw, vh, bx + 14, by + 86, bw - 28, 0.68f, 0.68f, 0.68f, 1.0f,
-                    "CLICK CANVAS OR PRESS ESC TO START EDITING");
         return;
     }
 
@@ -857,21 +840,21 @@ static void draw_modals(EdApp *app) {
             }
             y += 32;
         }
-        if (ui_button(app, x, my + mh - 40, w, 28, "CANCEL [ESC]", 0, 0, 0)) app->modal = ED_MODAL_NONE;
+        if (ui_button(app, x, my + mh - 40, w, 28, "CANCEL", 0, 0, 0)) app->modal = ED_MODAL_NONE;
     } else if (app->modal == ED_MODAL_RESIZE) {
         ed_gfx_text(vw, vh, x, y, w, 0.98f, 0.84f, 0.32f, 1.0f, "RESIZE MISSION GRID");
         y += 36;
         char buf[32];
         int d;
         snprintf(buf, sizeof(buf), "%d", app->resize_w);
-        if ((d = ui_stepper(app, x, y, w, "WIDTH (16..150)", buf)) != 0) {
+        if ((d = ui_stepper(app, x, y, w, "WIDTH", buf)) != 0) {
             app->resize_w += d;
             if (app->resize_w < MIS_MIN_DIM) app->resize_w = MIS_MIN_DIM;
             if (app->resize_w > MIS_MAX_DIM) app->resize_w = MIS_MAX_DIM;
         }
         y += 36;
         snprintf(buf, sizeof(buf), "%d", app->resize_h);
-        if ((d = ui_stepper(app, x, y, w, "HEIGHT (16..150)", buf)) != 0) {
+        if ((d = ui_stepper(app, x, y, w, "HEIGHT", buf)) != 0) {
             app->resize_h += d;
             if (app->resize_h < MIS_MIN_DIM) app->resize_h = MIS_MIN_DIM;
             if (app->resize_h > MIS_MAX_DIM) app->resize_h = MIS_MAX_DIM;

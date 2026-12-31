@@ -18,22 +18,25 @@ A native 64-bit Windows 10 and 11 PC port of the 1996 *Space Hulk: Vengeance of 
 | :---: | :---: |
 | ![Squad PIP Helmet-Cams](docs/screenshots/pip_helmet_cams.png) | ![Freeze-Time Tactical Map](docs/screenshots/tactical_map.png) |
 
-| Blood Angels `F10` Options Overlay | Native Mission Editor |
+| F10 Options Menu | Native Mission Editor |
 | :---: | :---: |
-| ![F10 Options Overlay](docs/screenshots/f10_options.png) | ![Mission Editor](docs/screenshots/mission_editor.png) |
+| ![F10 Options Menu](docs/screenshots/f10_options.png) | ![Mission Editor](docs/screenshots/mission_editor.png) |
 
 ## What's New Over the Original Game
 
-- **Instant Authentic and Enhanced Toggle (`F8`):** Press `F8` anytime to switch between the 1996 software look and the OpenGL 3.3 HD remaster. Both modes stay compatible in network multiplayer.
-- **Native HD and True 16:9 Widescreen:** Render 3D corridors, weapons, and HUD at 1080p, 1440p, or 4K in full 16:9 widescreen. Choose crisp or filtered textures, classic or smooth lighting, and optional CRT scanlines.
-- **Smooth High-FPS Motion:** Enjoy 60, 120, or 165+ FPS camera, entity, and weapon movement while keeping the original 1996 game timing identical. Close Assault drops back to original pacing for authentic melee feel.
-- **Squad PIP Helmet-Cams (`F9`):** Watch live helmet-cam feeds from your squadmates in 3 layouts (`2x2 grid`, `top row`, or `sides`) with red attack warning borders. Press `F1`-`F5` or click a camera feed to jump straight to that Terminator in unlocked single-player missions.
-- **In-Game `F10` Options and Full Rebinding:** Press `F10` for a 6-tab Gothic options menu (`VIDEO`, `AUDIO/GAME`, `HUD/CAMS`, `CONTROLS`, `EXTRAS`, `CHEATS`) with live draggable audio volume and difficulty sliders, a Skip FMV toggle, and live rebinding for all 11 gameplay keys (including distinct Left/Right Ctrl, Shift, and Alt), 9 hotkeys, and 9 gamepad buttons.
-- **Modern Mouse and Gamepad Controls:** Includes raw mouse turning and pitching, a WASD preset, and plug-and-play Xbox, PlayStation, and Switch Pro controllers with twin-stick look or a right-stick tactical cursor.
-- **LAN, Internet, and Same-PC Multiplayer:** Play 2-10 player Co-op and Deathmatch over LAN or direct-IP Internet without legacy DirectPlay. Use `tools\launch_local_mp.ps1` to run 2-4 tiled windows on one PC with separate controllers.
-- **Cross-Port Missions and Japanese Voice Pack:** Play the hidden retail PC `DEMO.MIS` or drop custom `.mis` files into `user\extras\missions\`. Open `F10 -> 5:EXTRAS` in-game to import cut 3DO USA missions or the 3DO Japan voice pack directly from your own 3DO disc images (`.iso`, `.bin`, `.img`, `.cue`) and toggle English or Japanese voices live.
-- **Mission Editor and Random Mission Generator:** Launch `hulk_editor_x64.exe` (or open it from `F10 -> 5:EXTRAS`) to build custom `.mis` maps, edit squads and objectives, and playtest with `F5`. Roll completable random missions across 8 archetypes and 3 map sizes with 1-wide board-game corridors, dead-end Genestealer vents, and mode-matched squad loadouts.
-- **Fixed Audio Cutoffs and Portable Saves:** Fixes the 1996 bug that cut off mission briefings and opening music early. All settings and saves live in `user\` with zero Windows Registry writes.
+- Press `F8` anytime to switch between authentic 1996 software rendering and the OpenGL 3.3 HD remaster.
+- Full 16:9 widescreen at 1080p, 1440p, or 4K with crisp or filtered textures and optional scanlines.
+- 60, 120, or 165+ FPS camera and weapon motion with original 1996 game timing.
+- Squad PIP helmet cams (`F9`) in 3 layouts with attack borders and `F1`-`F5` quick switching.
+- `F10` options menu with sub-menus for Video, Audio and Game, HUD and Cams, Controls, Extras, and Cheats.
+- Live rebinding for all 11 gameplay keys, 9 hotkeys, and 9 gamepad buttons.
+- Raw mouse look, a WASD preset, and plug-and-play Xbox, PlayStation, and Switch Pro controllers.
+- 2-10 player LAN and direct-IP Co-op or Deathmatch over UDP without DirectPlay.
+- Same-PC multiplayer script (`tools\launch_local_mp.ps1`) for 2-4 tiled windows with separate controllers.
+- Hidden retail `DEMO.MIS` support plus custom `.mis` maps in `user\extras\missions\`.
+- In-game `F10 -> EXTRAS` importer for 3DO cut missions and Japanese voices from your own 3DO discs.
+- Native Mission Editor (`hulk_editor_x64.exe`) with `F5` playtesting and a random mission generator.
+- Fixed the 1996 audio cutoff bug and moved all saves and settings into `user\`.
 
 ## How to Play
 
@@ -62,7 +65,7 @@ Press `Alt + Enter` anytime to toggle fullscreen. Rebind any key or controller b
 
 | Enhanced Hotkey | Function |
 | :--- | :--- |
-| `F10` | Open 6-tab Options Overlay |
+| `F10` | Open Options Menu |
 | `F8` | Toggle Enhanced HD and Authentic 1996 mode |
 | `F9` / `Shift + F9` | Toggle Squad PIP Helmet-Cams / Cycle layout |
 | `F1`-`F5` | Jump directly to Squad Terminator 1-5 (single-player) |
@@ -104,7 +107,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 - Hosting an Internet multiplayer game requires forwarding UDP port `23456` (or your custom `--port`) on your router.
 - Custom and cut missions hosted in Enhanced multiplayer stream automatically to connected clients with verification.
 - Single-player cheats in `F10` are automatically locked off in Multiplayer and Authentic modes.
-- To import optional 3DO cut missions or Japanese voices from your own 3DO discs, use the built-in browser under `F10 -> 5:EXTRAS` (no Python required). Command-line `tools\import_crossport.py` instructions are in `docs/internals.md`.
+- To import optional 3DO cut missions or Japanese voices from your own 3DO discs, use the built-in browser under `F10 -> EXTRAS` (no Python required). Command-line `tools\import_crossport.py` instructions are in `docs/internals.md`.
 
 ## Technical Details
 

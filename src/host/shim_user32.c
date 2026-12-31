@@ -205,7 +205,10 @@ static HWND WINAPI sh_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR title, DWORD 
     int is_game = (cls && ((uintptr_t)cls > 0xFFFF) && strcmp(cls, "HulkClass") == 0);
     char title_buf[128];
     if (is_game && g_host.windowed) {
-        style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
+        char hl_buf[8];
+        int headless = (GetEnvironmentVariableA("HULKHOST_HEADLESS", hl_buf, sizeof(hl_buf)) > 0 &&
+                        strcmp(hl_buf, "1") == 0) ? 1 : 0;
+        style = headless ? (WS_OVERLAPPEDWINDOW & ~WS_VISIBLE) : (WS_OVERLAPPEDWINDOW | WS_VISIBLE);
         if (g_host.win_w > 0 && g_host.win_h > 0) {
             w = g_host.win_w;
             h = g_host.win_h;

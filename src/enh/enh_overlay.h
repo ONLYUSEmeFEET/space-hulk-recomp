@@ -16,6 +16,7 @@ void enh_overlay_shutdown(void);
 int  enh_overlay_is_open(void);
 int  enh_overlay_is_listening_gamepad(void);
 void enh_overlay_toggle(void);
+void enh_overlay_open_tab(int tab);
 void enh_overlay_close(void);
 
 /* Handle keyboard/mouse messages while open. Returns 1 if consumed. */
